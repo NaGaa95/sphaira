@@ -21,6 +21,12 @@ enum : u32 {
     RESULT_ERROR = 1,
 };
 
+// flags set in arg3 of a result packet.
+enum : u32 {
+    // the pc already has this file, so it must not be sent.
+    RESULT_FLAG_SKIP = 1 << 0,
+};
+
 enum : u32 {
     FLAG_NONE = 0,
     FLAG_STREAM = 1 << 0,
@@ -51,8 +57,8 @@ protected:
 };
 
 struct SendPacket : UsbPacket {
-    static SendPacket Build(u32 cmd, u32 arg3 = 0, u32 arg4 = 0) {
-        SendPacket packet{MAGIC, cmd, arg3, arg4};
+    static SendPacket Build(u32 cmd, u32 arg3 = 0, u32 arg4 = 0, u32 arg5 = 0) {
+        SendPacket packet{MAGIC, cmd, arg3, arg4, arg5};
         packet.GenerateCrc32c();
         return packet;
     }
@@ -77,6 +83,10 @@ struct ResultPacket : UsbPacket {
         R_TRY(UsbPacket::Verify());
         R_UNLESS(arg2 == RESULT_OK, Result_UsbRemoteError);
         R_SUCCEED();
+    }
+
+    bool IsSkip() const {
+        return (arg3 & RESULT_FLAG_SKIP) != 0;
     }
 };
 

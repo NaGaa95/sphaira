@@ -19,7 +19,15 @@ struct Usb {
 
     // waits for connection and then sends file list.
     Result IsUsbConnected(u64 timeout);
-    Result WaitForConnection(std::string_view path, u64 timeout);
+    // file_size is sent so that the pc can check that it got the whole file,
+    // pass 0 if the size isn't known.
+    Result WaitForConnection(std::string_view path, s64 file_size, u64 timeout);
+
+    // true if the pc already has the file opened by the last WaitForConnection.
+    // such a file must not be written, and CloseFile must not be called for it.
+    auto WasSkipped() const {
+        return m_skipped;
+    }
 
     // Result OpenFile(u32 index, s64& file_size);
     Result CloseFile();
@@ -40,6 +48,7 @@ private:
     std::unique_ptr<usb::UsbDs> m_usb{};
     Result m_open_result{};
     bool m_was_connected{};
+    bool m_skipped{};
 };
 
 } // namespace sphaira::usb::dumpl
