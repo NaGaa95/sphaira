@@ -28,16 +28,23 @@ Result Usb::IsUsbConnected(u64 timeout) {
     return m_usb->IsUsbConnected(timeout);
 }
 
-Result Usb::WaitForConnection(std::string_view path, u64 timeout) {
+Result Usb::WaitForConnection(std::string_view path, s64 file_size, u64 timeout) {
     m_was_connected = false;
+    m_skipped = false;
 
     // ensure that we are connected.
     R_TRY(m_open_result);
     R_TRY(m_usb->IsUsbConnected(timeout));
 
-    const auto send_header = SendPacket::Build(CMD_EXPORT, path.length());
+    // the size is sent as two halves, in arg4 (low) and arg5 (high).
+    const u64 size = file_size > 0 ? file_size : 0;
+    const auto send_header = SendPacket::Build(CMD_EXPORT, path.length(), size & 0xFFFFFFFF, size >> 32);
     R_TRY(SendAndVerify(&send_header, sizeof(send_header), timeout));
-    R_TRY(SendAndVerify(path.data(), path.length(), timeout));
+
+    // the pc sets the skip flag if it already has this file.
+    ResultPacket result;
+    R_TRY(SendAndVerify(path.data(), path.length(), timeout, &result));
+    m_skipped = result.IsSkip();
 
     m_was_connected = true;
     R_SUCCEED();

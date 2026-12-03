@@ -17,6 +17,10 @@ CMD_EXPORT = 1
 RESULT_OK = 0
 RESULT_ERROR = 1
 
+# flags set in arg3 of a result packet.
+# RESULT_FLAG_SKIP: the pc already has this file, the switch should not send it.
+RESULT_FLAG_SKIP = 1 << 0
+
 # flags
 FLAG_NONE = 0
 FLAG_STREAM = 1 << 0
@@ -145,6 +149,13 @@ class Usb:
         packet = SendPacket.unpack(self.read(PACKET_SIZE))
         packet.verify()
         return packet.get_cmd(), packet.arg3, packet.arg4
+
+    # same as get_send_header, but also returns arg5. an export uses arg4 and
+    # arg5 as the low and high half of the file size.
+    def get_send_header_ex(self) -> tuple[int, int, int, int]:
+        packet = SendPacket.unpack(self.read(PACKET_SIZE))
+        packet.verify()
+        return packet.get_cmd(), packet.arg3, packet.arg4, packet.arg5
 
     def get_send_data_header(self) -> tuple[int, int, int]:
         packet = SendDataPacket.unpack(self.read(PACKET_SIZE))

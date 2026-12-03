@@ -148,8 +148,13 @@ struct WriteUsbSource final : WriteSource {
         }
     }
 
-    Result WaitForConnection(std::string_view path, u64 timeout) {
-        return m_usb->WaitForConnection(path, timeout);
+    Result WaitForConnection(std::string_view path, s64 file_size, u64 timeout) {
+        return m_usb->WaitForConnection(path, file_size, timeout);
+    }
+
+    // true if the pc already has the file and doesn't want it sent.
+    bool WasSkipped() const {
+        return m_usb->WasSkipped();
     }
 
     Result CloseFile() {
@@ -287,14 +292,25 @@ Result DumpToUsb(ui::ProgressBox* pbox, BaseSource* source, std::span<const fs::
         pbox->SetTitle(source->GetName(path));
         pbox->NewTransfer("Waiting for USB connection..."_i18n);
 
+        // the size of a custom transfer (such as nsz) isn't the size of the source,
+        // so don't tell the pc to expect it.
+        const s64 expected_size = custom_transfer ? 0 : file_size;
+
         // wait until usb is ready.
         while (true) {
             R_TRY(pbox->ShouldExitResult());
 
-            const auto rc = write_source->WaitForConnection(path, timeout);
+            const auto rc = write_source->WaitForConnection(path, expected_size, timeout);
             if (R_SUCCEEDED(rc)) {
                 break;
             }
+        }
+
+        // the pc already has this file, there is nothing to send and nothing to close.
+        if (write_source->WasSkipped()) {
+            log_write("[usb] skipping, already on the pc: %s\n", path.s);
+            pbox->NewTransfer("Skipped, already on the PC"_i18n);
+            continue;
         }
 
         pbox->NewTransfer(path);
