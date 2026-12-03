@@ -14,7 +14,7 @@ RUN apt-get update \
 # move when the image is rebuilt.
 RUN git clone --depth 1 -b iosupport https://github.com/R-YaTian/newlib.git /tmp/newlib \
  && cd /tmp/newlib && bash build-libgloss-local.sh \
- && git clone --depth 1 --recurse-submodules https://github.com/switchbrew/libnx.git /tmp/libnx \
+ && git clone --recurse-submodules https://github.com/switchbrew/libnx.git /tmp/libnx && git -C /tmp/libnx checkout b156b47 && git -C /tmp/libnx submodule update --init --recursive \
  && make -C /tmp/libnx install -j$(nproc) \
  && rm -rf /tmp/newlib /tmp/libnx
 

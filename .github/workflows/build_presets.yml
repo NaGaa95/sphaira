@@ -30,9 +30,11 @@ jobs:
     - name: Silence all git safe directory warnings
       run: git config --system --add safe.directory '*'
 
-    - name: Checkout latest libnx commit
+    - name: Checkout last compatible libnx commit
       run: |
         git clone --recurse-submodules https://github.com/switchbrew/libnx.git
+        git -C libnx checkout b156b47
+        git -C libnx submodule update --init --recursive
 
     - name: Checkout custom iosupport branch newlib commit
       run: |
