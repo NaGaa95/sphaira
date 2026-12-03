@@ -238,7 +238,7 @@ void List::DrawHome(NVGcontext* vg, Theme* theme, s64 count, const Callback& cal
     v.x -= yoff;
 
     nvgSave(vg);
-    nvgIntersectScissor(vg, GetX(), GetY(), GetW(), GetH());
+    nvgIntersectScissor(vg, 0, GetY(), SCREEN_WIDTH, GetH());
 
     for (s64 i = 0; i < count; i++, v.x += v.w + m_pad.x) {
         // skip anything not visible
