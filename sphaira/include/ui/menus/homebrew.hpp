@@ -6,6 +6,7 @@
 #include "fs.hpp"
 #include "option.hpp"
 #include "owo.hpp"
+#include <optional>
 
 namespace sphaira::ui::menu::homebrew {
 
@@ -33,12 +34,14 @@ using LayoutType = grid::LayoutType;
 
 auto GetNroEntries() -> std::span<const NroEntry>;
 void SignalChange();
+auto CreateGroupsMenu(u32 flags) -> std::unique_ptr<MenuBase>;
 auto IsSearchPath(const fs::FsPath& path) -> bool;
 auto AddSearchPath(const fs::FsPath& path) -> bool;
 auto RemoveSearchPath(const fs::FsPath& path) -> bool;
 
 struct Menu final : grid::Menu {
     Menu(u32 flags);
+    Menu(std::string title, std::vector<std::string> paths);
     ~Menu();
 
     auto GetShortTitle() const -> const char* override { return "Apps"; };
@@ -89,6 +92,7 @@ private:
     s64 m_index{}; // where i am in the array
     std::unique_ptr<List> m_list{};
     bool m_dirty{};
+    std::optional<std::vector<std::string>> m_group_paths{};
 
     option::OptionLong m_sort{INI_SECTION, "sort", SortType::SortType_AlphabeticalStar};
     option::OptionLong m_order{INI_SECTION, "order", OrderType::OrderType_Descending};
