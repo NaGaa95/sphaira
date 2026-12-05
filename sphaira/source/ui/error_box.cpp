@@ -195,6 +195,7 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_AppstoreNoReleaseAsset: return "SphairaError_AppstoreNoReleaseAsset";
         case Result_Exefs32BadPfs0: return "SphairaError_Exefs32BadPfs0";
         case Result_Exefs32BadNpdm: return "SphairaError_Exefs32BadNpdm";
+        case Result_YatiNczZstdOutOfMemory: return "SphairaError_YatiNczZstdOutOfMemory";
     }
 
     return "";
@@ -217,6 +218,12 @@ auto GetCodeHint(Result rc) -> std::string {
 
         case Result_YatiInvalidNczZstdError:
             return "Failed to decompress the NCZ. Try installing from the SD card or use the USB install script."_i18n;
+
+        case Result_YatiNczZstdOutOfMemory:
+            if (App::IsApplet()) {
+                return "Not enough memory to decompress this NCZ in Applet Mode."_i18n;
+            }
+            return "Not enough memory to decompress this NCZ. It may use a compression window that is too large."_i18n;
 
         case Result_GcEmptyGamecard:
             return "No game card was found. Make sure it is inserted correctly."_i18n;
