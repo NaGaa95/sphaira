@@ -3,13 +3,10 @@
 #include "fs.hpp"
 
 #include "ui/menus/homebrew.hpp"
-#include "ui/menus/game_menu.hpp"
 #include "ui/forwarder_editor.hpp"
 #include "ui/menus/filebrowser.hpp"
-#include "ui/menus/file_picker.hpp"
 
 #include "ui/sidebar.hpp"
-#include "ui/popup_list.hpp"
 #include "ui/error_box.hpp"
 #include "ui/option_box.hpp"
 #include "ui/progress_box.hpp"
@@ -25,127 +22,12 @@
 #include "image.hpp"
 
 #include <minIni.h>
-#include <yyjson.h>
-#include <stb_image.h>
-#include <array>
 #include <utility>
 #include <algorithm>
-#include <charconv>
 #include <optional>
 
 namespace sphaira::ui::menu::homebrew {
 namespace {
-
-constexpr int PREVIEW_LAYOUT = grid::LayoutType_GridDetail + 1;
-constexpr Vec4 PREVIEW_ICON{835.f, 110.f, 360.f, 360.f};
-
-void FitTileName(NVGcontext* vg, std::string& name, float width, float font_size) {
-    nvgFontSize(vg, font_size);
-    if (nvgTextBounds(vg, 0.f, 0.f, name.c_str(), nullptr, nullptr) <= width) {
-        return;
-    }
-
-    constexpr char suffix[] = "...";
-    const auto available = width - nvgTextBounds(vg, 0.f, 0.f, suffix, nullptr, nullptr);
-    const auto* start = name.c_str();
-    auto* end = start + name.size();
-    do {
-        // Move back by one complete UTF-8 character.
-        do {
-            --end;
-        } while (end > start && (static_cast<unsigned char>(*end) & 0xC0) == 0x80);
-    } while (end > start && nvgTextBounds(vg, 0.f, 0.f, start, end, nullptr) > available);
-
-    name.resize(end - start);
-    name += suffix;
-}
-
-auto PreviewList() -> std::unique_ptr<List> {
-    constexpr Vec4 list_bounds{63.f, 107.f, 685.f, 508.f};
-    constexpr Vec4 first_tile{72.f, 115.f, 124.f, 154.f};
-    constexpr Vec2 spacing{10.f, 10.f};
-    auto list = std::make_unique<List>(5, 15, list_bounds, first_tile, spacing);
-    list->SetScrollBarPos(758.f, 115.f, 482.f);
-    return list;
-}
-
-auto PreviewTileIcon(const Vec4& v) -> Vec4 {
-    return {v.x + 6.f, v.y + 6.f, v.w - 12.f, v.w - 12.f};
-}
-
-void DrawPreviewTileLabel(NVGcontext* vg, Theme* theme, const Vec4& v, bool selected, std::string name) {
-    const auto icon = PreviewTileIcon(v);
-    const auto text_id = selected ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT;
-    nvgSave(vg);
-    nvgIntersectScissor(vg, v.x + 5.f, v.y, v.w - 10.f, v.h);
-    constexpr float name_size = 16.f;
-    FitTileName(vg, name, v.w - 14.f, name_size);
-    gfx::drawText(vg, v.x + v.w / 2.f, icon.y + icon.h + 8.f, name_size,
-        theme->GetColour(text_id), name.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
-    nvgRestore(vg);
-}
-
-auto DrawPreviewTile(NVGcontext* vg, Theme* theme, const Vec4& v, bool selected, int image, std::string name) -> Vec4 {
-    const auto icon = PreviewTileIcon(v);
-    gfx::drawImage(vg, icon, image > 0 ? image : App::GetDefaultImage(), 5);
-    DrawPreviewTileLabel(vg, theme, v, selected, std::move(name));
-    return icon;
-}
-
-void DrawPreviewText(NVGcontext* vg, Theme* theme, const char* name, const char* author, const char* version, float name_size = 28.f) {
-    constexpr auto preview = PREVIEW_ICON;
-    constexpr float text_top = preview.y + preview.h + 16.f;
-    nvgSave(vg);
-    nvgIntersectScissor(vg, preview.x, text_top - 4.f, preview.w, 632.f - (text_top - 4.f));
-    nvgTextLineHeight(vg, 1.15f);
-    float text_y = text_top;
-    const auto draw_detail = [&](const char* text, float size, NVGcolor colour, float gap) {
-        if (!text || !*text) {
-            return;
-        }
-
-        gfx::drawTextBox(vg, preview.x, text_y, size, preview.w, colour, text);
-        float bounds[4]{};
-        nvgTextBoxBounds(vg, preview.x, text_y, preview.w, text, nullptr, bounds);
-        text_y = bounds[3] + gap;
-    };
-    draw_detail(name, name_size, theme->GetColour(ThemeEntryID_TEXT), 10.f);
-    const auto info_colour = theme->GetColour(ThemeEntryID_TEXT_INFO);
-    draw_detail(author, 20.f, info_colour, 5.f);
-    draw_detail(version, 20.f, info_colour, 0.f);
-    nvgRestore(vg);
-}
-
-void DrawPreviewDetails(NVGcontext* vg, Theme* theme, int image, const char* name, const char* author, const char* version) {
-    gfx::drawImage(vg, PREVIEW_ICON, image > 0 ? image : App::GetDefaultImage(), 8);
-    DrawPreviewText(vg, theme, name, author, version);
-}
-
-void RevealPreviewItem(List& list, s64 index) {
-    const auto row = index / list.GetRow();
-    const auto visible_rows = list.GetPage() / list.GetRow();
-    const auto first_row = static_cast<s64>(list.GetYoff() / list.GetMaxY());
-    if (row < first_row || row >= first_row + visible_rows) {
-        const auto offset = std::min(row, std::max<s64>(row - visible_rows + 1, first_row));
-        list.SetYoff(offset * list.GetMaxY());
-    }
-}
-
-auto StepPreviewHorizontally(List& list, const Controller& controller, s64& index, s64 count) -> bool {
-    const auto vertical = Button::UP | Button::DOWN | Button::L2 | Button::R2;
-    if (count < 2 || controller.GotDown(vertical)) {
-        return false;
-    }
-    if (controller.GotDown(Button::RIGHT)) {
-        return index == count - 1
-            ? list.ScrollUp(index, count - 1, count) : list.ScrollDown(index, 1, count);
-    }
-    if (controller.GotDown(Button::LEFT)) {
-        return index == 0
-            ? list.ScrollDown(index, count - 1, count) : list.ScrollUp(index, 1, count);
-    }
-    return false;
-}
 
 Menu* g_menu{};
 std::atomic_bool g_change_signalled{};
@@ -230,7 +112,7 @@ void AppendUniqueEntries(std::vector<NroEntry>& entries, std::vector<NroEntry>& 
     }
 }
 
-auto ScanNroCatalog() -> std::vector<NroEntry> {
+auto ScanNroCatalogInternal() -> std::vector<NroEntry> {
     std::vector<NroEntry> entries;
     nro_scan("/switch", entries);
     for (const auto& path : LoadSearchPaths()) {
@@ -254,6 +136,10 @@ void FreeEntry(NVGcontext* vg, NroEntry& e) {
 }
 
 } // namespace
+
+auto ScanCatalogForGroups() -> std::vector<NroEntry> {
+    return ScanNroCatalogInternal();
+}
 
 void SignalChange() {
     g_change_signalled = true;
@@ -315,6 +201,7 @@ auto GetNroEntries() -> std::span<const NroEntry> {
 }
 
 Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
+    g_menu = this;
 
     this->SetActions(
         std::make_pair(Button::A, Action{"Launch"_i18n, [this](){
@@ -341,17 +228,8 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
     OnLayoutChange();
 }
 
-Menu::Menu(std::string title, std::vector<std::string> paths) : Menu{MenuFlag_None} {
-    m_group_paths = std::move(paths);
-    SetTitle(title);
-    RemoveAction(Button::X);
-    OnLayoutChange();
-}
-
 Menu::~Menu() {
-    if (g_menu == this) {
-        g_menu = nullptr;
-    }
+    g_menu = {};
     FreeEntries();
 }
 
@@ -385,9 +263,9 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     const int image_load_max = 2;
     int image_load_count = 0;
 
-    const auto layout = m_group_paths ? PREVIEW_LAYOUT : m_layout.Get();
-    const auto show_preview = layout == PREVIEW_LAYOUT;
-    m_list->Draw(vg, theme, m_entries_current.size(), [this, &image_load_count, show_abi_warning, show_preview, layout](auto* vg, auto* theme, auto v, auto pos) {
+    const auto layout = m_layout.Get();
+    const auto show_preview = layout == grid::LayoutType_GridPreview;
+    m_list->Draw(vg, theme, m_entries_current.size(), [this, &image_load_count, show_abi_warning, layout](auto* vg, auto* theme, auto v, auto pos) {
         const auto index = m_entries_current[pos];
         auto& e = m_entries[index];
 
@@ -432,18 +310,8 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
         const auto selected = pos == m_index;
         const auto image = e.image > 0 || (e.icon_size && e.icon_offset)
             ? e.image : App::GetDefaultImage();
-        Vec4 image_v{};
-        if (show_preview) {
-            if (selected) {
-                gfx::drawRectOutline(vg, theme, 4.f, v);
-            } else {
-                DrawElement(v, ThemeEntryID_GRID);
-            }
-
-            image_v = DrawPreviewTile(vg, theme, v, selected, image, std::move(name));
-        } else {
-            image_v = DrawEntry(vg, theme, layout, v, selected, image, name.c_str(), e.GetAuthor(), e.GetDisplayVersion());
-        }
+        const auto image_v = DrawEntry(vg, theme, layout, v, selected, image,
+            name.c_str(), e.GetAuthor(), e.GetDisplayVersion());
         if (show_abi_warning && e.HasAbiWarning()) {
             const auto size = std::clamp(image_v.w * 0.16f, 20.f, 28.f);
             gfx::drawWarning(vg, v.x + v.w - size - 6.f,
@@ -453,15 +321,12 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
 
     if (show_preview && !m_entries_current.empty()) {
         const auto& entry = GetEntry();
-        DrawPreviewDetails(vg, theme, entry.image, entry.GetName(), entry.GetAuthor(), entry.GetDisplayVersion());
+        RenderPreview(vg, theme, entry.image, entry.GetName(), entry.GetAuthor(), entry.GetDisplayVersion());
     }
 }
 
 void Menu::OnFocusGained() {
     MenuBase::OnFocusGained();
-    if (!m_group_paths) {
-        g_menu = this;
-    }
     if (m_entries.empty()) {
         ScanHomebrew();
     }
@@ -506,7 +371,7 @@ void Menu::SetIndex(s64 index) {
     // todo: fix GetFileTimeStampRaw being different to timeGetCurrentTime
     // log_write("name: %s hbini.ts: %lu file.ts: %lu smaller: %s\n", e.GetName(), e.hbini.timestamp, e.timestamp.modified, e.hbini.timestamp < e.timestamp.modified ? "true" : "false");
 
-    SetTitleSubHeading(m_group_paths ? "" : GetEntry().path.toString());
+    SetTitleSubHeading(GetEntry().path.toString());
     this->SetSubHeading(std::to_string(m_index + 1) + " / " + std::to_string(m_entries_current.size()));
 }
 
@@ -553,12 +418,8 @@ void Menu::ScanHomebrew() {
 
     {
         SCOPED_TIMESTAMP("nro scan");
-        m_entries = ScanNroCatalog();
-        if (m_group_paths) {
-            std::erase_if(m_entries, [this](const auto& entry) {
-                return std::ranges::find(*m_group_paths, entry.path.toString()) == m_group_paths->end();
-            });
-        }
+        m_entries = ScanNroCatalogInternal();
+
     }
 
     struct IniUser {
@@ -708,7 +569,7 @@ void Menu::Sort() {
         std::unreachable();
     };
 
-    if (m_group_paths || m_show_hidden.Get()) {
+    if (m_show_hidden.Get()) {
         m_entries_current = m_entries_index[Filter_All];
     } else {
         m_entries_current = m_entries_index[Filter_HideHidden];
@@ -771,12 +632,8 @@ void Menu::FreeEntries() {
 
 void Menu::OnLayoutChange() {
     m_index = 0;
-    if (m_group_paths || m_layout.Get() == PREVIEW_LAYOUT) {
-        m_list = PreviewList();
-    } else {
-        const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridDetail);
-        grid::Menu::OnLayoutChange(m_list, layout);
-    }
+    const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview);
+    grid::Menu::OnLayoutChange(m_list, layout);
     SetIndex(m_index);
 }
 
@@ -873,7 +730,7 @@ void Menu::DisplayOptions() {
         options->Add<SidebarEntryArray>("Layout"_i18n, layout_items, [this](s64& index_out){
             m_layout.Set(index_out);
             OnLayoutChange();
-        }, std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, PREVIEW_LAYOUT));
+        }, std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview));
 
         options->Add<SidebarEntryBool>("Show hidden"_i18n, m_show_hidden.Get(), [this](bool& enable){
             m_show_hidden.Set(enable);
@@ -984,1079 +841,6 @@ Result Menu::MountNroFs() {
 
     filebrowser::MountFsHelper(fs, root);
     R_SUCCEED();
-}
-
-namespace {
-
-constexpr fs::FsPath GROUPS_PATH{"/config/sphaira/groups.json"};
-constexpr fs::FsPath GROUPS_BACKUP{"/config/sphaira/groups.json.bak"};
-constexpr fs::FsPath GROUPS_STAGING{"/config/sphaira/groups.json.tmp"};
-constexpr std::string_view GROUP_ICON_DIR{"/config/sphaira/group-icons/"};
-constexpr s64 GROUP_ICON_FILE_LIMIT = 4 * 1024 * 1024;
-constexpr int GROUP_ICON_DIMENSION_LIMIT = 1024;
-constexpr size_t GROUP_ICON_CACHE_LIMIT = 24;
-constexpr std::string_view HEX_DIGITS{"0123456789abcdef"};
-
-auto ValidGroupIconName(std::string_view name) -> bool {
-    return name.size() == 68 && (name.ends_with(".png") || name.ends_with(".jpg")) &&
-        name.substr(0, 64).find_first_not_of(HEX_DIGITS) == std::string_view::npos;
-}
-
-auto GroupIconPath(std::string_view name) -> fs::FsPath {
-    return std::string(GROUP_ICON_DIR) + std::string(name);
-}
-
-auto ReadGroupIconFile(fs::Fs& fs, const fs::FsPath& path) -> std::vector<u8> {
-    fs::File file;
-    s64 size{};
-    if (R_FAILED(fs.OpenFile(path, FsOpenMode_Read, &file)) ||
-        R_FAILED(file.GetSize(&size)) || size <= 0 || size > GROUP_ICON_FILE_LIMIT) {
-        return {};
-    }
-    std::vector<u8> bytes(static_cast<size_t>(size));
-    u64 bytes_read{};
-    if (R_FAILED(file.Read(0, bytes.data(), bytes.size(), FsReadOption_None, &bytes_read)) ||
-        bytes_read != bytes.size()) {
-        return {};
-    }
-    return bytes;
-}
-
-auto GroupIconExtension(std::span<const u8> bytes) -> std::string_view {
-    constexpr std::array<u8, 8> png{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    if (bytes.size() >= png.size() && std::ranges::equal(png, bytes.first(png.size()))) {
-        return ".png";
-    }
-    if (bytes.size() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
-        return ".jpg";
-    }
-    return {};
-}
-
-auto LoadGroupIcon(std::span<const u8> bytes) -> ImageResult {
-    int width{}, height{}, channels{};
-    if (GroupIconExtension(bytes).empty() ||
-        !stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &channels) ||
-        width <= 0 || height <= 0 || width > GROUP_ICON_DIMENSION_LIMIT || height > GROUP_ICON_DIMENSION_LIMIT) {
-        return {};
-    }
-
-    auto image = ImageLoadFromMemory(bytes);
-    if (!image.data.empty() && std::max(image.w, image.h) > PREVIEW_ICON.w) {
-        const auto scale = PREVIEW_ICON.w / std::max(image.w, image.h);
-        image = ImageResize(image.data, image.w, image.h,
-            std::max(1, static_cast<int>(image.w * scale)), std::max(1, static_cast<int>(image.h * scale)));
-    }
-    return image;
-}
-
-auto GroupIconName(std::span<const u8> bytes) -> std::string {
-    std::array<u8, 32> hash{};
-    sha256CalculateHash(hash.data(), bytes.data(), bytes.size());
-    std::string name;
-    name.reserve(68);
-    for (const auto byte : hash) {
-        name.push_back(HEX_DIGITS[byte >> 4]);
-        name.push_back(HEX_DIGITS[byte & 0xF]);
-    }
-    name += GroupIconExtension(bytes);
-    return name;
-}
-
-auto StoreGroupIcon(std::string_view name, std::span<const u8> bytes) -> bool {
-    fs::FsNativeSd sd;
-    if (R_FAILED(sd.CreateDirectoryRecursively(std::string(GROUP_ICON_DIR)))) {
-        return false;
-    }
-    const auto path = GroupIconPath(name);
-    if (sd.FileExists(path)) {
-        return true;
-    }
-
-    const auto staging = GroupIconPath("icon.tmp");
-    ON_SCOPE_EXIT(sd.DeleteFile(staging));
-    return R_SUCCEEDED(sd.write_entire_file(staging, bytes)) && R_SUCCEEDED(sd.RenameFile(staging, path));
-}
-
-struct GroupDisplaySettings {
-    std::vector<std::string> order;
-    std::vector<std::string> favorites;
-};
-
-struct Group {
-    std::string name;
-    std::vector<std::string> paths;
-    std::vector<u64> application_ids;
-    GroupDisplaySettings display;
-    std::string icon_name;
-};
-
-using Groups = std::vector<Group>;
-
-auto ReadOptionalKeys(yyjson_val* group, const char* field, std::vector<std::string>& keys) -> bool {
-    auto* array = yyjson_obj_get(group, field);
-    if (!array) {
-        return true;
-    }
-    if (!yyjson_is_arr(array)) {
-        return false;
-    }
-
-    size_t index, count;
-    yyjson_val* value;
-    yyjson_arr_foreach(array, index, count, value) {
-        const auto* key = yyjson_get_str(value);
-        if (!key || !*key) {
-            return false;
-        }
-        keys.emplace_back(key);
-    }
-    return true;
-}
-
-auto ReadGroups(fs::FsNativeSd& sd, const fs::FsPath& path) -> std::optional<Groups> {
-    std::vector<u8> data;
-    if (R_FAILED(sd.read_entire_file(path, data)) || data.empty()) {
-        return std::nullopt;
-    }
-
-    auto* doc = yyjson_read(reinterpret_cast<const char*>(data.data()), data.size(), 0);
-    if (!doc) {
-        return std::nullopt;
-    }
-    ON_SCOPE_EXIT(yyjson_doc_free(doc));
-
-    auto* root = yyjson_doc_get_root(doc);
-    auto* groups = yyjson_obj_get(root, "groups");
-    const auto version = yyjson_get_int(yyjson_obj_get(root, "version"));
-    if ((version != 1 && version != 2) || !yyjson_is_arr(groups)) {
-        return std::nullopt;
-    }
-
-    Groups result;
-    size_t index, count;
-    yyjson_val* group;
-    yyjson_arr_foreach(groups, index, count, group) {
-        const auto* name = yyjson_get_str(yyjson_obj_get(group, "name"));
-        auto* paths = yyjson_obj_get(group, "nro_paths");
-        if (!name || !*name || !yyjson_is_arr(paths)) {
-            return std::nullopt;
-        }
-        auto& next = result.emplace_back();
-        next.name = name;
-        if (const auto* icon = yyjson_get_str(yyjson_obj_get(group, "icon")); icon && ValidGroupIconName(icon)) {
-            next.icon_name = icon;
-        }
-        size_t path_index, path_count;
-        yyjson_val* value;
-        yyjson_arr_foreach(paths, path_index, path_count, value) {
-            const auto* path_text = yyjson_get_str(value);
-            if (!path_text || !*path_text) {
-                return std::nullopt;
-            }
-            next.paths.emplace_back(path_text);
-        }
-
-        if (version == 2) {
-            auto* ids = yyjson_obj_get(group, "application_ids");
-            if (!yyjson_is_arr(ids)) {
-                return std::nullopt;
-            }
-            size_t id_index, id_count;
-            yyjson_val* id_value;
-            yyjson_arr_foreach(ids, id_index, id_count, id_value) {
-                const auto* id_text = yyjson_get_str(id_value);
-                if (!id_text || yyjson_get_len(id_value) != 16) {
-                    return std::nullopt;
-                }
-                u64 id{};
-                const auto parsed = std::from_chars(id_text, id_text + 16, id, 16);
-                if (parsed.ec != std::errc{} || parsed.ptr != id_text + 16 || !id) {
-                    return std::nullopt;
-                }
-                next.application_ids.push_back(id);
-            }
-        }
-
-        if (!ReadOptionalKeys(group, "item_order", next.display.order) ||
-            !ReadOptionalKeys(group, "favorite_items", next.display.favorites)) {
-            return std::nullopt;
-        }
-    }
-
-    return result;
-}
-
-auto FormatTitleId(u64 id) -> std::string {
-    char text[17]{};
-    std::snprintf(text, sizeof(text), "%016llX", static_cast<unsigned long long>(id));
-    return text;
-}
-
-auto WriteOptionalKeys(yyjson_mut_doc* doc, yyjson_mut_val* group, const char* field,
-    const std::vector<std::string>& keys) -> bool {
-    if (keys.empty()) {
-        return true;
-    }
-
-    auto* array = yyjson_mut_obj_add_arr(doc, group, field);
-    return array && std::ranges::all_of(keys, [doc, array](const auto& key) {
-        return yyjson_mut_arr_add_strcpy(doc, array, key.c_str());
-    });
-}
-
-auto WriteGroups(const Groups& groups) -> bool {
-    auto* doc = yyjson_mut_doc_new(nullptr);
-    if (!doc) {
-        return false;
-    }
-    ON_SCOPE_EXIT(yyjson_mut_doc_free(doc));
-
-    auto* root = yyjson_mut_obj(doc);
-    if (!root || !yyjson_mut_obj_add_int(doc, root, "version", 2)) {
-        return false;
-    }
-    yyjson_mut_doc_set_root(doc, root);
-    auto* array = yyjson_mut_obj_add_arr(doc, root, "groups");
-    if (!array) {
-        return false;
-    }
-    for (const auto& group : groups) {
-        auto* object = yyjson_mut_obj(doc);
-        if (!object || !yyjson_mut_arr_append(array, object) ||
-            !yyjson_mut_obj_add_strcpy(doc, object, "name", group.name.c_str())) {
-            return false;
-        }
-        if (!group.icon_name.empty() && !yyjson_mut_obj_add_strcpy(doc, object, "icon", group.icon_name.c_str())) {
-            return false;
-        }
-        auto* paths = yyjson_mut_obj_add_arr(doc, object, "nro_paths");
-        if (!paths) {
-            return false;
-        }
-        for (const auto& path : group.paths) {
-            if (!yyjson_mut_arr_add_strcpy(doc, paths, path.c_str())) {
-                return false;
-            }
-        }
-        auto* ids = yyjson_mut_obj_add_arr(doc, object, "application_ids");
-        if (!ids) {
-            return false;
-        }
-        for (const auto id : group.application_ids) {
-            if (!yyjson_mut_arr_add_strcpy(doc, ids, FormatTitleId(id).c_str())) {
-                return false;
-            }
-        }
-        if (!WriteOptionalKeys(doc, object, "item_order", group.display.order) ||
-            !WriteOptionalKeys(doc, object, "favorite_items", group.display.favorites)) {
-            return false;
-        }
-    }
-
-    size_t size{};
-    auto* json = yyjson_mut_write(doc, YYJSON_WRITE_PRETTY, &size);
-    if (!json) {
-        return false;
-    }
-    ON_SCOPE_EXIT(std::free(json));
-
-    fs::FsNativeSd sd;
-    if (R_FAILED(sd.write_entire_file(GROUPS_STAGING, {reinterpret_cast<const u8*>(json), size}))) {
-        return false;
-    }
-    const auto had_main = sd.FileExists(GROUPS_PATH);
-    if (had_main) {
-        if (sd.FileExists(GROUPS_BACKUP) && R_FAILED(sd.DeleteFile(GROUPS_BACKUP))) {
-            return false;
-        }
-        if (R_FAILED(sd.RenameFile(GROUPS_PATH, GROUPS_BACKUP))) {
-            return false;
-        }
-    }
-    if (R_FAILED(sd.RenameFile(GROUPS_STAGING, GROUPS_PATH))) {
-        if (had_main) {
-            sd.RenameFile(GROUPS_BACKUP, GROUPS_PATH);
-        }
-        return false;
-    }
-    return true;
-}
-
-auto InstalledLabel(u64 id) -> std::string {
-    return (id & 0x0500000000000000ULL) == 0x0500000000000000ULL
-        ? "Forwarder" : "Installed title"_i18n;
-}
-
-auto InstalledIds() -> std::optional<std::vector<u64>> {
-    std::vector<u64> ids;
-    const auto rc = title::ForEachApplicationRecord([&](auto records) {
-        for (const auto& record : records) {
-            ids.push_back(record.application_id);
-        }
-    });
-    if (R_FAILED(rc)) {
-        return std::nullopt;
-    }
-    return ids;
-}
-
-struct GroupGridEntry {
-    std::string name;
-    std::string author;
-    std::string detail;
-    std::optional<NroEntry> nro;
-    std::optional<u64> application_id;
-    bool available{};
-    bool image_checked{};
-    int image{};
-    bool favorite{};
-
-    auto Key() const -> std::string {
-        return nro ? nro->path.toString() : "title:" + FormatTitleId(*application_id);
-    }
-
-};
-
-class MixedGroupMenu final : public MenuBase {
-public:
-    using SaveDisplay = std::function<bool(const GroupDisplaySettings&)>;
-
-    explicit MixedGroupMenu(const Group& group, SaveDisplay save_display)
-    : MenuBase{group.name, MenuFlag_None}
-    , m_list{PreviewList()}
-    , m_save_display{std::move(save_display)}
-    , m_display{group.display} {
-        SetAction(Button::B, Action{"Back"_i18n, [this] { SetPop(); }});
-        SetAction(Button::A, Action{"Launch"_i18n, [this] { Launch(); }});
-
-        auto catalog = ScanNroCatalog();
-        for (auto& nro : catalog) {
-            if (std::ranges::find(group.paths, nro.path.toString()) == group.paths.end()) {
-                continue;
-            }
-            const auto cores = ini_getl(nro.path, "cpu_cores", 3, App::PLAYLOG_PATH);
-            nro.hbini.core_mode = cores == 4 ? CpuCoreMode::Four : CpuCoreMode::Three;
-            m_entries.push_back({nro.GetName(), nro.GetAuthor(), nro.GetDisplayVersion(),
-                std::move(nro), {}, true});
-        }
-        std::ranges::sort(m_entries, [](const auto& lhs, const auto& rhs) {
-            return strcasecmp(lhs.name.c_str(), rhs.name.c_str()) < 0;
-        });
-
-        if constexpr (!platform::IsSwitch2) {
-            m_title_ready = R_SUCCEEDED(title::Init());
-        }
-        const auto installed = m_title_ready ? InstalledIds() : std::nullopt;
-        for (const auto id : group.application_ids) {
-            const auto available = installed && std::ranges::find(*installed, id) != installed->end();
-            const auto* data = available ? title::Get(id) : nullptr;
-            const auto name = data && *data->lang.name ? std::string(data->lang.name) : FormatTitleId(id);
-            const auto author = data ? data->lang.author : "";
-            auto detail = available ? InstalledLabel(id) : "Unavailable"_i18n;
-            m_entries.push_back({name, author, std::move(detail), {}, id, available});
-        }
-        for (auto& entry : m_entries) {
-            const auto key = entry.Key();
-            m_default_order.push_back(key);
-            entry.favorite = std::ranges::find(m_display.favorites, key) != m_display.favorites.end();
-        }
-        SortItems();
-        if (m_entries.size() > 1) {
-            SetAction(Button::X, Action{"Item order"_i18n, [this] { ReorderItems(); }});
-        }
-        if (!m_entries.empty()) {
-            SetAction(Button::R3, Action{"Favorite"_i18n, [this] { ToggleFavorite(); }});
-        }
-        Select(0);
-    }
-
-    ~MixedGroupMenu() override {
-        for (const auto& entry : m_entries) {
-            if (entry.image > 0) {
-                nvgDeleteImage(App::GetVg(), entry.image);
-            }
-        }
-        if (m_title_ready) {
-            title::Exit();
-        }
-    }
-
-    auto GetShortTitle() const -> const char* override {
-        return "Groups";
-    }
-
-    void Update(Controller* controller, TouchInfo* touch) override {
-        MenuBase::Update(controller, touch);
-        const auto count = static_cast<s64>(m_entries.size());
-        auto index = m_index;
-        if (StepPreviewHorizontally(*m_list, *controller, index, count)) {
-            Select(index);
-            return;
-        }
-        m_list->OnUpdate(controller, touch, m_index, count, [this](bool touched, s64 index) {
-            if (touched && index == m_index) {
-                Launch();
-            } else {
-                App::PlaySoundEffect(SoundEffect::Focus);
-                Select(index);
-            }
-        });
-    }
-
-    void Draw(NVGcontext* vg, Theme* theme) override {
-        MenuBase::Draw(vg, theme);
-        int image_budget = 2;
-        m_list->Draw(vg, theme, m_entries.size(), [this, &image_budget](auto* vg, auto* theme, const Vec4& v, s64 index) {
-            auto& entry = m_entries[index];
-            if (image_budget && !entry.image_checked) {
-                --image_budget;
-                LoadImage(entry, vg);
-            }
-
-            const auto selected = index == m_index;
-            if (selected) {
-                gfx::drawRectOutline(vg, theme, 4.f, v);
-            } else {
-                DrawElement(v, ThemeEntryID_GRID);
-            }
-            const auto name = entry.favorite ? std::string("\u2605 ") + entry.name : entry.name;
-            const auto icon = DrawPreviewTile(vg, theme, v, selected, entry.image, name);
-            if (entry.nro && entry.nro->HasAbiWarning() && platform::ShowsAbiWarning &&
-                App::GetApp()->m_show_abi_warning.Get()) {
-                const auto size = std::clamp(icon.w * 0.16f, 20.f, 28.f);
-                gfx::drawWarning(vg, v.x + v.w - size - 6.f, icon.y + icon.h - size, size);
-            }
-        });
-
-        if (!m_entries.empty()) {
-            const auto& entry = m_entries[m_index];
-            DrawPreviewDetails(vg, theme, entry.image, entry.name.c_str(), entry.author.c_str(), entry.detail.c_str());
-        }
-    }
-
-private:
-    auto ItemOrder() const -> std::vector<std::string> {
-        auto order = m_display.order;
-        for (const auto& key : m_default_order) {
-            if (std::ranges::find(order, key) == order.end()) {
-                order.push_back(key);
-            }
-        }
-        return order;
-    }
-
-    void SortItems() {
-        const auto order = ItemOrder();
-        const auto position = [&order](const GroupGridEntry& entry) {
-            return std::pair{!entry.favorite, std::ranges::find(order, entry.Key()) - order.begin()};
-        };
-        std::ranges::stable_sort(m_entries, {}, position);
-    }
-
-    void FocusItem(const std::string& key) {
-        const auto it = std::ranges::find(m_entries, key, &GroupGridEntry::Key);
-        if (it == m_entries.end()) {
-            return;
-        }
-
-        const auto index = static_cast<s64>(it - m_entries.begin());
-        RevealPreviewItem(*m_list, index);
-        Select(index);
-    }
-
-    void ReorderItems() {
-        PopupList::Items positions;
-        for (size_t index = 0; index < m_entries.size(); ++index) {
-            const auto& entry = m_entries[index];
-            positions.push_back(std::to_string(index + 1) + ". " +
-                (entry.favorite ? std::string("\u2605 ") : std::string{}) + entry.name);
-        }
-
-        App::Push<PopupList>("Which item should be moved?"_i18n,
-            positions, [this, positions](std::optional<s64> from) {
-                if (from) {
-                    ChooseItemPosition(*from, positions);
-                }
-            }, m_index);
-    }
-
-    void ChooseItemPosition(s64 from, const PopupList::Items& positions) {
-        const auto favorite = m_entries[from].favorite;
-        const auto title = "Move to which position?"_i18n + " " + m_entries[from].name;
-        auto popup = std::make_unique<PopupList>(title, positions, [this, from](std::optional<s64> to) {
-            if (to && *to != from) {
-                MoveItem(from, *to);
-            }
-        }, from);
-        popup->SetDisabled([this, favorite](s64 index) {
-            return m_entries[index].favorite != favorite;
-        });
-        App::Push(std::move(popup));
-    }
-
-    void MoveItem(s64 from, s64 to) {
-        const auto favorite = m_entries[from].favorite;
-        std::vector<std::string> section_order;
-        for (const auto& entry : m_entries) {
-            if (entry.favorite == favorite) {
-                section_order.push_back(entry.Key());
-            }
-        }
-
-        const auto key = m_entries[from].Key();
-        const auto source = std::ranges::find(section_order, key) - section_order.begin();
-        const auto target = std::ranges::find(section_order, m_entries[to].Key()) - section_order.begin();
-        section_order.erase(section_order.begin() + source);
-        section_order.insert(section_order.begin() + target, key);
-
-        auto display = m_display;
-        display.order = ItemOrder();
-        auto next = section_order.begin();
-        for (auto& item : display.order) {
-            if (std::ranges::find(section_order, item) != section_order.end()) {
-                item = *next++;
-            }
-        }
-        if (m_save_display(display)) {
-            m_display = std::move(display);
-            SortItems();
-            FocusItem(key);
-        }
-    }
-
-    void ToggleFavorite() {
-        auto& entry = m_entries[m_index];
-        auto display = m_display;
-        const auto key = entry.Key();
-        if (entry.favorite) {
-            std::erase(display.favorites, key);
-        } else {
-            display.favorites.push_back(key);
-        }
-
-        if (m_save_display(display)) {
-            m_display = std::move(display);
-            entry.favorite = !entry.favorite;
-            SortItems();
-            FocusItem(key);
-        }
-    }
-
-    void Select(s64 index) {
-        m_index = index;
-        SetSubHeading(std::to_string(m_entries.empty() ? 0 : m_index + 1) + " / " + std::to_string(m_entries.size()));
-        const auto warning = !m_entries.empty() && m_entries[index].nro && m_entries[index].nro->HasAbiWarning()
-            && platform::ShowsAbiWarning && App::GetApp()->m_show_abi_warning.Get();
-        SetTitleWarning(warning ? "ABI warning: compatibility issues"_i18n : "");
-    }
-
-    static void LoadImage(GroupGridEntry& entry, NVGcontext* vg) {
-        entry.image_checked = true;
-        if (!entry.available) {
-            return;
-        }
-
-        if (entry.nro) {
-            const auto& nro = *entry.nro;
-            if (nro.icon_size && nro.icon_offset) {
-                const auto icon = nro_get_icon(nro.path, nro.icon_size, nro.icon_offset);
-                const auto image = ImageLoadIcon(icon);
-                if (!image.data.empty()) {
-                    entry.image = nvgCreateImageRGBA(vg, image.w, image.h, 0, image.data.data());
-                }
-            }
-        } else if (const auto* data = title::Get(*entry.application_id); data && !data->icon.empty()) {
-            const auto image = ImageLoadFromMemory(data->icon, ImageFlag_JPEG);
-            if (!image.data.empty()) {
-                entry.image = nvgCreateImageRGBA(vg, image.w, image.h, 0, image.data.data());
-            }
-        }
-    }
-
-    void Launch() {
-        if (m_entries.empty()) {
-            return;
-        }
-        const auto& entry = m_entries[m_index];
-        if (!entry.available) {
-            App::Notify("This title is unavailable."_i18n);
-            return;
-        }
-        if (entry.nro) {
-            const auto& nro = *entry.nro;
-            const auto rc = App::CanSetCpuCores()
-                ? nro_launch(nro.path, {}, nro.hbini.core_mode) : nro_launch(nro.path);
-            App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
-        } else {
-            game::Entry target{.app_id = *entry.application_id, .image = entry.image};
-            std::snprintf(target.lang.name, sizeof(target.lang.name), "%s", entry.name.c_str());
-            game::LaunchEntry(target);
-        }
-    }
-
-    std::unique_ptr<List> m_list;
-    std::vector<GroupGridEntry> m_entries;
-    SaveDisplay m_save_display;
-    GroupDisplaySettings m_display;
-    std::vector<std::string> m_default_order;
-    s64 m_index{};
-    bool m_title_ready{};
-};
-
-class GroupsMenu final : public MenuBase {
-public:
-    explicit GroupsMenu(u32 flags)
-    : MenuBase{"Groups"_i18n, flags}
-    , m_list{PreviewList()} {
-        if (!(flags & MenuFlag_Tab)) {
-            SetAction(Button::B, Action{"Back"_i18n, [this] { SetPop(); }});
-        }
-        SetAction(Button::X, Action{"Manage groups"_i18n, [this] { Manage(); }});
-    }
-
-    ~GroupsMenu() override {
-        ClearGroupIcons();
-    }
-
-    auto GetShortTitle() const -> const char* override {
-        return "Groups";
-    }
-
-    void OnFocusGained() override {
-        Widget::OnFocusGained();
-        fs::FsNativeSd sd;
-        m_groups = {};
-        m_read_error = false;
-        if (sd.FileExists(GROUPS_PATH)) {
-            auto groups = ReadGroups(sd, GROUPS_PATH);
-            if (groups) {
-                m_groups = std::move(*groups);
-            } else {
-                m_read_error = true;
-            }
-        } else if (sd.FileExists(GROUPS_BACKUP)) {
-            auto groups = ReadGroups(sd, GROUPS_BACKUP);
-            if (groups) {
-                m_groups = std::move(*groups);
-            } else {
-                m_read_error = true;
-            }
-        }
-        RefreshActions();
-    }
-
-    void Update(Controller* controller, TouchInfo* touch) override {
-        if (m_begin_reorder) {
-            BeginReorder();
-        }
-        MenuBase::Update(controller, touch);
-        if (m_finish_reorder) {
-            FinishReorder();
-            return;
-        }
-        if (m_pick_reorder_item) {
-            ConfirmReorderItem();
-            return;
-        }
-        if (m_reorder_item_confirmed) {
-            if (controller->GotDown(Button::LEFT | Button::UP)) {
-                MoveGroup(-1);
-            } else if (controller->GotDown(Button::RIGHT | Button::DOWN)) {
-                MoveGroup(1);
-            }
-            return;
-        }
-
-        const auto count = static_cast<s64>(m_groups.size());
-        if (StepPreviewHorizontally(*m_list, *controller, m_index, count)) {
-            return;
-        }
-        m_list->OnUpdate(controller, touch, m_index, count, [this](bool touched, s64 index) {
-            if (touched && index == m_index) {
-                FireAction(Button::A);
-            } else {
-                App::PlaySoundEffect(SoundEffect::Focus);
-                m_index = index;
-            }
-        });
-    }
-
-    void Draw(NVGcontext* vg, Theme* theme) override {
-        MenuBase::Draw(vg, theme);
-        if (m_groups.empty()) {
-            const auto message = m_read_error
-                ? "Could not read the group file."_i18n
-                : "Press X to create a group."_i18n;
-            gfx::drawText(vg, 90.f, 133.f, 23.f, theme->GetColour(ThemeEntryID_TEXT_INFO), message.c_str());
-            return;
-        }
-
-        m_list->Draw(vg, theme, m_groups.size(), [this](auto* vg, auto* theme, const Vec4& v, s64 index) {
-            const auto selected = index == m_index;
-            if (selected) {
-                gfx::drawRectOutline(vg, theme, 4.f, v);
-            } else {
-                DrawElement(v, ThemeEntryID_GRID);
-            }
-
-            DrawGroupIcon(vg, PreviewTileIcon(v), m_groups[index]);
-            DrawPreviewTileLabel(vg, theme, v, selected, m_groups[index].name);
-        });
-
-        const auto& group = m_groups[m_index];
-        const auto count = group.paths.size() + group.application_ids.size();
-        const auto count_text = std::to_string(count) +
-            (count == 1 ? " item"_i18n : " items"_i18n);
-        DrawGroupIcon(vg, PREVIEW_ICON, group);
-        DrawPreviewText(vg, theme, group.name.c_str(), count_text.c_str(), nullptr, 24.f);
-    }
-
-private:
-    struct GroupIconTexture {
-        int image{};
-        int width{};
-        int height{};
-    };
-
-    void ClearGroupIcons() {
-        for (const auto& [name, icon] : m_icons) {
-            if (icon.image > 0) {
-                nvgDeleteImage(App::GetVg(), icon.image);
-            }
-        }
-        m_icons.clear();
-    }
-
-    void DrawGroupIcon(NVGcontext* vg, const Vec4& bounds, const Group& group) {
-        if (group.icon_name.empty()) {
-            DrawElement(bounds, ThemeEntryID_ICON_FOLDER);
-            return;
-        }
-
-        auto found = m_icons.find(group.icon_name);
-        if (found == m_icons.end()) {
-            if (m_icons.size() >= GROUP_ICON_CACHE_LIMIT) {
-                ClearGroupIcons();
-            }
-
-            fs::FsNativeSd sd;
-            const auto bytes = ReadGroupIconFile(sd, GroupIconPath(group.icon_name));
-            const auto decoded = LoadGroupIcon(bytes);
-            GroupIconTexture icon{};
-            if (!decoded.data.empty()) {
-                icon = {nvgCreateImageRGBA(vg, decoded.w, decoded.h, 0, decoded.data.data()), decoded.w, decoded.h};
-            }
-            found = m_icons.emplace(group.icon_name, icon).first;
-        }
-
-        const auto& icon = found->second;
-        if (icon.image <= 0) {
-            DrawElement(bounds, ThemeEntryID_ICON_FOLDER);
-            return;
-        }
-        const auto scale = std::min(bounds.w / icon.width, bounds.h / icon.height);
-        const auto width = icon.width * scale;
-        const auto height = icon.height * scale;
-        gfx::drawImage(vg, {bounds.x + (bounds.w - width) / 2.f,
-            bounds.y + (bounds.h - height) / 2.f, width, height}, icon.image, 5);
-    }
-
-    void RefreshActions() {
-        m_index = std::clamp<s64>(m_index, 0, m_groups.empty() ? 0 : m_groups.size() - 1);
-        m_list->SetYoff(0);
-        RevealPreviewItem(*m_list, m_index);
-        if (m_groups.empty()) {
-            RemoveAction(Button::A);
-        } else {
-            SetAction(Button::A, Action{"Open"_i18n, [this] { Open(); }});
-        }
-    }
-
-    void Open() {
-        if (!m_groups.empty()) {
-            const auto index = m_index;
-            const auto& group = m_groups[index];
-            if (group.paths.empty() && group.application_ids.empty()) {
-                App::Push<Menu>(group.name, group.paths);
-            } else {
-                App::Push<MixedGroupMenu>(group, [this, index](const GroupDisplaySettings& display) {
-                    auto candidate = m_groups;
-                    candidate[index].display = display;
-                    return Commit(std::move(candidate));
-                });
-            }
-        }
-    }
-
-    void Manage() {
-        if (m_read_error) {
-            return;
-        }
-        auto sidebar = std::make_unique<Sidebar>("Manage groups"_i18n, Sidebar::Side::LEFT);
-        sidebar->Add<SidebarEntryCallback>("New group"_i18n, [this] { Edit(std::nullopt); }, true);
-        if (!m_groups.empty()) {
-            sidebar->Add<SidebarEntryCallback>("Edit group"_i18n, [this] { Edit(m_index); }, true);
-            if (m_groups.size() > 1) {
-                sidebar->Add<SidebarEntryCallback>("Reorder groups"_i18n, [this] { m_begin_reorder = true; }, true);
-            }
-            sidebar->Add<SidebarEntryCallback>("Delete group"_i18n, [this] { Delete(); }, true);
-        }
-        App::Push(std::move(sidebar));
-    }
-
-    void Edit(std::optional<size_t> index) {
-        auto draft = std::make_shared<Group>(index ? m_groups[*index] : Group{});
-        auto editor = std::make_unique<FormSidebar>(index
-            ? "Edit group"_i18n : "New group"_i18n);
-        auto* editor_view = editor.get();
-        const auto name_label = "Group name"_i18n;
-        editor->Add<SidebarEntryTextInput>(name_label, draft->name, name_label, name_label,
-            1, 48, "", [draft](auto* input) { draft->name = input->GetValue(); });
-        auto pending_icon = std::make_shared<std::vector<u8>>();
-        const auto default_icon = "Default"_i18n;
-        auto* icon_field = editor->Add<SidebarEntryTextBase>("Group icon"_i18n,
-            draft->icon_name.empty() ? default_icon : "Custom"_i18n,
-            SidebarEntryTextBase::Callback{},
-            "PNG or JPEG, up to 1024 × 1024 and 4 MiB."_i18n);
-        icon_field->SetCallback([draft, pending_icon, icon_field] {
-            App::Push<filebrowser::picker::Menu>(
-                [draft, pending_icon, icon_field](const fs::FsPath& path) {
-                    fs::FsStdio fs;
-                    auto bytes = ReadGroupIconFile(fs, path);
-                    if (LoadGroupIcon(bytes).data.empty()) {
-                        App::Notify("Choose a valid PNG or JPEG up to 1024 × 1024 and 4 MiB."_i18n);
-                        return false;
-                    }
-
-                    draft->icon_name = GroupIconName(bytes);
-                    *pending_icon = std::move(bytes);
-                    icon_field->SetValue("Custom"_i18n);
-                    return true;
-                }, std::vector<std::string>{"png", "jpg", "jpeg"});
-        });
-        editor->Add<SidebarEntryCallback>("Restore default group icon"_i18n,
-            [draft, pending_icon, icon_field, default_icon] {
-                draft->icon_name.clear();
-                pending_icon->clear();
-                icon_field->SetValue(default_icon);
-            });
-        editor->Add<SidebarEntryCallback>("Save group"_i18n, [this, draft, index, editor_view, pending_icon] {
-            if (draft->name.find_first_not_of(" \t\r\n") == std::string::npos) {
-                App::Notify("Enter a group name."_i18n);
-                return;
-            }
-            const auto removed = [&draft](const std::string& key) {
-                if (key.starts_with("title:")) {
-                    return std::ranges::none_of(draft->application_ids, [&key](u64 id) {
-                        return key == "title:" + FormatTitleId(id);
-                    });
-                }
-                return std::ranges::find(draft->paths, key) == draft->paths.end();
-            };
-            std::erase_if(draft->display.order, removed);
-            std::erase_if(draft->display.favorites, removed);
-            if (!pending_icon->empty() && !StoreGroupIcon(draft->icon_name, *pending_icon)) {
-                App::Notify("Could not save group icon."_i18n);
-                return;
-            }
-
-            auto candidate = m_groups;
-            if (index) {
-                candidate[*index] = *draft;
-            } else {
-                candidate.push_back(*draft);
-            }
-            if (Commit(std::move(candidate))) {
-                m_index = index.value_or(m_groups.size() - 1);
-                editor_view->SetPop();
-            }
-        });
-
-        if constexpr (!platform::IsSwitch2) {
-            editor->Add<SidebarEntryCallback>("Installed games and forwarders"_i18n,
-                [draft] { EditInstalled(draft); });
-        }
-
-        auto catalog = ScanNroCatalog();
-        std::ranges::sort(catalog, [](const auto& lhs, const auto& rhs) {
-            return strcasecmp(lhs.GetName(), rhs.GetName()) < 0;
-        });
-        const auto add_membership = [&](std::string label, std::string path) {
-            const auto included = std::ranges::find(draft->paths, path) != draft->paths.end();
-            editor->Add<SidebarEntryBool>(label, included, [draft, path](bool& enabled) {
-                if (enabled) {
-                    draft->paths.push_back(path);
-                } else {
-                    std::erase(draft->paths, path);
-                }
-            }, path, "In group"_i18n, "Outside"_i18n);
-        };
-        for (const auto& entry : catalog) {
-            add_membership(entry.GetName(), entry.path.toString());
-        }
-        for (const auto& path : draft->paths) {
-            if (std::ranges::none_of(catalog, [&path](const auto& entry) { return entry.path == path.c_str(); })) {
-                add_membership("Unavailable"_i18n, path);
-            }
-        }
-        App::Push(std::move(editor));
-    }
-
-    static void EditInstalled(const std::shared_ptr<Group>& draft) {
-        const auto error = "Could not read installed titles."_i18n;
-        if (R_FAILED(title::Init())) {
-            App::Notify(error);
-            return;
-        }
-        ON_SCOPE_EXIT(title::Exit());
-
-        const auto ids = InstalledIds();
-        if (!ids) {
-            App::Notify(error);
-            return;
-        }
-
-        struct NamedTitle {
-            u64 id;
-            std::string name;
-        };
-        std::vector<NamedTitle> rows;
-        rows.reserve(ids->size());
-        for (const auto id : *ids) {
-            const auto* data = title::Get(id);
-            auto name = data && *data->lang.name ? std::string(data->lang.name) : FormatTitleId(id);
-            rows.push_back({id, std::move(name)});
-        }
-        std::ranges::sort(rows, [](const auto& lhs, const auto& rhs) {
-            return strcasecmp(lhs.name.c_str(), rhs.name.c_str()) < 0;
-        });
-
-        auto sidebar = std::make_unique<FormSidebar>("Installed titles"_i18n);
-        const auto add_membership = [&](u64 id, const std::string& name, const std::string& detail) {
-            const auto included = std::ranges::find(draft->application_ids, id) != draft->application_ids.end();
-            sidebar->Add<SidebarEntryBool>(name, included, [draft, id](bool& enabled) {
-                if (enabled) {
-                    draft->application_ids.push_back(id);
-                } else {
-                    std::erase(draft->application_ids, id);
-                }
-            }, detail + " · " + FormatTitleId(id), "In group"_i18n, "Outside"_i18n);
-        };
-        for (const auto& row : rows) {
-            add_membership(row.id, row.name, InstalledLabel(row.id));
-        }
-        for (const auto id : draft->application_ids) {
-            if (std::ranges::find(*ids, id) == ids->end()) {
-                const auto unavailable = "Unavailable"_i18n;
-                add_membership(id, unavailable, unavailable);
-            }
-        }
-        if (rows.empty() && draft->application_ids.empty()) {
-            App::Notify("There are no installed titles."_i18n);
-            return;
-        }
-        App::Push(std::move(sidebar));
-    }
-
-    void BeginReorder() {
-        m_begin_reorder = false;
-        m_before_reorder = m_groups;
-        m_before_reorder_index = m_index;
-        m_normal_actions = GetActions();
-        RemoveActions();
-        SetTitle("Choose a group to move"_i18n);
-        SetAction(Button::A, Action{"Select"_i18n, [this] {
-            m_pick_reorder_item = true;
-        }});
-        SetAction(Button::B, Action{"Cancel"_i18n, [this] {
-            m_finish_reorder = false;
-        }});
-    }
-
-    void ConfirmReorderItem() {
-        m_pick_reorder_item = false;
-        m_reorder_item_confirmed = true;
-        SetTitle("Move group with arrows"_i18n);
-        SetAction(Button::A, Action{"Save order"_i18n, [this] {
-            m_finish_reorder = true;
-        }});
-    }
-
-    void MoveGroup(s64 delta) {
-        const auto next = m_index + delta;
-        if (next < 0 || next >= static_cast<s64>(m_groups.size())) {
-            return;
-        }
-        std::swap(m_groups[m_index], m_groups[next]);
-        m_index = next;
-        RevealPreviewItem(*m_list, m_index);
-        App::PlaySoundEffect(SoundEffect::Focus);
-    }
-
-    void FinishReorder() {
-        const auto save = *m_finish_reorder;
-        m_finish_reorder.reset();
-        if (save && !WriteGroups(m_groups)) {
-            App::Notify("Could not save groups."_i18n);
-            return;
-        }
-        if (!save) {
-            m_groups = std::move(*m_before_reorder);
-            m_index = m_before_reorder_index;
-        }
-        m_before_reorder.reset();
-        m_pick_reorder_item = false;
-        m_reorder_item_confirmed = false;
-        RemoveActions();
-        for (const auto& [button, action] : m_normal_actions) {
-            SetAction(button, action);
-        }
-        m_normal_actions.clear();
-        SetTitle("Groups"_i18n);
-        RefreshActions();
-    }
-
-    void Delete() {
-        const auto index = m_index;
-        App::Push<OptionBox>("Delete group?"_i18n + "\n" + m_groups[index].name,
-            "Cancel"_i18n, "Delete"_i18n, 0, [this, index](auto option) {
-                if (option && *option == 1) {
-                    auto candidate = m_groups;
-                    candidate.erase(candidate.begin() + index);
-                    Commit(std::move(candidate));
-                }
-            });
-    }
-
-    auto Commit(Groups candidate) -> bool {
-        if (!WriteGroups(candidate)) {
-            App::Notify("Could not save groups."_i18n);
-            return false;
-        }
-        m_groups = std::move(candidate);
-        RefreshActions();
-        return true;
-    }
-
-    Groups m_groups;
-    std::unordered_map<std::string, GroupIconTexture> m_icons;
-    std::unique_ptr<List> m_list;
-    s64 m_index{};
-    bool m_read_error{};
-    bool m_begin_reorder{};
-    bool m_pick_reorder_item{};
-    bool m_reorder_item_confirmed{};
-    s64 m_before_reorder_index{};
-    std::optional<Groups> m_before_reorder;
-    std::optional<bool> m_finish_reorder;
-    Actions m_normal_actions;
-};
-
-} // namespace
-
-auto CreateGroupsMenu(u32 flags) -> std::unique_ptr<MenuBase> {
-    return std::make_unique<GroupsMenu>(flags);
 }
 
 } // namespace sphaira::ui::menu::homebrew

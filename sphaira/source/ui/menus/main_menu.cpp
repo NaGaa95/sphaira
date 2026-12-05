@@ -11,6 +11,7 @@
 
 #include "ui/menus/album_menu.hpp"
 #include "ui/menus/homebrew.hpp"
+#include "ui/menus/groups_menu.hpp"
 #include "ui/menus/filebrowser.hpp"
 #include "ui/menus/irs_menu.hpp"
 #include "ui/menus/themezer.hpp"
@@ -305,7 +306,7 @@ auto MiscMenuFuncGenerator(u32 flags) {
 
 // GetMenuMenuEntries() leaves out the ones the platform does not support.
 const MiscMenuEntry MISC_MENU_ENTRIES[] = {
-    { .name = "Groups", .title = "Groups", .func = ui::menu::homebrew::CreateGroupsMenu, .flag = MiscMenuFlag_Shortcut, .info =
+    { .name = "Groups", .title = "Groups", .func = ui::menu::groups::CreateMenu, .flag = MiscMenuFlag_Shortcut, .info =
         "Create and launch your own groups of applications." },
 
     { .name = "Homebrew", .title = "Homebrew", .func = MiscMenuFuncGenerator<ui::menu::homebrew::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
