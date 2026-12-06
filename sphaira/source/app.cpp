@@ -2519,6 +2519,9 @@ void App::DisplayAdvancedOptions(bool left_side) {
     text_scroll_speed_items.push_back("Normal"_i18n);
     text_scroll_speed_items.push_back("Fast"_i18n);
 
+    const auto menu_label = [](std::string_view name) {
+        return name == "Groups" ? "Collections"_i18n : i18n::get(name);
+    };
     std::vector<std::string> menu_names;
     ui::SidebarEntryArray::Items menu_items;
     for (auto& e : ui::menu::main::GetMenuMenuEntries()) {
@@ -2527,7 +2530,7 @@ void App::DisplayAdvancedOptions(bool left_side) {
         }
 
         menu_names.emplace_back(e.name);
-        menu_items.push_back(i18n::get(e.name));
+        menu_items.push_back(menu_label(e.name));
     }
 
     options->Add<ui::SidebarEntryBool>("Logging"_i18n, App::GetLogEnable(), [](bool& enable){
@@ -2584,7 +2587,7 @@ void App::DisplayAdvancedOptions(bool left_side) {
                 }
             );
         }
-    }, i18n::get(g_app->m_center_menu.Get()), "Set the menu that appears on the center tab."_i18n);
+    }, menu_label(g_app->m_center_menu.Get()), "Set the menu that appears on the center tab."_i18n);
 
 
     options->Add<ui::SidebarEntryArray>("Set left-side menu"_i18n, menu_items, [menu_names](s64& index_out){
@@ -2604,7 +2607,7 @@ void App::DisplayAdvancedOptions(bool left_side) {
                 }
             );
         }
-    }, i18n::get(g_app->m_left_menu.Get()), "Set the menu that appears on the left tab."_i18n);
+    }, menu_label(g_app->m_left_menu.Get()), "Set the menu that appears on the left tab."_i18n);
 
     options->Add<ui::SidebarEntryArray>("Set right-side menu"_i18n, menu_items, [menu_names](s64& index_out){
         const auto e = menu_names[index_out];
@@ -2623,7 +2626,7 @@ void App::DisplayAdvancedOptions(bool left_side) {
                 }
             );
         }
-    }, i18n::get(g_app->m_right_menu.Get()), "Set the menu that appears on the right tab."_i18n);
+    }, menu_label(g_app->m_right_menu.Get()), "Set the menu that appears on the right tab."_i18n);
 
     if (platform::SupportsInstall) {
         options->Add<ui::SidebarEntryCallback>("Install options"_i18n, [left_side](){

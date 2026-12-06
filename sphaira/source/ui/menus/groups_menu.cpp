@@ -428,7 +428,7 @@ public:
     }
 
     auto GetShortTitle() const -> const char* override {
-        return "Groups";
+        return "Collections";
     }
 
     void Update(Controller* controller, TouchInfo* touch) override {
@@ -647,7 +647,7 @@ private:
 class GroupsMenu final : public grid::Menu {
 public:
     explicit GroupsMenu(u32 flags)
-    : grid::Menu{"Groups"_i18n, flags}
+    : grid::Menu{"Collections"_i18n, flags}
     {
         OnLayoutChange(m_list, grid::LayoutType_GridPreview);
         if (!(flags & MenuFlag_Tab)) {
@@ -661,7 +661,7 @@ public:
     }
 
     auto GetShortTitle() const -> const char* override {
-        return "Groups";
+        return "Collections";
     }
 
     void OnFocusGained() override {
@@ -1056,7 +1056,7 @@ private:
             SetAction(button, action);
         }
         m_normal_actions.clear();
-        SetTitle("Groups"_i18n);
+        SetTitle("Collections"_i18n);
         RefreshActions();
     }
 
