@@ -112,6 +112,17 @@ void AppendUniqueEntries(std::vector<NroEntry>& entries, std::vector<NroEntry>& 
     }
 }
 
+auto ScanNroCatalogInternal() -> std::vector<NroEntry> {
+    std::vector<NroEntry> entries;
+    nro_scan("/switch", entries);
+    for (const auto& path : LoadSearchPaths()) {
+        std::vector<NroEntry> scanned;
+        nro_scan_depth(path, scanned, 2);
+        AppendUniqueEntries(entries, scanned);
+    }
+    return entries;
+}
+
 auto GenerateStarPath(const fs::FsPath& nro_path) -> fs::FsPath {
     fs::FsPath out{};
     const auto dilem = std::strrchr(nro_path.s, '/');
@@ -125,6 +136,10 @@ void FreeEntry(NVGcontext* vg, NroEntry& e) {
 }
 
 } // namespace
+
+auto ScanCatalogForGroups() -> std::vector<NroEntry> {
+    return ScanNroCatalogInternal();
+}
 
 void SignalChange() {
     g_change_signalled = true;
@@ -190,6 +205,9 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
 
     this->SetActions(
         std::make_pair(Button::A, Action{"Launch"_i18n, [this](){
+            if (m_entries_current.empty()) {
+                return;
+            }
             const auto rc = App::CanSetCpuCores()
                 ? nro_launch(GetEntry().path, {}, GetEntry().hbini.core_mode)
                 : nro_launch(GetEntry().path);
@@ -245,7 +263,9 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     const int image_load_max = 2;
     int image_load_count = 0;
 
-    m_list->Draw(vg, theme, m_entries_current.size(), [this, &image_load_count, show_abi_warning](auto* vg, auto* theme, auto v, auto pos) {
+    const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview);
+    const auto show_preview = layout == grid::LayoutType_GridPreview;
+    m_list->Draw(vg, theme, m_entries_current.size(), [this, &image_load_count, show_abi_warning, layout](auto* vg, auto* theme, auto v, auto pos) {
         const auto index = m_entries_current[pos];
         auto& e = m_entries[index];
 
@@ -290,13 +310,19 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
         const auto selected = pos == m_index;
         const auto image = e.image > 0 || (e.icon_size && e.icon_offset)
             ? e.image : App::GetDefaultImage();
-        const auto image_v = DrawEntry(vg, theme, m_layout.Get(), v, selected, image, name.c_str(), e.GetAuthor(), e.GetDisplayVersion());
+        const auto image_v = DrawEntry(vg, theme, layout, v, selected, image,
+            name.c_str(), e.GetAuthor(), e.GetDisplayVersion());
         if (show_abi_warning && e.HasAbiWarning()) {
             const auto size = std::clamp(image_v.w * 0.16f, 20.f, 28.f);
             gfx::drawWarning(vg, v.x + v.w - size - 6.f,
                 image_v.y + image_v.h - size, size);
         }
     });
+
+    if (show_preview && !m_entries_current.empty()) {
+        const auto& entry = GetEntry();
+        RenderPreview(vg, theme, entry.image, entry.GetName(), entry.GetAuthor(), entry.GetDisplayVersion());
+    }
 }
 
 void Menu::OnFocusGained() {
@@ -345,7 +371,7 @@ void Menu::SetIndex(s64 index) {
     // todo: fix GetFileTimeStampRaw being different to timeGetCurrentTime
     // log_write("name: %s hbini.ts: %lu file.ts: %lu smaller: %s\n", e.GetName(), e.hbini.timestamp, e.timestamp.modified, e.hbini.timestamp < e.timestamp.modified ? "true" : "false");
 
-    SetTitleSubHeading(GetEntry().path);
+    SetTitleSubHeading(GetEntry().path.toString());
     this->SetSubHeading(std::to_string(m_index + 1) + " / " + std::to_string(m_entries_current.size()));
 }
 
@@ -392,13 +418,8 @@ void Menu::ScanHomebrew() {
 
     {
         SCOPED_TIMESTAMP("nro scan");
-        nro_scan("/switch", m_entries);
+        m_entries = ScanNroCatalogInternal();
 
-        for (const auto& path : LoadSearchPaths()) {
-            std::vector<NroEntry> scanned;
-            nro_scan_depth(path, scanned, 2);
-            AppendUniqueEntries(m_entries, scanned);
-        }
     }
 
     struct IniUser {
@@ -611,7 +632,8 @@ void Menu::FreeEntries() {
 
 void Menu::OnLayoutChange() {
     m_index = 0;
-    grid::Menu::OnLayoutChange(m_list, m_layout.Get());
+    const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview);
+    grid::Menu::OnLayoutChange(m_list, layout);
     SetIndex(m_index);
 }
 
@@ -693,6 +715,7 @@ void Menu::DisplayOptions() {
         layout_items.push_back("List"_i18n);
         layout_items.push_back("Icon"_i18n);
         layout_items.push_back("Grid"_i18n);
+        layout_items.push_back("Grid with preview"_i18n);
 
         options->Add<SidebarEntryArray>("Sort"_i18n, sort_items, [this, sort_items](s64& index_out){
             m_sort.Set(index_out);
@@ -707,7 +730,8 @@ void Menu::DisplayOptions() {
         options->Add<SidebarEntryArray>("Layout"_i18n, layout_items, [this](s64& index_out){
             m_layout.Set(index_out);
             OnLayoutChange();
-        }, m_layout.Get(), "Change the layout to List, Icon and Grid."_i18n);
+        }, std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview),
+            "Choose the List, Icon, Grid or Grid with preview layout."_i18n);
 
         options->Add<SidebarEntryBool>("Show hidden"_i18n, m_show_hidden.Get(), [this](bool& enable){
             m_show_hidden.Set(enable);

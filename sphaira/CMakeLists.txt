@@ -92,6 +92,7 @@ add_executable(sphaira
     source/ui/menus/filebrowser.cpp
     source/ui/menus/file_picker.cpp
     source/ui/menus/homebrew.cpp
+    source/ui/menus/groups_menu.cpp
     source/ui/menus/irs_menu.cpp
     source/ui/menus/main_menu.cpp
     source/ui/menus/menu_base.cpp
