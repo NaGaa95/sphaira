@@ -397,7 +397,7 @@ void Menu::DrawDetails(NVGcontext* vg, Theme* theme) {
     const auto& e = GetEntry();
     const auto& game = e.game;
 
-    gfx::drawImage(vg, PANEL_X, PANEL.y + 284, 84, 84, game.image ? game.image : App::GetDefaultImage(), 5);
+    gfx::drawImage(vg, PANEL_X, PANEL.y + 284, 84, 84, game.image ? game.image : App::GetDefaultImage(), gfx::ICON_RADIUS);
 
     const auto text_x = PANEL_X + 100;
     const auto text_w = PANEL_W - 100;
