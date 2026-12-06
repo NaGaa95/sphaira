@@ -1,11 +1,10 @@
 #pragma once
 
-#include "ui/menus/menu_base.hpp"
-#include "ui/list.hpp"
-#include "ui/scrolling_text.hpp"
+#include "ui/menus/install_dashboard_base.hpp"
 #include "yati/source/stream.hpp"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -65,12 +64,11 @@ private:
     std::atomic_bool m_install_done{};
 };
 
-struct Menu : MenuBase {
+struct Menu : install::Menu {
     Menu(const std::string& title, u32 flags);
     virtual ~Menu();
 
-    virtual void Update(Controller* controller, TouchInfo* touch);
-    virtual void Draw(NVGcontext* vg, Theme* theme);
+    void Update(Controller* controller, TouchInfo* touch) override;
 
     // tells the transport to stop accepting new installs.
     virtual void OnDisableInstallMode() = 0;
@@ -95,19 +93,12 @@ protected:
     // true when the menu is going away or the transport stopped accepting data.
     bool IsCancelled() const;
 
-    void SetListRect(const Vec4& v);
+    void OnCancelActiveJob() override;
 
 private:
-    struct LogEntry {
-        std::string name{};
-        Result rc{};
-    };
-
     // blocks until the current transfer (and its ui teardown) has completed.
     // returns false if it was cancelled instead.
     bool WaitForIdle();
-    void SetIndex(s64 index);
-    void UpdateSummaryHeading();
 
 private:
     // shared_ptr as the installer thread keeps the stream alive for the
@@ -117,15 +108,6 @@ private:
     CondVar m_idle_cv{};
     State m_state{State::None};
     Result m_last_rc{};
-    bool m_screen_toggle_enabled{};
-
-    // ui thread only.
-    std::unique_ptr<ui::List> m_list{};
-    std::vector<LogEntry> m_log{};
-    size_t m_ok_count{};
-    size_t m_fail_count{};
-    s64 m_index{};
-    ScrollingText m_scroll_name{};
 };
 
 } // namespace sphaira::ui::menu::stream

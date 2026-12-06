@@ -3,10 +3,7 @@
 #include "app.hpp"
 #include "defines.hpp"
 #include "log.hpp"
-#include "ui/nvg_util.hpp"
 #include "i18n.hpp"
-#include <algorithm>
-#include <cstdio>
 #include <cstring>
 
 namespace sphaira::ui::menu::stream {
@@ -14,7 +11,6 @@ namespace {
 
 constexpr u64 MAX_BUFFER_SIZE_APP = 1024ULL * 1024ULL * 16ULL;
 constexpr u64 MAX_BUFFER_SIZE_APPLET = 1024ULL * 1024ULL * 4ULL;
-constexpr size_t MAX_LOG_ENTRIES = 500;
 
 // every wait in here is bounded, a missed wakeup then costs a few ms rather
 // than hanging the transport (and with it the whole app) forever.
@@ -153,24 +149,9 @@ void Stream::SetInstallFinished() {
     condvarWakeAll(std::addressof(m_can_write));
 }
 
-Menu::Menu(const std::string& title, u32 flags) : MenuBase{title, flags} {
-    SetAction(Button::B, Action{"Back"_i18n, [this](){
-        SetPop();
-    }});
+Menu::Menu(const std::string& title, u32 flags) : install::Menu{title, flags} {
+    SetIdleText("Drag'n'Drop (NSP, XCI, NSZ, XCZ, MSP) to the install folder"_i18n);
 
-    SetAction(Button::X, Action{"Options"_i18n, [this](){
-        App::DisplayInstallOptions(false);
-    }});
-
-    SetListRect({75.f, GetY() + 1.f + 42.f, 1220.f - 45.f * 2.f, 60.f});
-
-    // hold a screen-toggle reference across the session so turning the screen
-    // off survives transitioning between files in a batch.
-    if (App::AcquireScreenToggle()) {
-        m_screen_toggle_enabled = true;
-    }
-
-    App::SetAutoSleepDisabled(true);
     mutexInit(&m_mutex);
     condvarInit(&m_idle_cv);
 }
@@ -192,12 +173,7 @@ Menu::~Menu() {
         source->SetInstallFinished();
     }
 
-    if (m_screen_toggle_enabled) {
-        App::ReleaseScreenToggle();
-        m_screen_toggle_enabled = false;
-    }
-
-    App::SetAutoSleepDisabled(false);
+    CancelActiveJob();
 }
 
 bool Menu::IsCancelled() const {
@@ -208,6 +184,26 @@ bool Menu::IsCancelled() const {
     }
 
     return !IsInstallModeActive();
+}
+
+void Menu::OnCancelActiveJob() {
+    std::shared_ptr<Stream> source;
+    {
+        SCOPED_MUTEX(&m_mutex);
+        source = m_source;
+    }
+
+    if (source) {
+        source->Disable();
+        source->SetInstallFinished();
+    }
+
+    CancelActiveJob();
+
+    SCOPED_MUTEX(&m_mutex);
+    m_last_rc = Result_TransferCancelled;
+    m_state = State::Done;
+    condvarWakeAll(&m_idle_cv);
 }
 
 void Menu::CancelInstallMode() {
@@ -229,8 +225,11 @@ void Menu::CancelInstallMode() {
         source->SetInstallFinished();
     }
 
-    // 3. tell the transport to stop accepting installs, this waits for any
-    //    in-flight callback to return, which steps 1 and 2 just guaranteed.
+    // 3. join any running install job before tearing down the transport.
+    CancelActiveJob();
+
+    // 4. tell the transport to stop accepting installs, this waits for any
+    //    in-flight callback to return, which steps 1-3 just guaranteed.
     OnDisableInstallMode();
 }
 
@@ -257,18 +256,7 @@ bool Menu::WaitForIdle() {
 }
 
 void Menu::Update(Controller* controller, TouchInfo* touch) {
-    MenuBase::Update(controller, touch);
-
-    if (!m_log.empty()) {
-        m_list->OnUpdate(controller, touch, m_index, m_log.size(), [this](bool touch, auto i) {
-            if (touch && m_index == i) {
-                FireAction(Button::A);
-            } else {
-                App::PlaySoundEffect(SoundEffect::Focus);
-                SetIndex(i);
-            }
-        });
-    }
+    install::Menu::Update(controller, touch);
 
     std::shared_ptr<Stream> source;
     {
@@ -281,135 +269,20 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
         source = m_source;
     }
 
-    // pushed outside of the lock, creating the progress box spawns a thread
-    // whilst the transport thread is polling m_state.
+    // started outside the lock; the transport thread waits on m_state via m_idle_cv.
     const std::string name = source->GetPath().s;
-    App::Push<ui::ProgressBox>(0, "Installing "_i18n, source->GetPath(), [source](auto pbox) -> Result {
+    StartJob(name, [source](auto pbox) -> Result {
         // whatever happens, atomically mark finished so transport never blocks or errors in Push().
         ON_SCOPE_EXIT(source->SetInstallFinished());
 
         R_TRY(yati::InstallFromSource(pbox, source.get(), source->GetPath()));
         R_SUCCEED();
-    }, [this, name](Result rc){
-        if (m_log.size() >= MAX_LOG_ENTRIES) {
-            m_log.erase(m_log.begin());
-        }
-        m_log.push_back(LogEntry{name, rc});
-
-        if (R_SUCCEEDED(rc)) {
-            m_ok_count++;
-            App::Notify(i18n::Reorder("Installed ", name));
-        } else {
-            m_fail_count++;
-            char buf[32];
-            std::snprintf(buf, sizeof(buf), " (0x%X)", R_VALUE(rc));
-            App::Notify("Install failed!"_i18n + " " + name + buf);
-        }
-
-        const auto count = static_cast<s64>(m_log.size());
-        const auto page = m_list->GetPage();
-        m_list->SetYoff(count > page ? (count - page) * m_list->GetMaxY() : 0.f);
-        UpdateSummaryHeading();
-        SetIndex(count - 1);
-
+    }, [this](Result rc) {
         SCOPED_MUTEX(&m_mutex);
         m_last_rc = rc;
         m_state = State::Done;
         condvarWakeAll(&m_idle_cv);
-    }, ui::ProgressBoxOption::ScreenToggle);
-}
-
-void Menu::Draw(NVGcontext* vg, Theme* theme) {
-    MenuBase::Draw(vg, theme);
-
-    if (m_log.empty()) {
-        gfx::drawTextArgs(vg, SCREEN_WIDTH / 2.f, SCREEN_HEIGHT / 2.f, 36.f, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, theme->GetColour(ThemeEntryID_TEXT_INFO), "Drag'n'Drop (NSP, XCI, NSZ, XCZ, MSP) to the install folder"_i18n.c_str());
-        return;
-    }
-
-    constexpr float text_xoffset{15.f};
-    m_list->Draw(vg, theme, m_log.size(), [this](auto* vg, auto* theme, const auto& v, auto i) {
-        const auto& [x, y, w, h] = v;
-        const auto& entry = m_log[i];
-
-        auto text_id = ThemeEntryID_TEXT;
-        if (m_index == i) {
-            text_id = ThemeEntryID_TEXT_SELECTED;
-            gfx::drawRectOutline(vg, theme, 4.f, v);
-        } else if (i != static_cast<s64>(m_log.size()) - 1) {
-            gfx::drawRect(vg, x, y + h, w, 1.f, theme->GetColour(ThemeEntryID_LINE_SEPARATOR));
-        }
-
-        const bool ok = R_SUCCEEDED(entry.rc);
-        const char* icon = ok ? "\uE14B" : "\uE140";
-        const auto status_colour = theme->GetColour(ok ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_ERROR);
-        gfx::drawText(vg, x + text_xoffset, y + h / 2.f, 22.f, icon, nullptr, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, status_colour);
-
-        std::string right;
-        if (ok) {
-            right = "OK"_i18n;
-        } else {
-            char buf[32];
-            std::snprintf(buf, sizeof(buf), "%s 0x%X", "Error"_i18n.c_str(), R_VALUE(entry.rc));
-            right = buf;
-        }
-
-        float bounds[4]{};
-        nvgFontSize(vg, 18.f);
-        gfx::textBounds(vg, 0, 0, bounds, right.c_str());
-        const float right_w = std::max(0.f, bounds[2] - bounds[0]);
-
-        const float name_x = x + text_xoffset + 34.f;
-        const float name_w = std::max(40.f, w - text_xoffset * 2.f - 34.f - right_w - 20.f);
-        m_scroll_name.Draw(vg, m_index == i, name_x, y + h / 2.f, name_w, 20.f, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, theme->GetColour(text_id), entry.name);
-
-        gfx::drawTextArgs(vg, x + w - text_xoffset, y + h / 2.f, 18.f, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, ok ? theme->GetColour(ThemeEntryID_TEXT_INFO) : status_colour, "%s", right.c_str());
     });
-}
-
-void Menu::SetListRect(const Vec4& v) {
-    m_list = std::make_unique<ui::List>(1, 8, m_pos, v);
-}
-
-void Menu::SetIndex(s64 index) {
-    if (m_log.empty()) {
-        m_index = 0;
-        m_list->SetYoff(0);
-        RemoveAction(Button::A);
-        RemoveAction(Button::Y);
-        return;
-    }
-
-    m_index = std::clamp<s64>(index, 0, static_cast<s64>(m_log.size()) - 1);
-    if (!m_index) {
-        m_list->SetYoff(0);
-    }
-
-    SetAction(Button::Y, Action{"Clear finished"_i18n, [this](){
-        m_log.clear();
-        m_ok_count = 0;
-        m_fail_count = 0;
-        UpdateSummaryHeading();
-        SetIndex(0);
-    }});
-
-    if (R_FAILED(m_log[m_index].rc)) {
-        SetAction(Button::A, Action{"Details"_i18n, [this](){
-            App::PushErrorBox(m_log[m_index].rc, m_log[m_index].name);
-        }});
-    } else {
-        RemoveAction(Button::A);
-    }
-}
-
-void Menu::UpdateSummaryHeading() {
-    if (m_ok_count || m_fail_count) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "Installed: %zu  |  Failed: %zu"_i18n.c_str(), m_ok_count, m_fail_count);
-        SetTitleSubHeading(buf);
-    } else {
-        SetTitleSubHeading("");
-    }
 }
 
 bool Menu::OnInstallStart(const char* path) {
