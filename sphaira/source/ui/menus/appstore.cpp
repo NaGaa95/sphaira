@@ -71,6 +71,11 @@ constexpr const u8 INSTALLED_IMAGE_DATA[]{
     #embed <icons/INSTALLED.png>
 };
 
+// blue tick for themes using cursor_style = switch2.
+constexpr const u8 INSTALLED_S2_IMAGE_DATA[]{
+    #embed <icons/INSTALLED_S2.png>
+};
+
 constexpr const char* FILTER_STR[] = {
     "All",
     "Games",
@@ -2018,7 +2023,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
                 gfx::drawImage(vg, x + w - 30.f, y + 110, i_size, i_size, m_get.image, 20);
                 break;
             case EntryStatus::Installed:
-                gfx::drawImage(vg, x + w - 30.f, y + 110, i_size, i_size, m_installed.image, 20);
+                gfx::drawImage(vg, x + w - 30.f, y + 110, i_size, i_size, theme->cursor_style == CursorStyle::Switch2 ? m_installed_s2.image : m_installed.image, 20);
                 break;
             case EntryStatus::Local:
                 gfx::drawImage(vg, x + w - 30.f, y + 110, i_size, i_size, m_local.image, 20);
@@ -2040,6 +2045,7 @@ void Menu::OnFocusGained() {
         EntryLoadImageData(GET_IMAGE_DATA, m_get);
         EntryLoadImageData(LOCAL_IMAGE_DATA, m_local);
         EntryLoadImageData(INSTALLED_IMAGE_DATA, m_installed);
+        EntryLoadImageData(INSTALLED_S2_IMAGE_DATA, m_installed_s2);
     }
 
     if (m_entries.empty()) {

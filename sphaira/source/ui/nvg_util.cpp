@@ -75,7 +75,101 @@ void drawRectIntenal(NVGcontext* vg, const Vec4& v, const NVGpaint& p, float rou
     nvgFill(vg);
 }
 
-void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, const Vec4& v) {
+// Switch 2 cursor, matching Ultrahand's colour wheel (libultrahand makeSwitch2Wheel):
+// four anchors a quarter turn apart, the wheel turning clockwise once every 6s.
+// Anchor 1 (ice) and 3 (pink) pulse between a bright and a deep value four times
+// a turn; anchor 0 (blue) and 2 (periwinkle) stay fixed.
+// Values are Ultrahand's s2_highlight_color_* defaults.
+struct S2Rgb { float r, g, b; };
+constexpr S2Rgb S2_BLUE        {0x00, 0x66, 0xFF}; // s2_highlight_color_1
+constexpr S2Rgb S2_PERIWINKLE  {0x88, 0x77, 0xFF}; // s2_highlight_color_2
+constexpr S2Rgb S2_ICE         {0xEE, 0xFF, 0xFF}; // s2_highlight_color_3
+constexpr S2Rgb S2_ICE_DEEP    {0xAA, 0xEE, 0xFF}; // s2_highlight_color_3_deep
+constexpr S2Rgb S2_PINK        {0xFF, 0xDD, 0xDD}; // s2_highlight_color_4
+constexpr S2Rgb S2_PINK_DEEP   {0xFF, 0xBB, 0xBB}; // s2_highlight_color_4_deep
+constexpr double S2_TURN_SECONDS = 6.0;
+constexpr double S2_PINK_LAG = 0.2;
+
+struct S2Wheel {
+    S2Rgb c[4]; // [0] blue, [1] ice, [2] periwinkle, [3] pink
+    float rot;  // [0, 1)
+};
+
+S2Rgb s2Lerp(const S2Rgb& a, const S2Rgb& b, float t) {
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
+}
+
+S2Wheel s2MakeWheel() {
+    const double t_s = armTicksToNs(armGetSystemTick()) / 1'000'000'000.0;
+    const double rot = std::fmod(t_s, S2_TURN_SECONDS) / S2_TURN_SECONDS;
+    const float ice_t = (std::cos(2.0 * M_PI * (4.0 * rot)) + 1.0) * 0.5;
+    const float pink_t = (std::cos(2.0 * M_PI * (4.0 * rot - S2_PINK_LAG)) + 1.0) * 0.5;
+
+    S2Wheel w;
+    w.c[0] = S2_BLUE;
+    w.c[1] = s2Lerp(S2_ICE, S2_ICE_DEEP, ice_t);
+    w.c[2] = S2_PERIWINKLE;
+    w.c[3] = s2Lerp(S2_PINK, S2_PINK_DEEP, pink_t);
+    w.rot = (float)rot;
+    return w;
+}
+
+// s runs clockwise round the ring: 0 top left corner, .25 top right,
+// .5 bottom right, .75 bottom left; every side gets an equal quarter.
+S2Rgb s2At(const S2Wheel& w, float s) {
+    s -= w.rot;
+    s -= std::floor(s);
+    const float seg = s * 4.F;
+    const int i = (int)seg & 3;
+    const float f = seg - std::floor(seg);
+    return s2Lerp(w.c[(i + 3) & 3], w.c[i], f);
+}
+
+NVGcolor s2Colour(const S2Rgb& c, float alpha = 1.F) {
+    return nvgRGBAf(c.r / 255.F, c.g / 255.F, c.b / 255.F, alpha);
+}
+
+// One straight side of the ring, from s0 at (ax,ay) to s0+.25 at (bx,by).
+// The wheel's piecewise linear, so split the side where it crosses an anchor.
+void s2DrawSide(NVGcontext* vg, const S2Wheel& w, float s0, float ax, float ay, float bx, float by, bool horizontal, float band0, float band1) {
+    float cut = 0.25F - std::fmod(s0 - w.rot + 4.F, 0.25F);
+    if (cut <= 0.0001F || cut >= 0.2499F) {
+        cut = 0.25F;
+    }
+    const float stops[3] = {0.F, cut, 0.25F};
+    for (int k = 0; k < 2; k++) {
+        const float u0 = stops[k] / 0.25F, u1 = stops[k + 1] / 0.25F;
+        if (u1 - u0 <= 0.F) {
+            continue;
+        }
+        const float px0 = ax + (bx - ax) * u0, py0 = ay + (by - ay) * u0;
+        const float px1 = ax + (bx - ax) * u1, py1 = ay + (by - ay) * u1;
+        const auto paint = nvgLinearGradient(vg, px0, py0, px1, py1,
+            s2Colour(s2At(w, s0 + stops[k])), s2Colour(s2At(w, s0 + stops[k + 1] - 0.00001F)));
+
+        nvgBeginPath(vg);
+        if (horizontal) {
+            nvgRect(vg, std::min(px0, px1), band0, std::abs(px1 - px0), band1 - band0);
+        } else {
+            nvgRect(vg, band0, std::min(py0, py1), band1 - band0, std::abs(py1 - py0));
+        }
+        nvgFillPaint(vg, paint);
+        nvgFill(vg);
+    }
+}
+
+// A rounded corner: Ultrahand gives the arc its corner's colour throughout.
+void s2DrawCorner(NVGcontext* vg, float cx, float cy, float r_in, float r_out, float a0, float a1, const NVGcolor& c) {
+    nvgBeginPath(vg);
+    nvgArc(vg, cx, cy, r_out, a0, a1, NVG_CW);
+    nvgArc(vg, cx, cy, r_in, a1, a0, NVG_CCW);
+    nvgClosePath(vg);
+    nvgFillColor(vg, c);
+    nvgFill(vg);
+}
+
+// The classic sphaira cursor: theme highlight colours with two travelling glints.
+void drawCursorDefault(NVGcontext* vg, const Theme* theme, float size, const Vec4& v) {
     float gradientX, gradientY, color;
     getHighlightAnimation(&gradientX, &gradientY, &color);
 
@@ -86,7 +180,7 @@ void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, con
     v2.y -= strokeWidth / 2.F;
     v2.w += strokeWidth;
     v2.h += strokeWidth;
-    const auto corner_radius = 0.5F;
+    const auto corner_radius = CURSOR_RADIUS + strokeWidth / 2.F;
 
     const auto shadow_width = 2.F;
     const auto shadow_offset = 10.F;
@@ -147,12 +241,60 @@ void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, con
     nvgStroke(vg);
 }
 
+// The successor's cursor (theme: cursor_style = switch2).
+void drawCursorSwitch2(NVGcontext* vg, const Vec4& v) {
+    const auto w = s2MakeWheel();
+    const float T = CURSOR_STROKE;
+    const float R = CURSOR_RADIUS;
+
+    // ring hugs the item: inner edge on v (radius R), outer edge T further out.
+    const float x0 = v.x, y0 = v.y, x1 = v.x + v.w, y1 = v.y + v.h;
+    const float cxL = x0 + R, cxR = x1 - R, cyT = y0 + R, cyB = y1 - R;
+
+    // Glow: the four anchors' average, fading out from the ring.
+    S2Rgb avg{};
+    for (const auto& c : w.c) {
+        avg.r += c.r / 4; avg.g += c.g / 4; avg.b += c.b / 4;
+    }
+    const float glow_feather = 16.F;
+    const float glow_spread = 22.F;
+    const auto glowPaint = nvgBoxGradient(vg, x0 - T, y0 - T, v.w + T * 2, v.h + T * 2,
+        R + T, glow_feather, s2Colour(avg, 0.45F), s2Colour(avg, 0.F));
+    nvgBeginPath(vg);
+    nvgRect(vg, x0 - T - glow_spread, y0 - T - glow_spread, v.w + (T + glow_spread) * 2, v.h + (T + glow_spread) * 2);
+    nvgRoundedRect(vg, x0 - T, y0 - T, v.w + T * 2, v.h + T * 2, R + T);
+    nvgPathWinding(vg, NVG_HOLE);
+    nvgFillPaint(vg, glowPaint);
+    nvgFill(vg);
+
+    // straight sides, clockwise from the top left.
+    s2DrawSide(vg, w, 0.00F, cxL, y0, cxR, y0, true,  y0 - T, y0);
+    s2DrawSide(vg, w, 0.25F, x1, cyT, x1, cyB, false, x1, x1 + T);
+    s2DrawSide(vg, w, 0.50F, cxR, y1, cxL, y1, true,  y1, y1 + T);
+    s2DrawSide(vg, w, 0.75F, x0, cyB, x0, cyT, false, x0 - T, x0);
+
+    // corners, overlapping the sides by half a pixel so no seam shows.
+    const float o = 0.5F / R;
+    s2DrawCorner(vg, cxL, cyT, R, R + T, NVG_PI - o,        NVG_PI * 1.5F + o, s2Colour(s2At(w, 0.00F)));
+    s2DrawCorner(vg, cxR, cyT, R, R + T, NVG_PI * 1.5F - o, NVG_PI * 2.F + o,  s2Colour(s2At(w, 0.25F)));
+    s2DrawCorner(vg, cxR, cyB, R, R + T, -o,                NVG_PI * 0.5F + o, s2Colour(s2At(w, 0.50F)));
+    s2DrawCorner(vg, cxL, cyB, R, R + T, NVG_PI * 0.5F - o, NVG_PI + o,        s2Colour(s2At(w, 0.75F)));
+}
+
+void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, const Vec4& v) {
+    if (theme->cursor_style == CursorStyle::Switch2) {
+        drawCursorSwitch2(vg, v);
+    } else {
+        drawCursorDefault(vg, theme, size, v);
+    }
+}
+
 void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, const Vec4& v, const NVGcolor& c) {
     if (ClipRect(v.x, v.y)) {
         return;
     }
 
-    const auto corner_radius = 0.5;
+    const auto corner_radius = CURSOR_RADIUS;
     drawRectOutlineInternal(vg, theme, size, v);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, v.x, v.y, v.w, v.h, corner_radius);

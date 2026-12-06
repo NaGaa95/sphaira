@@ -225,8 +225,16 @@ struct ThemeMeta {
     fs::FsPath ini_path;
 };
 
+enum class CursorStyle {
+    // theme highlight colours (highlight_1 / highlight_2).
+    Default,
+    // the successor's four colour wheel, as Ultrahand draws it.
+    Switch2,
+};
+
 struct Theme {
     ThemeMeta meta;
+    CursorStyle cursor_style{CursorStyle::Default};
     ElementEntry elements[ThemeEntryID_MAX];
     fs::FsPath music_path;
 

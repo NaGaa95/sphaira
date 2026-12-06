@@ -49,7 +49,7 @@ Vec4 Menu::DrawEntry(NVGcontext* vg, Theme* theme, bool draw_image, int layout, 
 
     if (draw_image) {
         if (image > 0) {
-            gfx::drawImage(vg, image_v, image, 5);
+            gfx::drawImage(vg, image_v, image, gfx::ICON_RADIUS);
         } else {
             // https://www.mathopenref.com/arcradius.html
             auto spinner = image_v;
