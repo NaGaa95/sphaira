@@ -263,7 +263,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     const int image_load_max = 2;
     int image_load_count = 0;
 
-    const auto layout = m_layout.Get();
+    const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview);
     const auto show_preview = layout == grid::LayoutType_GridPreview;
     m_list->Draw(vg, theme, m_entries_current.size(), [this, &image_load_count, show_abi_warning, layout](auto* vg, auto* theme, auto v, auto pos) {
         const auto index = m_entries_current[pos];
@@ -715,7 +715,7 @@ void Menu::DisplayOptions() {
         layout_items.push_back("List"_i18n);
         layout_items.push_back("Icon"_i18n);
         layout_items.push_back("Grid"_i18n);
-        layout_items.push_back(i18n::get("layout_preview", "Grid with preview"));
+        layout_items.push_back("Grid with preview"_i18n);
 
         options->Add<SidebarEntryArray>("Sort"_i18n, sort_items, [this, sort_items](s64& index_out){
             m_sort.Set(index_out);
@@ -730,7 +730,8 @@ void Menu::DisplayOptions() {
         options->Add<SidebarEntryArray>("Layout"_i18n, layout_items, [this](s64& index_out){
             m_layout.Set(index_out);
             OnLayoutChange();
-        }, std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview));
+        }, std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview),
+            "Choose the List, Icon, Grid or Grid with preview layout."_i18n);
 
         options->Add<SidebarEntryBool>("Show hidden"_i18n, m_show_hidden.Get(), [this](bool& enable){
             m_show_hidden.Set(enable);

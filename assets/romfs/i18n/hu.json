@@ -1,4 +1,5 @@
 {
+  "Choose the List, Icon, Grid or Grid with preview layout.": "Válassz lista, ikon, rács vagy előnézetes rács elrendezést.",
   "Installed title": "Telepített cím",
   "Unavailable": "Nem elérhető",
   "Item order": "Elemek sorrendje",
@@ -35,7 +36,7 @@
   "Save order": "Sorrend mentése",
   "Could not save groups.": "A csoportok mentése sikertelen.",
   "Delete group?": "Törlöd a csoportot?",
-  "layout_preview": "Rács előnézettel",
+  "Grid with preview": "Rács előnézettel",
   "Homebrew": "Homebrew",
   "Groups": "Csoportok",
   "Create and launch your own groups of applications.": "Hozz létre csoportokat, és indítsd belőlük az alkalmazásaidat.",

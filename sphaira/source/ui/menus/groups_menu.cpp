@@ -685,6 +685,16 @@ public:
             }
         }
         RefreshActions();
+        if (auto action = m_actions.find(Button::X); action != m_actions.end()) {
+            action->second.m_hint = m_read_error ? std::string{} : "Manage groups"_i18n;
+        }
+    }
+
+    void OnFocusLost() override {
+        MenuBase::OnFocusLost();
+        if (auto action = m_actions.find(Button::X); action != m_actions.end()) {
+            action->second.m_hint.clear();
+        }
     }
 
     void Update(Controller* controller, TouchInfo* touch) override {
