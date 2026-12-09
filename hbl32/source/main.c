@@ -1,0 +1,754 @@
+// hbl32 -- a 32-bit homebrew loader: nx-hbloader for AArch32 processes.
+// Derived from nx-hbloader (see LICENSE.md), by way of the 64-bit loader of
+// Vista's HOME menu shortcuts (NaGaa95's Vita3K-nx). It loads 32-bit NROs
+// (libnx32) through the same homebrew ABI as the 64-bit loader: r0 = the
+// ConfigEntry list, r1 = 0xFFFFFFFF.
+//
+// Which NRO it starts:
+//   1. sdmc:/switch/hbl32/next/<program id>.cfg: the NRO path, then optionally
+//      its argv (one per line, or separated by NULs). Over a game (any program
+//      id that is not a forwarder's, 05...), this start is a one-shot: the cfg,
+//      atmosphere/contents/<id>/exefs.nsp and its owner.txt are removed before
+//      the NRO is loaded, so the game itself starts next time.
+//   2. the program's own romfs: nextNroPath and nextArgv, as in sphaira's
+//      forwarders, and optionally returnNroPath and returnArgv.
+//
+// When an NRO exits without choosing a next one, hbl32 goes back to the first
+// NRO (or the return one), and exits when that one exits: as sphaira's hbl.
+#include <switch.h>
+#include <string.h>
+
+#define EXIT_DETECTION_STR "__HBL32_EXIT__"
+#define NEXT_CFG_DIR "/switch/hbl32/next/"
+
+// hbl32's own errors (2347-04xx); hbloader's are below 100.
+#define HBL32_ERR_NO_NRO   404 // no cfg and no nextNroPath in romfs
+#define HBL32_ERR_NOT_A32  405 // the NRO is not a 32-bit one
+
+static char g_argv[2048] = {0};
+static char g_nextArgv[2048] = {0};
+static char g_nextNroPath[FS_MAX_PATH] = {0};
+static char g_defaultArgv[2048] = {0};
+static char g_defaultNroPath[FS_MAX_PATH] = {0};
+
+static const char g_noticeText[] = { "hbl32 " VERSION };
+
+static u32 g_nroSize = 0;
+static NroHeader g_nroHeader = {0};
+
+static enum {
+    CodeMemoryUnavailable    = 0,
+    CodeMemoryForeignProcess = BIT(0),
+    CodeMemorySameProcess    = BIT(0) | BIT(1),
+} g_codeMemoryCapability = CodeMemoryUnavailable;
+
+static void*  g_heapAddr = {0};
+static size_t g_heapSize = {0};
+
+static Handle g_procHandle = {0};
+static u8 g_userIdStorage[0x10] __attribute__((aligned(16))) = {0};
+static u8 g_savedTls[0x100] = {0};
+
+// Used by trampoline.s
+uintptr_t g_nroAddr = 0;
+Result g_lastRet = 0;
+
+// Step markers for an emulator's log (svcOutputDebugString), in EMU=1 builds,
+// also appended to sdmc:/switch/hbl32/hbl32_trace.txt once fs is up.
+#ifdef HBL32_TRACE
+static bool g_traceFs;
+#endif
+static void trace(const char* s) {
+#ifdef HBL32_TRACE
+    svcOutputDebugString(s, strlen(s));
+    FsFileSystem sd;
+    if (!g_traceFs || R_FAILED(fsOpenSdCardFileSystem(&sd)))
+        return;
+    static const char path[] = "/switch/hbl32/hbl32_trace.txt";
+    fsFsCreateFile(&sd, path, 0, 0);
+    FsFile f;
+    if (R_SUCCEEDED(fsFsOpenFile(&sd, path, FsOpenMode_Write | FsOpenMode_Append, &f))) {
+        s64 size = 0;
+        fsFileGetSize(&f, &size);
+        fsFileWrite(&f, size, s, strlen(s), FsWriteOption_None);
+        fsFileWrite(&f, size + strlen(s), "\n", 1, FsWriteOption_Flush);
+        fsFileClose(&f);
+    }
+    fsFsClose(&sd);
+#else
+    (void)s;
+#endif
+}
+
+void NX_NORETURN nroEntrypointTrampoline(const ConfigEntry* entries, u32 handle, uintptr_t entrypoint);
+
+// In svc32.s, missing from libnx32's svc.h.
+Result svcSetProcessMemoryPermission(Handle proc, u64 addr, u64 size, u32 perm);
+Result svcMapProcessCodeMemory(Handle proc, u64 dst, u64 src, u64 size);
+Result svcUnmapProcessCodeMemory(Handle proc, u64 dst, u64 src, u64 size);
+
+static void restoreMainThreadAffinity(void) {
+    u64 core_mask = 0;
+    if (R_SUCCEEDED(svcGetInfo(&core_mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)))
+        svcSetThreadCoreMask(CUR_THREAD_HANDLE, -1, core_mask);
+}
+
+static void fix_nro_path(char* path) {
+    if (!strncmp(path, "sdmc:/", 6)) {
+        memmove(path, path + 5, strlen(path + 5) + 1);
+    }
+}
+
+static void hex16(char* out, u64 v) {
+    static const char hexd[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++)
+        out[i] = hexd[(v >> (60 - 4 * i)) & 0xF];
+    out[16] = 0;
+}
+
+static void NX_NORETURN selfExit(void) {
+    Result rc = smInitialize();
+    if (R_FAILED(rc))
+        goto fail0;
+
+    Service applet, proxy, self;
+
+    rc = smGetService(&applet, "appletOE");
+    if (R_FAILED(rc))
+        goto fail1;
+
+    const u32 cmd_id = 0;
+    const u64 reserved = 0;
+
+    rc = serviceDispatchIn(&applet, cmd_id, reserved,
+        .in_send_pid = true,
+        .in_num_handles = 1,
+        .in_handles = { g_procHandle },
+        .out_num_objects = 1,
+        .out_objects = &proxy,
+    );
+    if (R_FAILED(rc))
+        goto fail2;
+
+    rc = serviceDispatch(&proxy, 1,
+        .out_num_objects = 1,
+        .out_objects = &self,
+    );
+    if (R_FAILED(rc))
+        goto fail3;
+
+    rc = serviceDispatch(&self, 0);
+
+    serviceClose(&self);
+
+fail3:
+    serviceClose(&proxy);
+
+fail2:
+    serviceClose(&applet);
+
+fail1:
+    smExit();
+
+fail0:
+    if (R_SUCCEEDED(rc)) {
+        while(1) svcSleepThread(86400000000000ULL);
+        svcExitProcess();
+        __builtin_unreachable();
+    } else {
+        diagAbortWithResult(rc);
+    }
+}
+
+// What the process may use, less 2 MiB, within the heap region: 1 GiB in a
+// 32-bit address space, where the region, not the memory, is the limit.
+static u64 calculateMaxHeapSize(void) {
+    u64 size = 0;
+    u64 mem_available = 0, mem_used = 0, region = 0;
+
+    svcGetInfo(&mem_available, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&mem_used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&region, InfoType_HeapRegionSize, CUR_PROCESS_HANDLE, 0);
+
+    if (mem_available > mem_used+0x200000)
+        size = (mem_available - mem_used - 0x200000) & ~0x1FFFFFULL;
+    if (size == 0)
+        size = 0x2000000*16;
+    if (size > 0x6000000)
+        size -= 0x6000000;
+    if (region && size > (region & ~0x1FFFFFULL))
+        size = region & ~0x1FFFFFULL;
+
+    return size;
+}
+
+static void setupHbHeap(void) {
+    void* addr = NULL;
+    u64 size = calculateMaxHeapSize();
+    Result rc = svcSetHeapSize(&addr, (size_t)size);
+
+    if (R_FAILED(rc) || addr==NULL)
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 9));
+
+    g_heapAddr = addr;
+    g_heapSize = (size_t)size;
+}
+
+static void procHandleReceiveThread(void* arg) {
+    Handle session = (Handle)(uintptr_t)arg;
+    Result rc;
+
+    void* base = armGetTls();
+    hipcMakeRequestInline(base);
+
+    s32 idx = 0;
+    rc = svcReplyAndReceive(&idx, &session, 1, INVALID_HANDLE, UINT64_MAX);
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 15));
+
+    HipcParsedRequest r = hipcParseRequest(base);
+    if (r.meta.num_copy_handles != 1)
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 17));
+
+    g_procHandle = r.data.copy_handles[0];
+    svcCloseHandle(session);
+}
+
+static void getOwnProcessHandle(void) {
+    Result rc;
+
+    Handle server_handle, client_handle;
+    rc = svcCreateSession(&server_handle, &client_handle, 0, 0);
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 12));
+
+    Thread t;
+    u8* stack = g_heapAddr;
+    rc = threadCreate(&t, &procHandleReceiveThread, (void*)(uintptr_t)server_handle, stack, 0x1000, 0x20, 0);
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 10));
+
+    rc = threadStart(&t);
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 13));
+
+    hipcMakeRequestInline(armGetTls(),
+        .num_copy_handles = 1,
+    ).copy_handles[0] = CUR_PROCESS_HANDLE;
+
+    // The server closes after receiving the copied handle, so no reply is expected.
+    svcSendSyncRequest(client_handle);
+    svcCloseHandle(client_handle);
+
+    threadWaitForExit(&t);
+    threadClose(&t);
+}
+
+static bool isKernel5xOrLater(void) {
+    u64 dummy = 0;
+    Result rc = svcGetInfo(&dummy, InfoType_UserExceptionContextAddress, INVALID_HANDLE, 0);
+    return R_VALUE(rc) != KERNELRESULT(InvalidEnumValue);
+}
+
+static bool isKernel4x(void) {
+    u64 dummy = 0;
+    Result rc = svcGetInfo(&dummy, InfoType_InitialProcessIdRange, INVALID_HANDLE, 0);
+    return R_VALUE(rc) != KERNELRESULT(InvalidEnumValue);
+}
+
+static void getCodeMemoryCapability(void) {
+    if (detectMesosphere()) {
+        g_codeMemoryCapability = CodeMemorySameProcess;
+    } else if (isKernel5xOrLater()) {
+        // An invalid operation distinguishes patched same-process support.
+        Handle code;
+        Result rc = svcCreateCodeMemory(&code, g_heapAddr, 0x1000);
+        if (R_SUCCEEDED(rc)) {
+            rc = svcControlCodeMemory(code, (u32)-1, 0, 0x1000, 0);
+            svcCloseHandle(code);
+
+            if (R_VALUE(rc) == KERNELRESULT(InvalidEnumValue))
+                g_codeMemoryCapability = CodeMemorySameProcess;
+            else
+                g_codeMemoryCapability = CodeMemoryForeignProcess;
+        }
+    } else if (isKernel4x()) {
+        g_codeMemoryCapability = CodeMemorySameProcess;
+    } else {
+        g_codeMemoryCapability = CodeMemoryUnavailable;
+    }
+}
+
+// path, then argv (defaults to the path): lines or NUL-separated, either way.
+static bool parseNext(char* buf, size_t len) {
+    for (size_t i = 0; i < len; i++)
+        if (buf[i] == '\r' || buf[i] == '\n')
+            buf[i] = 0;
+    buf[len] = 0;
+
+    size_t p = 0;
+    while (p < len && !buf[p]) p++;
+    const char* path = buf + p;
+    size_t path_len = strlen(path);
+    p += path_len;
+    while (p < len && !buf[p]) p++;
+    const char* args = p < len ? buf + p : path;
+    size_t args_len = strlen(args);
+
+    if (!path_len || path_len >= sizeof(g_nextNroPath) || args_len >= sizeof(g_nextArgv))
+        return false;
+    memcpy(g_nextNroPath, path, path_len + 1);
+    memcpy(g_nextArgv, args, args_len + 1);
+    return true;
+}
+
+static bool readSdFile(FsFileSystem* sd, const char* path, char* buf, size_t size, u64* out) {
+    FsFile f;
+    if (R_FAILED(fsFsOpenFile(sd, path, FsOpenMode_Read, &f)))
+        return false;
+    Result rc = fsFileRead(&f, 0, buf, size, FsReadOption_None, out);
+    fsFileClose(&f);
+    return R_SUCCEEDED(rc);
+}
+
+// A file at the root of this program's romfs, read raw from the data storage
+// (no romfs device: this loader has no heap of its own).
+static bool readRomfsRootFile(const char* name, char* buf, size_t size, u64* out) {
+    FsStorage st;
+    if (R_FAILED(fsOpenDataStorageByCurrentProcess(&st)))
+        return false;
+
+    bool found = false;
+    u64 hdr[10];
+    if (R_FAILED(fsStorageRead(&st, 0, hdr, sizeof(hdr))) || hdr[0] != sizeof(hdr))
+        goto done;
+    const u64 dir_table = hdr[3], file_table = hdr[7], file_table_size = hdr[8], data = hdr[9];
+
+    u32 root[6]; // parent, sibling, child dir, child file, hash sibling, name length
+    if (R_FAILED(fsStorageRead(&st, dir_table, root, sizeof(root))))
+        goto done;
+
+    const size_t name_len = strlen(name);
+    u32 off = root[3];
+    for (int guard = 0; off != 0xFFFFFFFF && off < file_table_size && guard < 4096; guard++) {
+        // The entry, then its name: a fixed-size read of the last entry would
+        // run past the end of the storage.
+        u8 ent[0x20];
+        char ent_name[0x40];
+        if (R_FAILED(fsStorageRead(&st, file_table + off, ent, sizeof(ent))))
+            break;
+        u32 sibling, this_len;
+        u64 file_off, file_size;
+        memcpy(&sibling, ent + 4, 4);
+        memcpy(&file_off, ent + 8, 8);
+        memcpy(&file_size, ent + 16, 8);
+        memcpy(&this_len, ent + 28, 4);
+        if (this_len == name_len && name_len <= sizeof(ent_name) &&
+            R_SUCCEEDED(fsStorageRead(&st, file_table + off + sizeof(ent), ent_name, name_len)) &&
+            !memcmp(ent_name, name, name_len)) {
+            if (file_size < size && R_SUCCEEDED(fsStorageRead(&st, data + file_off, buf, file_size))) {
+                *out = file_size;
+                found = true;
+            }
+            break;
+        }
+        off = sibling;
+    }
+
+done:
+    fsStorageClose(&st);
+    return found;
+}
+
+static void trimLine(char* s) {
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r'))
+        s[--n] = 0;
+}
+
+// The first NRO: see the top of this file.
+static void findFirstNro(void) {
+    u64 program_id = 0;
+    Result rc = svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
+    if (R_FAILED(rc))
+        diagAbortWithResult(rc);
+    char id[17];
+    hex16(id, program_id);
+    const bool forwarder = (program_id >> 56) == 0x05;
+
+    static char buf[sizeof(g_nextNroPath) + sizeof(g_nextArgv) + 2];
+    u64 br = 0;
+
+    FsFileSystem sd;
+    if (R_SUCCEEDED(fsOpenSdCardFileSystem(&sd))) {
+        char cfg[64];
+        strcpy(cfg, NEXT_CFG_DIR);
+        strcat(cfg, id);
+        strcat(cfg, ".cfg");
+        const bool ok = readSdFile(&sd, cfg, buf, sizeof(buf) - 1, &br) && parseNext(buf, br);
+        if (ok && !forwarder) {
+            // Over a game: one start only. A folder with anything else in it stays.
+            char path[80];
+            fsFsDeleteFile(&sd, cfg);
+            strcpy(path, "/atmosphere/contents/");
+            strcat(path, id);
+            const size_t dir_len = strlen(path);
+            strcpy(path + dir_len, "/exefs.nsp");
+            fsFsDeleteFile(&sd, path);
+            strcpy(path + dir_len, "/owner.txt");
+            fsFsDeleteFile(&sd, path);
+            path[dir_len] = 0;
+            fsFsDeleteDirectory(&sd, path);
+        }
+        fsFsClose(&sd);
+        if (ok) {
+            strcpy(g_defaultNroPath, g_nextNroPath);
+            strcpy(g_defaultArgv, g_nextArgv);
+            return;
+        }
+    }
+
+    if (readRomfsRootFile("nextNroPath", buf, sizeof(g_nextNroPath) - 1, &br)) {
+        buf[br] = 0;
+        size_t path_len = strlen(buf);
+        while (path_len && (buf[path_len - 1] == '\n' || buf[path_len - 1] == '\r')) buf[--path_len] = 0;
+        if (path_len) {
+            memcpy(g_nextNroPath, buf, path_len + 1);
+            if (readRomfsRootFile("nextArgv", buf, sizeof(g_nextArgv) - 1, &br) && br) {
+                buf[br] = 0;
+                size_t args_len = strlen(buf);
+                while (args_len && (buf[args_len - 1] == '\n' || buf[args_len - 1] == '\r')) buf[--args_len] = 0;
+                memcpy(g_nextArgv, buf, args_len + 1);
+            } else {
+                memcpy(g_nextArgv, g_nextNroPath, path_len + 1);
+            }
+            strcpy(g_defaultNroPath, g_nextNroPath);
+            strcpy(g_defaultArgv, g_nextArgv);
+            // Optional: the NRO to go back to instead of the first one.
+            if (readRomfsRootFile("returnNroPath", buf, sizeof(g_defaultNroPath) - 1, &br) && br) {
+                buf[br] = 0;
+                trimLine(buf);
+                if (buf[0]) {
+                    strcpy(g_defaultNroPath, buf);
+                    if (readRomfsRootFile("returnArgv", buf, sizeof(g_defaultArgv) - 1, &br) && br) {
+                        buf[br] = 0;
+                        trimLine(buf);
+                        strcpy(g_defaultArgv, buf);
+                    } else {
+                        strcpy(g_defaultArgv, g_defaultNroPath);
+                    }
+                }
+            }
+            return;
+        }
+    }
+
+    diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, HBL32_ERR_NO_NRO));
+}
+
+void NX_NORETURN loadNro(void) {
+    NroHeader* header = NULL;
+    size_t rw_size = 0;
+    Result rc = 0;
+
+    memcpy((u8*)armGetTls() + 0x100, g_savedTls, 0x100);
+
+    // The NRO returned without choosing a next one: back to the first NRO,
+    // or out of the application if that was the one.
+    if (!strcmp(g_nextArgv, EXIT_DETECTION_STR)) {
+        if (!strcmp(g_nextNroPath, g_defaultNroPath)) {
+            trace("hbl32: exit");
+            selfExit();
+        }
+        trace("hbl32: back to the first nro");
+        strcpy(g_nextNroPath, g_defaultNroPath);
+        strcpy(g_nextArgv, g_defaultArgv);
+    }
+
+    if (g_nroSize) {
+        header = &g_nroHeader;
+        rw_size = header->segments[2].size + header->bss_size;
+        rw_size = (rw_size+0xFFF) & ~0xFFF;
+
+        if (R_FAILED(rc = svcBreak(BreakReason_NotificationOnlyFlag | BreakReason_PreUnloadDll, g_nroAddr, g_nroSize))) {
+            diagAbortWithResult(rc);
+        }
+
+        rc = svcUnmapProcessCodeMemory(
+            g_procHandle, g_nroAddr + header->segments[0].file_off, ((u64)(uintptr_t) g_heapAddr) + header->segments[0].file_off, header->segments[0].size);
+
+        if (R_FAILED(rc))
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 24));
+
+        rc = svcUnmapProcessCodeMemory(
+            g_procHandle, g_nroAddr + header->segments[1].file_off, ((u64)(uintptr_t) g_heapAddr) + header->segments[1].file_off, header->segments[1].size);
+
+        if (R_FAILED(rc))
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 25));
+
+        rc = svcUnmapProcessCodeMemory(
+            g_procHandle, g_nroAddr + header->segments[2].file_off, ((u64)(uintptr_t) g_heapAddr) + header->segments[2].file_off, rw_size);
+
+        if (R_FAILED(rc))
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 26));
+
+        if (R_FAILED(rc = svcBreak(BreakReason_NotificationOnlyFlag | BreakReason_PostUnloadDll, g_nroAddr, g_nroSize))) {
+            diagAbortWithResult(rc);
+        }
+
+        g_nroAddr = g_nroSize = 0;
+    } else {
+        trace("hbl32: first nro");
+        findFirstNro();
+    }
+    trace(g_nextNroPath);
+
+    {
+        char fixedNextNroPath[FS_MAX_PATH];
+        strcpy(fixedNextNroPath, g_nextNroPath);
+        fix_nro_path(fixedNextNroPath);
+
+        memcpy(g_argv, g_nextArgv, sizeof(g_argv));
+        if (R_FAILED(rc = svcBreak(BreakReason_NotificationOnlyFlag | BreakReason_PreLoadDll, (uintptr_t)g_argv, sizeof(g_argv)))) {
+            diagAbortWithResult(rc);
+        }
+
+        uint8_t *nrobuf = (uint8_t*) g_heapAddr;
+        NroStart*  start  = (NroStart*)  (nrobuf + 0);
+        header = (NroHeader*) (nrobuf + sizeof(NroStart));
+
+        FsFileSystem fs;
+        if (R_FAILED(rc = fsOpenSdCardFileSystem(&fs))) {
+            diagAbortWithResult(rc);
+        }
+
+        FsFile f;
+        if (R_FAILED(rc = fsFsOpenFile(&fs, fixedNextNroPath, FsOpenMode_Read, &f))) {
+            diagAbortWithResult(rc);
+        }
+
+        u64 bytes_read = 0;
+        rc = fsFileRead(&f, 0, start, g_heapSize, FsReadOption_None, &bytes_read);
+        fsFileClose(&f);
+        fsFsClose(&fs);
+        if (R_FAILED(rc))
+            diagAbortWithResult(rc);
+        if (bytes_read < sizeof(*start) + sizeof(*header) ||
+            header->magic != NROHEADER_MAGIC ||
+            header->size < sizeof(*start) + sizeof(*header) || header->size > bytes_read)
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 6));
+        // libnx32's crt0 starts with an A32 branch (0xEAxxxxxx); a 64-bit
+        // NRO starts with an A64 one and cannot run in this process.
+        if ((start->unused >> 24) != 0xEA)
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, HBL32_ERR_NOT_A32));
+    }
+
+    for (int i = 0; i < 3; i++) {
+        if (header->segments[i].file_off > header->size ||
+            header->segments[i].size > header->size - header->segments[i].file_off)
+        {
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 6));
+        }
+    }
+
+    u64 rw_unaligned = (u64)header->segments[2].size + header->bss_size;
+    u64 total_unaligned = (u64)header->size + header->bss_size;
+    rw_size = (size_t)((rw_unaligned + 0xFFF) & ~0xFFFULL);
+    const u64 total_size = (total_unaligned + 0xFFF) & ~0xFFFULL;
+    const u64 bss_offset = (u64)header->segments[2].file_off + header->segments[2].size;
+    if (total_size > g_heapSize || bss_offset > total_size ||
+        header->bss_size > total_size - bss_offset)
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 6));
+
+    memset((u8*)g_heapAddr + bss_offset, 0, header->bss_size);
+
+    // Copy header to elsewhere because we're going to unmap it next.
+    memcpy(&g_nroHeader, header, sizeof(g_nroHeader));
+    header = &g_nroHeader;
+
+    trace("hbl32: map");
+    // The NRO keeps the heap's offset within 64 KiB. The kernel does not need
+    // it (4 KiB pages), but emulators on 16 KiB-page hosts can only alias pages
+    // at the same offset within a host page (as common/crt0_reloc.c's alias).
+    virtmemLock();
+    void* found = virtmemFindCodeMemory((size_t)total_size + 0x20000, 0);
+    if (!found) {
+        virtmemUnlock();
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 18));
+    }
+    void* map_addr = (void*)((((uintptr_t)found + 0xFFFF) & ~(uintptr_t)0xFFFF) | ((uintptr_t)g_heapAddr & 0xFFFF));
+    rc = svcMapProcessCodeMemory(g_procHandle, (u64)(uintptr_t)map_addr, (u64)(uintptr_t)g_heapAddr, total_size);
+    virtmemUnlock();
+
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 18));
+
+    const u64 map = (u64)(uintptr_t)map_addr;
+
+    rc = svcSetProcessMemoryPermission(
+        g_procHandle, map + header->segments[0].file_off, header->segments[0].size, Perm_R | Perm_X);
+
+    if (R_FAILED(rc))
+        diagAbortWithResult(rc);
+
+    rc = svcSetProcessMemoryPermission(
+        g_procHandle, map + header->segments[1].file_off, header->segments[1].size, Perm_R);
+
+    if (R_FAILED(rc))
+        diagAbortWithResult(rc);
+
+    rc = svcSetProcessMemoryPermission(
+        g_procHandle, map + header->segments[2].file_off, rw_size, Perm_Rw);
+
+    if (R_FAILED(rc))
+        diagAbortWithResult(rc);
+
+    const u64 nro_size = header->segments[2].file_off + rw_size;
+    const u64 nro_heap_start = ((u64)(uintptr_t) g_heapAddr) + nro_size;
+    const u64 nro_heap_size  = g_heapSize + (u64)(uintptr_t) g_heapAddr - nro_heap_start;
+    #define M EntryFlag_IsMandatory
+
+    static ConfigEntry entries[] = {
+        { EntryType_MainThreadHandle,     0, {0, 0} },
+        { EntryType_ProcessHandle,        0, {0, 0} },
+        { EntryType_AppletType,           0, {AppletType_SystemApplication, EnvAppletFlags_ApplicationOverride} },
+        { EntryType_OverrideHeap,         M, {0, 0} },
+        { EntryType_Argv,                 0, {0, 0} },
+        { EntryType_NextLoadPath,         0, {0, 0} },
+        { EntryType_LastLoadResult,       0, {0, 0} },
+        { EntryType_SyscallAvailableHint, 0, {UINT64_MAX, UINT64_MAX} },
+        { EntryType_SyscallAvailableHint2, 0, {UINT64_MAX, 0} },
+        { EntryType_RandomSeed,           0, {0, 0} },
+        { EntryType_UserIdStorage,        0, {0, 0} },
+        { EntryType_HosVersion,           0, {0, 0} },
+        { EntryType_EndOfList,            0, {0, sizeof(g_noticeText)} }
+    };
+
+    ConfigEntry *entry_Syscalls = &entries[7];
+
+    // 1ULL: a 1UL shift would be 32 bits wide here.
+    if (!(g_codeMemoryCapability & BIT(0))) {
+        entry_Syscalls->Value[0x4B/64] &= ~(1ULL << (0x4B%64));
+    }
+
+    if (!(g_codeMemoryCapability & BIT(1))) {
+        entry_Syscalls->Value[0x4C/64] &= ~(1ULL << (0x4C%64));
+    }
+
+    entries[0].Value[0] = envGetMainThreadHandle();
+    entries[1].Value[0] = g_procHandle;
+    entries[3].Value[0] = nro_heap_start;
+    entries[3].Value[1] = nro_heap_size;
+    entries[4].Value[1] = (u64)(uintptr_t)&g_argv[0];
+    entries[5].Value[0] = (u64)(uintptr_t)&g_nextNroPath[0];
+    entries[5].Value[1] = (u64)(uintptr_t)&g_nextArgv[0];
+    entries[6].Value[0] = g_lastRet;
+    entries[9].Value[0] = randomGet64();
+    entries[9].Value[1] = randomGet64();
+    entries[10].Value[0] = (u64)(uintptr_t)g_userIdStorage;
+    entries[11].Value[0] = hosversionGet();
+    entries[11].Value[1] = hosversionIsAtmosphere() ? 0x41544d4f53504852ULL : 0; // 'ATMOSPHR'
+    entries[12].Value[0] = (u64)(uintptr_t)g_noticeText;
+
+    g_nroAddr = (uintptr_t)map_addr;
+    g_nroSize = (u32)nro_size;
+
+    if (R_FAILED(rc = svcBreak(BreakReason_NotificationOnlyFlag | BreakReason_PostLoadDll, g_nroAddr, g_nroSize)))
+        diagAbortWithResult(rc);
+
+    strcpy(g_nextArgv, EXIT_DETECTION_STR);
+    restoreMainThreadAffinity();
+#ifdef HBL32_TRACE
+    {
+        char line[80] = "hbl32: entry ";
+        hex16(line + strlen(line), g_nroAddr);
+        strcat(line, " ");
+        hex16(line + strlen(line), ((const volatile u32*)g_nroAddr)[0] | (u64)((const volatile u32*)g_nroAddr)[0x20] << 32);
+        trace(line);
+    }
+#endif
+    nroEntrypointTrampoline(&entries[0], 0xFFFFFFFF, g_nroAddr);
+}
+
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    memcpy(g_savedTls, (const u8*)armGetTls() + 0x100, 0x100);
+    trace("hbl32: heap");
+    setupHbHeap();
+    trace("hbl32: process handle");
+    getOwnProcessHandle();
+    trace("hbl32: code memory");
+    getCodeMemoryCapability();
+    loadNro();
+}
+
+u32 __nx_applet_type = AppletType_Application;
+u32 __nx_fs_num_sessions = 1;
+
+void __libnx_initheap(void) {
+    extern char* fake_heap_start;
+    extern char* fake_heap_end;
+
+    fake_heap_start = NULL;
+    fake_heap_end   = NULL;
+}
+
+void __appInit(void) {
+    Result rc;
+
+    trace("hbl32: init");
+    // Atmosphère is encoded in the version passed to the loaded NRO.
+    Handle dummy;
+    rc = svcConnectToNamedPort(&dummy, "ams");
+    u32 ams_flag = (R_VALUE(rc) != KERNELRESULT(NotFound)) ? BIT(31) : 0;
+    if (R_SUCCEEDED(rc))
+        svcCloseHandle(dummy);
+
+    rc = smInitialize();
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, LibnxError_InitFail_SM));
+
+    rc = setsysInitialize();
+    if (R_SUCCEEDED(rc)) {
+        SetSysFirmwareVersion fw;
+        rc = setsysGetFirmwareVersion(&fw);
+        if (R_SUCCEEDED(rc))
+            hosversionSet(ams_flag | MAKEHOSVERSION(fw.major, fw.minor, fw.micro));
+        setsysExit();
+    }
+
+    trace("hbl32: fs");
+    rc = fsInitialize();
+    if (R_FAILED(rc))
+        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, LibnxError_InitFail_FS));
+
+    smExit();
+#ifdef HBL32_TRACE
+    g_traceFs = true;
+#endif
+    trace("hbl32: init done");
+}
+
+void __appExit(void) {}
+
+// Abort unexpected libc exit paths.
+void __wrap_exit(void) {
+    diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 39));
+}
+
+void* __libnx_alloc(size_t size) {
+    (void)size;
+    diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 40));
+}
+
+void* __libnx_aligned_alloc(size_t alignment, size_t size) {
+    (void)alignment;
+    (void)size;
+    diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 41));
+}
+
+void __libnx_free(void* p) {
+    (void)p;
+    diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 43));
+}
