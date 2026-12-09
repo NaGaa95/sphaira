@@ -45,6 +45,16 @@ constexpr const u8 HBL_NPDM_DATA[]{
     #embed <exefs/main.npdm>
 };
 
+// hbl32: hbl for 32-bit nros, prebuilt from hbl32/ (it needs devkitARM and
+// libnx32, which are not part of this build).
+constexpr const u8 HBL32_MAIN_DATA[]{
+    #embed <hbl32/main>
+};
+
+constexpr const u8 HBL32_NPDM_DATA[]{
+    #embed <hbl32/main.npdm>
+};
+
 bool g_core_launch_pending{};
 
 // stdio-like wrapper for std::vector
@@ -886,6 +896,15 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     return entry;
 }
 
+// config.nro_path is "sdmc:" prefixed, and quoted if it has spaces.
+auto forwarder_nro_is_32bit(std::string path) -> bool {
+    if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
+        path = path.substr(1, path.size() - 2);
+    }
+    NroEntry nro{};
+    return R_SUCCEEDED(nro_parse(nro_normalise_path(path), nro)) && nro.is_32bit;
+}
+
 auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
     pbox->SetTitle(config.name);
     pbox->SetImageDataConst(config.icon);
@@ -921,9 +940,11 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
     // create program
     if (config.program_nca.empty()) {
         pbox->NewTransfer("Creating Program"_i18n).UpdateTransfer(0, 8);
+        // a 32-bit nro runs in a 32-bit process, which hbl32 is.
+        const auto is_32bit = forwarder_nro_is_32bit(config.nro_path);
         FileEntries exefs;
-        add_file_entry(exefs, "main", HBL_MAIN_DATA);
-        add_file_entry(exefs, "main.npdm", HBL_NPDM_DATA);
+        add_file_entry(exefs, "main", is_32bit ? std::span<const u8>{HBL32_MAIN_DATA} : std::span<const u8>{HBL_MAIN_DATA});
+        add_file_entry(exefs, "main.npdm", is_32bit ? std::span<const u8>{HBL32_NPDM_DATA} : std::span<const u8>{HBL_NPDM_DATA});
 
         FileEntries romfs;
         add_file_entry(romfs, "/nextArgv", config.args.data(), config.args.length());
@@ -942,6 +963,13 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         npdm_patch.address_space = config.address_space;
         npdm_patch.core_mode = config.core_mode;
         npdm_patch.svc_debug_mode = config.svc_debug_mode;
+        if (is_32bit) {
+            std::strcpy(npdm_patch.title_name, "hbl32");
+            // the kernel only gives a 32-bit process a 32-bit address space.
+            if (config.address_space != ForwarderAddressSpace::Bit32 && config.address_space != ForwarderAddressSpace::Bit32NoAlias) {
+                npdm_patch.address_space = ForwarderAddressSpace::Bit32;
+            }
+        }
         R_UNLESS(patch_npdm(exefs[1].data, npdm_patch), Result_CoreUnavailable);
 
         nca_entries.emplace_back(

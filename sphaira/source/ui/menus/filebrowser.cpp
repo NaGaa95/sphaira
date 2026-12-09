@@ -322,6 +322,10 @@ void ShowForwarderEditor(const FileAssocEntry& assoc, const RomDatabaseIndexs& d
     editor.steam_query = file_name;
     editor.show_author = true;
     editor.show_version = true;
+    editor.is_32bit = nro.is_32bit;
+    if (nro.is_32bit) {
+        editor.values.address_space = ForwarderAddressSpace::Bit32;
+    }
     editor.on_create = [assoc, arg_path, nacp, has_rom_logo = !db_indexs.empty()](const forwarder::Values& values) mutable {
         OwoConfig config{};
         config.nro_path = assoc.path.toString();

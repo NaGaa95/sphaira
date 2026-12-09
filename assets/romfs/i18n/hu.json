@@ -627,6 +627,7 @@
   "Profile Selection": "Profil kiválasztása",
   "Create Forwarder": "Indítóikon létrehozása",
   "36-bit (Default)": "36 bites (alapértelmezett)",
+  "32-bit (Default)": "32 bites (alapértelmezett)",
   "39-bit": "39 bites",
   "The title and icon must be non-empty!": "A cím és az ikon nem lehet üres!",
   "Name": "Név",
