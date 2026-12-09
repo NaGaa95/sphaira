@@ -52,6 +52,9 @@ struct ProgressBox final : Widget {
     void RequestExit();
     auto ShouldExit() -> bool;
     auto ShouldExitResult() -> Result;
+    // the user chose Yes on the cancel prompt. stays set if the work finished
+    // while the prompt was open, which ShouldExit() can't tell apart.
+    auto WasCancelled() const -> bool;
 
     void AddCancelEvent(UEvent* event);
     void RemoveCancelEvent(const UEvent* event);
@@ -125,6 +128,7 @@ private:
     bool m_own_image{};
     bool m_screen_toggle_enabled{};
     bool m_hideable{};
+    bool m_cancelled{};
 };
 
 // this is a helper function that does many things.

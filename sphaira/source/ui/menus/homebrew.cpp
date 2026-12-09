@@ -875,7 +875,9 @@ void Menu::ScanForwarders(const std::function<void(Result, const std::vector<exe
     }
 
     auto found = std::make_shared<std::vector<exefs32::Forwarder>>();
-    App::Push<ProgressBox>(0, "Scanning "_i18n, "Forwarders"_i18n, [nros, programs = m_exefs32, found](auto pbox) -> Result {
+    // the box, for done: it runs from the box's destructor, so the box is still there.
+    auto box = std::make_shared<ProgressBox*>();
+    auto pbox = std::make_unique<ProgressBox>(0, "Scanning "_i18n, "Forwarders"_i18n, [nros, programs = m_exefs32, found](auto pbox) -> Result {
         R_TRY(title::Init());
         ON_SCOPE_EXIT(title::Exit());
 
@@ -883,9 +885,15 @@ void Menu::ScanForwarders(const std::function<void(Result, const std::vector<exe
             pbox->UpdateTransfer(done, total);
             return pbox->ShouldExitResult();
         });
-    }, [found, done](Result rc) {
+    }, [found, done, box](Result rc) {
+        // Yes on the cancel prompt is a cancel, even if the scan finished while it was open.
+        if (R_SUCCEEDED(rc) && *box && (*box)->WasCancelled()) {
+            rc = Result_TransferCancelled;
+        }
         done(rc, *found);
     });
+    *box = pbox.get();
+    App::Push(std::move(pbox));
 }
 
 void Menu::DeleteNro(const fs::FsPath& nro, const std::vector<exefs32::Override>& programs, const std::vector<exefs32::Forwarder>& forwarders) {
@@ -1119,7 +1127,9 @@ void Menu::DisplayOptions() {
         options->Add<SidebarEntryCallback>("Forwarders without NROs"_i18n, [this](){
             ScanForwarders([this](Result rc, const auto& forwarders) {
                 if (R_FAILED(rc)) {
-                    App::PushErrorBox(rc, "Failed to find the forwarders"_i18n);
+                    if (rc != Result_TransferCancelled) {
+                        App::PushErrorBox(rc, "Failed to find the forwarders"_i18n);
+                    }
                 } else {
                     ShowForwardersWithoutNro(forwarders);
                 }
