@@ -932,7 +932,9 @@ void Menu::DeleteNroPrograms(const std::vector<exefs32::Override>& programs, con
         // m_entries.erase(m_entries.begin() + m_index);
         // SetIndex(m_index ? m_index - 1 : 0);
         App::PopToMenu();
-        App::PushErrorBox(rc, "Delete failed!"_i18n);
+        if (rc != Result_TransferCancelled) {
+            App::PushErrorBox(rc, "Delete failed!"_i18n);
+        }
     };
 
     // a forwarder that stays keeps its owner.txt, so that it can be found
@@ -960,31 +962,50 @@ void Menu::DeleteNroPrograms(const std::vector<exefs32::Override>& programs, con
         R_TRY(title::Init());
         ON_SCOPE_EXIT(title::Exit());
 
-        for (s64 i = 0; i < std::ssize(forwarders); i++) {
-            pbox->SetTitle(forwarders[i].name);
-            pbox->UpdateTransfer(i + 1, std::ssize(forwarders));
-            R_TRY(exefs32::DeleteForwarder(forwarders[i]));
-        }
-        return delete_programs();
-    }, finish);
-}
-
-void Menu::DeleteForwarders(const std::vector<exefs32::Forwarder>& forwarders) {
-    App::Push<ProgressBox>(0, "Deleting"_i18n, "", [forwarders](auto pbox) -> Result {
-        R_TRY(title::Init());
-        ON_SCOPE_EXIT(title::Exit());
+        // the programs first: a cancel only leaves forwarders, which are found
+        // later as forwarders without their nro.
+        R_TRY(delete_programs());
 
         for (s64 i = 0; i < std::ssize(forwarders); i++) {
+            R_TRY(pbox->ShouldExitResult());
             pbox->SetTitle(forwarders[i].name);
             pbox->UpdateTransfer(i + 1, std::ssize(forwarders));
             R_TRY(exefs32::DeleteForwarder(forwarders[i]));
         }
         R_SUCCEED();
-    }, [this](Result rc) {
+    }, finish);
+}
+
+void Menu::DeleteForwarders(const std::vector<exefs32::Forwarder>& forwarders) {
+    auto kept = std::make_shared<s64>(0);
+    App::Push<ProgressBox>(0, "Deleting"_i18n, "", [forwarders, kept](auto pbox) -> Result {
+        R_TRY(title::Init());
+        ON_SCOPE_EXIT(title::Exit());
+
+        for (s64 i = 0; i < std::ssize(forwarders); i++) {
+            R_TRY(pbox->ShouldExitResult());
+            pbox->SetTitle(forwarders[i].name);
+            pbox->UpdateTransfer(i + 1, std::ssize(forwarders));
+
+            // its nro may be back since the scan: then it stays.
+            bool missing{};
+            R_TRY(exefs32::NroMissing(forwarders[i].nro, missing));
+            if (!missing) {
+                (*kept)++;
+                continue;
+            }
+            R_TRY(exefs32::DeleteForwarder(forwarders[i]));
+        }
+        R_SUCCEED();
+    }, [this, kept](Result rc) {
         ScanHomebrew();
         App::PopToMenu();
-        App::PushErrorBox(rc, "Delete failed!"_i18n);
-        if (R_SUCCEEDED(rc)) {
+        if (rc != Result_TransferCancelled) {
+            App::PushErrorBox(rc, "Delete failed!"_i18n);
+        }
+        if (*kept) {
+            App::Notify(i18n::Reorder("Kept, their NRO is on the SD card: ", std::to_string(*kept)));
+        } else if (R_SUCCEEDED(rc)) {
             App::Notify("Delete successfull!"_i18n);
         }
     });
@@ -993,7 +1014,7 @@ void Menu::DeleteForwarders(const std::vector<exefs32::Forwarder>& forwarders) {
 void Menu::ShowForwardersWithoutNro(const std::vector<exefs32::Forwarder>& forwarders) {
     std::vector<exefs32::Forwarder> missing;
     for (const auto& e : forwarders) {
-        if (!e.nro.empty() && !e.nro_exists) {
+        if (!e.nro.empty() && e.nro_missing) {
             missing.emplace_back(e);
         }
     }
@@ -1189,7 +1210,14 @@ void Menu::DisplayOptions() {
                         const auto nro = GetEntry().path;
                         if constexpr (platform::HasAtmosphere) {
                             // its forwarders, found while the nro and owner.txt are there.
-                            ScanForwarders([this, nro, programs](Result, const auto& forwarders) {
+                            ScanForwarders([this, nro, programs](Result rc, const auto& forwarders) {
+                                // cancelled or failed: nothing is deleted.
+                                if (R_FAILED(rc)) {
+                                    if (rc != Result_TransferCancelled) {
+                                        App::PushErrorBox(rc, "Failed to find the forwarders"_i18n);
+                                    }
+                                    return;
+                                }
                                 DeleteNro(nro, programs, exefs32::ForwardersOf(nro, forwarders));
                             });
                         } else {

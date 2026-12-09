@@ -56,7 +56,8 @@ struct Forwarder {
     std::string name{};
     // the nro it starts, its path on the sd card (empty if that is not known).
     std::string nro{};
-    bool nro_exists{};
+    // the sd card says nothing is at that path (not on an error reading it).
+    bool nro_missing{};
     // a 32-bit program is installed over it.
     bool is_32bit{};
 };
@@ -71,7 +72,12 @@ auto ScanForwarders(const std::vector<fs::FsPath>& nros, const std::vector<Overr
 // the forwarders that start the nro at nro_path.
 auto ForwardersOf(const fs::FsPath& nro_path, const std::vector<Forwarder>& forwarders) -> std::vector<Forwarder>;
 
-// deletes the forwarder's title, the 32-bit program over it and owner.txt.
+// whether nothing is at the nro path on the sd card. an error reading the card
+// is returned as one, never taken for a missing nro.
+auto NroMissing(const std::string& nro, bool& missing) -> Result;
+
+// deletes the forwarder's title, the 32-bit program over it and owner.txt
+// (files already gone are fine), and their folder if nothing else is in it.
 // title::Init() must be held.
 auto DeleteForwarder(const Forwarder& e) -> Result;
 

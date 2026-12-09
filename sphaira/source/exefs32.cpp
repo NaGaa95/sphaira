@@ -167,6 +167,46 @@ auto ReadOwner(fs::Fs* fs, const fs::FsPath& folder) -> std::string {
     return std::string{line};
 }
 
+// deletes the file at path; one that is already gone is fine.
+auto DeleteIfPresent(fs::Fs* fs, const fs::FsPath& path) -> Result {
+    if (const auto rc = fs->DeleteFile(path); R_FAILED(rc) && rc != FsError_PathNotFound) {
+        return rc;
+    }
+    R_SUCCEED();
+}
+
+// deletes the folder if nothing is in it: the title's other mods (romfs,
+// exefs patches...) keep it.
+auto DeleteFolderIfEmpty(fs::Fs* fs, const fs::FsPath& folder) -> Result {
+    s64 count{};
+    {
+        fs::Dir dir;
+        if (const auto rc = fs->OpenDirectory(folder, FsDirOpenMode_ReadDirs | FsDirOpenMode_ReadFiles, &dir); rc == FsError_PathNotFound) {
+            R_SUCCEED();
+        } else {
+            R_TRY(rc);
+        }
+        R_TRY(dir.GetEntryCount(&count));
+    }
+
+    if (count) {
+        R_SUCCEED();
+    }
+    return fs->DeleteDirectory(folder);
+}
+
+auto NroMissing(fs::Fs* fs, const std::string& nro, bool& missing) -> Result {
+    FsDirEntryType type;
+    if (const auto rc = fs->GetEntryType(nro, &type); rc == FsError_PathNotFound) {
+        missing = true;
+        R_SUCCEED();
+    } else {
+        R_TRY(rc);
+    }
+    missing = false;
+    R_SUCCEED();
+}
+
 // a 32-bit program goes over a forwarder (05...) or a game (01..., above the
 // system programs). the other folders are the system's programs and sysmodules,
 // which this leaves alone.
@@ -269,17 +309,14 @@ auto Scan(std::vector<Override>& out) -> Result {
 
 auto Delete(const Override& e, bool keep_owner) -> Result {
     fs::FsNativeSd fs;
-    R_TRY(fs.DeleteFile(e.path));
+    R_TRY(DeleteIfPresent(&fs, e.path));
 
-    // the folder can also hold the title's other mods (romfs, exefs patches...),
-    // which stay: this only removes it once empty.
     char folder[FS_MAX_PATH];
     std::snprintf(folder, sizeof(folder), "%s/%016lX", CONTENTS_PATH, e.id);
     if (!keep_owner) {
-        fs.DeleteFile(fs::AppendPath(folder, OWNER_NAME));
+        R_TRY(DeleteIfPresent(&fs, fs::AppendPath(folder, OWNER_NAME)));
     }
-    fs.DeleteDirectory(folder);
-    R_SUCCEED();
+    return DeleteFolderIfEmpty(&fs, folder);
 }
 
 auto OwnedBy(const fs::FsPath& nro_path, const std::vector<Override>& programs) -> std::vector<Override> {
@@ -364,7 +401,13 @@ auto ScanForwarders(const std::vector<fs::FsPath>& nros, const std::vector<Overr
             e.nro = SdPath(ReadNextNroPath(e.id));
         }
 
-        e.nro_exists = !e.nro.empty() && fs.FileExists(e.nro);
+        if (!e.nro.empty()) {
+            if (const auto rc = NroMissing(&fs, e.nro, e.nro_missing); R_FAILED(rc)) {
+                // not known: never listed as missing.
+                log_write("[exefs32] could not look up %s: 0x%X\n", e.nro.c_str(), rc);
+                e.nro_missing = false;
+            }
+        }
         e.name = title::GetEnglishTitleName(e.id);
         out.emplace_back(std::move(e));
     }
@@ -383,6 +426,11 @@ auto ForwardersOf(const fs::FsPath& nro_path, const std::vector<Forwarder>& forw
     return out;
 }
 
+auto NroMissing(const std::string& nro, bool& missing) -> Result {
+    fs::FsNativeSd fs;
+    return NroMissing(&fs, nro, missing);
+}
+
 auto DeleteForwarder(const Forwarder& e) -> Result {
     R_TRY(nsDeleteApplicationCompletely(e.id));
 
@@ -390,11 +438,10 @@ auto DeleteForwarder(const Forwarder& e) -> Result {
     char folder[FS_MAX_PATH];
     std::snprintf(folder, sizeof(folder), "%s/%016lX", CONTENTS_PATH, e.id);
     if (e.is_32bit) {
-        fs.DeleteFile(fs::AppendPath(folder, "exefs.nsp"));
+        R_TRY(DeleteIfPresent(&fs, fs::AppendPath(folder, "exefs.nsp")));
     }
-    fs.DeleteFile(fs::AppendPath(folder, OWNER_NAME));
-    fs.DeleteDirectory(folder);
-    R_SUCCEED();
+    R_TRY(DeleteIfPresent(&fs, fs::AppendPath(folder, OWNER_NAME)));
+    return DeleteFolderIfEmpty(&fs, folder);
 }
 
 } // namespace sphaira::exefs32
