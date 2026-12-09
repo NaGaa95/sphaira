@@ -74,8 +74,9 @@ void Menu::OnLayoutChange(std::unique_ptr<List>& list, int layout) {
     switch (layout) {
         case LayoutType_List: {
             const Vec2 pad{14, 14};
-            const Vec4 v{106, 194, 256, 256};
-            list = std::make_unique<List>(1, 4, m_pos, v, pad);
+            const Vec4 v{107, 232, 256, 256};
+            const Vec4 pos{0, m_pos.y, SCREEN_WIDTH, m_pos.h};
+            list = std::make_unique<List>(1, 4, pos, v, pad);
             list->SetLayout(List::Layout::HOME);
         }   break;
 
