@@ -221,7 +221,7 @@ auto GetCodeHint(Result rc) -> std::string {
 
         case Result_YatiNczZstdOutOfMemory:
             if (App::IsApplet()) {
-                return "Not enough memory to decompress this NCZ in Applet Mode."_i18n;
+                return "Not enough memory to decompress this NCZ in Applet Mode. Launch Sphaira by holding R on a game or via a forwarder."_i18n;
             }
             return "Not enough memory to decompress this NCZ. It may use a compression window that is too large."_i18n;
 

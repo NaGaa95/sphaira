@@ -1385,6 +1385,6 @@
   "Shows a warning for homebrew built for an older ABI. These applications may have compatibility issues.": "Shows a warning for homebrew built for an older ABI. These applications may have compatibility issues.",
   "Installing is not supported on Switch 2": "Installing is not supported on Switch 2",
   "Installed: %zu  |  Failed: %zu": "Installed: %zu  |  Failed: %zu",
-  "Not enough memory to decompress this NCZ in Applet Mode.": "Not enough memory to decompress this NCZ in Applet Mode.",
+  "Not enough memory to decompress this NCZ in Applet Mode. Launch Sphaira by holding R on a game or via a forwarder.": "Not enough memory to decompress this NCZ in Applet Mode. Launch Sphaira by holding R on a game or via a forwarder.",
   "Not enough memory to decompress this NCZ. It may use a compression window that is too large.": "Not enough memory to decompress this NCZ. It may use a compression window that is too large."
 }
