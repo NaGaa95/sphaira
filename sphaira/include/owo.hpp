@@ -43,6 +43,15 @@ struct OwoConfig {
     std::vector<u8> program_nca{};
 };
 
+// the program id of a forwarder: a hash of the nro path and its argv (the path,
+// then the arguments).
+inline auto forwarder_id(const std::string& nro_path, const std::string& argv) -> u64 {
+    u64 hash_data[SHA256_HASH_SIZE / sizeof(u64)];
+    const auto hash_path = nro_path + argv;
+    sha256CalculateHash(hash_data, hash_path.data(), hash_path.length());
+    return 0x0500000000000000 | (hash_data[0] & 0x00FFFFFFFFFFF000);
+}
+
 auto install_forwarder(OwoConfig& config, NcmStorageId storage_id) -> Result;
 auto install_forwarder(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result;
 auto prepare_core_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;

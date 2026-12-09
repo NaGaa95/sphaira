@@ -106,6 +106,9 @@ auto nro_parse_internal(fs::Fs* fs, const fs::FsPath& path, NroEntry& entry) -> 
     R_TRY(f.Read(0, &data, sizeof(data), FsReadOption_None, &bytes_read));
     R_UNLESS(bytes_read == sizeof(data), Result_NroBadSize);
     R_UNLESS(data.header.magic == NROHEADER_MAGIC, Result_NroBadMagic);
+    // libnx and libnx32 both start with a branch over the MOD0 offset: an A32
+    // "b" (cond AL, 0xEA) in a 32-bit nro, an A64 "b" (0x14) in a 64-bit one.
+    entry.is_32bit = (data.start.unused >> 24) == 0xEA;
     const auto module_info = nro_read_module_info(f, data);
     entry.abi_revision = module_info.abi_revision;
     entry.target = module_info.target;
