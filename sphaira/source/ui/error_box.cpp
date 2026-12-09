@@ -193,6 +193,8 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_GcNoInitialData: return "SphairaError_GcNoInitialData";
         case Result_PlatformUnsupported: return "SphairaError_PlatformUnsupported";
         case Result_AppstoreNoReleaseAsset: return "SphairaError_AppstoreNoReleaseAsset";
+        case Result_Exefs32BadPfs0: return "SphairaError_Exefs32BadPfs0";
+        case Result_Exefs32BadNpdm: return "SphairaError_Exefs32BadNpdm";
     }
 
     return "";

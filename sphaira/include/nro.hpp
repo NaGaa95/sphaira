@@ -54,6 +54,11 @@ struct NroEntry {
     u64 icon_offset{};
     u32 abi_revision{};
     NroTarget target{};
+    // a 32-bit nro (its first instruction is an A32 branch), which hbl cannot load.
+    bool is_32bit{};
+    // how many 32-bit programs this nro installed over titles
+    // (atmosphere/contents/<id>/exefs.nsp), see exefs32.hpp.
+    u32 exefs32_count{};
 
     FsTimeStampRaw timestamp{};
     Hbini hbini{};
@@ -80,7 +85,11 @@ struct NroEntry {
     }
 
     auto HasAbiWarning() const -> bool {
-        return IsAbiOutdated() || !nro_target_is_native(target);
+        return IsAbiOutdated() || !nro_target_is_native(target) || is_32bit;
+    }
+
+    auto Is32Bit() const -> bool {
+        return is_32bit || exefs32_count;
     }
 };
 
