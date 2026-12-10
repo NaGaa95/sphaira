@@ -25,6 +25,7 @@
 #include "log.hpp"
 
 #include <zstd.h>
+#include <zstd_errors.h>
 #include <minIni.h>
 #include <algorithm>
 #include <atomic>
@@ -628,7 +629,7 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
             log_write("YES IT FOUND NCZ\n");
             is_ncz = true;
             dctx = ZSTD_createDCtx();
-            R_UNLESS(dctx != nullptr, Result_YatiInvalidNczZstdError);
+            R_UNLESS(dctx != nullptr, Result_YatiNczZstdOutOfMemory);
             if (App::IsApplication()) {
                 ZSTD_DCtx_setParameter(dctx, ZSTD_d_windowLogMax, 30);
             }
@@ -760,8 +761,12 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
                         const size_t prev_in_pos = input.pos;
                         const auto res = ZSTD_decompressStream(dctx, std::addressof(output), std::addressof(input));
                         if (ZSTD_isError(res)) {
-                            log_write("[NCZ] ZSTD_decompressStream() pos: %zu size: %zu res: %zd msg: %s (applet: %d)\n",
-                                input.pos, input.size, res, ZSTD_getErrorName(res), App::IsApplet());
+                            const auto err = ZSTD_getErrorCode(res);
+                            log_write("[NCZ] ZSTD_decompressStream() pos: %zu size: %zu res: %zd err: %u msg: %s (applet: %d)\n",
+                                input.pos, input.size, res, err, ZSTD_getErrorName(res), App::IsApplet());
+                            if (err == ZSTD_error_memory_allocation || err == ZSTD_error_frameParameter_windowTooLarge) {
+                                R_THROW(Result_YatiNczZstdOutOfMemory);
+                            }
                             R_THROW(Result_YatiInvalidNczZstdError);
                         }
 

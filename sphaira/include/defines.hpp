@@ -707,6 +707,8 @@ enum class SphairaResult : Result {
     AppstoreNoReleaseAsset,
     Exefs32BadPfs0,
     Exefs32BadNpdm,
+    // zstd ran out of memory or frame window exceeded limit while decompressing ncz.
+    YatiNczZstdOutOfMemory,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -881,6 +883,7 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(AppstoreNoReleaseAsset),
     MAKE_SPHAIRA_RESULT_ENUM(Exefs32BadPfs0),
     MAKE_SPHAIRA_RESULT_ENUM(Exefs32BadNpdm),
+    MAKE_SPHAIRA_RESULT_ENUM(YatiNczZstdOutOfMemory),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM
