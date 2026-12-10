@@ -1,8 +1,8 @@
 # hbl32 -- the 32-bit homebrew loader in forwarders of 32-bit NROs (main +
-# main.npdm). It needs devkitARM and libnx32 (the AArch32 build of libnx, from
-# vita2hos/libnx), which are not part of sphaira's devkitA64 build: sphaira
-# embeds the prebuilt ../assets/embed/hbl32/main and main.npdm, and
-# `make install` refreshes them.
+# main.npdm). It needs devkitARM, libnx32 (the AArch32 build of libnx) and an
+# elf2nso that takes ARM ELFs (README.md), which are not part of sphaira's
+# devkitA64 build: sphaira embeds the prebuilt ../assets/embed/hbl32/main and
+# main.npdm, and `make install` refreshes them.
 #
 # make LIBNX32=<libnx32 prefix>   (default: $(DEVKITPRO)/libnx32)
 .SUFFIXES:

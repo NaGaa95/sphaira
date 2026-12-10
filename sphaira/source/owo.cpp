@@ -1183,6 +1183,9 @@ struct Launch32Paths {
     fs::FsPath dir;
     fs::FsPath nsp;
     fs::FsPath cfg;
+    // the override until it is published as nsp (a rename): while this file
+    // is there, an exefs.nsp in dir is not sphaira's.
+    fs::FsPath tmp;
 };
 
 auto launch32_paths(u64 program_id) -> Launch32Paths {
@@ -1190,7 +1193,20 @@ auto launch32_paths(u64 program_id) -> Launch32Paths {
     std::snprintf(paths.dir.s, sizeof(paths.dir.s), "/atmosphere/contents/%016lx", program_id);
     std::snprintf(paths.nsp.s, sizeof(paths.nsp.s), "/atmosphere/contents/%016lx/exefs.nsp", program_id);
     std::snprintf(paths.cfg.s, sizeof(paths.cfg.s), "/switch/hbl32/next/%016lx.cfg", program_id);
+    std::snprintf(paths.tmp.s, sizeof(paths.tmp.s), "/switch/hbl32/next/%016lx.nsp", program_id);
     return paths;
+}
+
+// a launch that stopped before its override was published: an exefs.nsp in
+// dir is not its own, and stays. the temporary file goes last, as it is what
+// says so.
+void discard_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
+    if (const auto rc = sd.DeleteFile(paths.cfg); R_SUCCEEDED(rc) || rc == FsError_PathNotFound) {
+        sd.DeleteFile(paths.tmp);
+    }
+    // only if empty: the title may have other mods.
+    sd.DeleteDirectory(paths.dir);
+    sd.Commit();
 }
 
 // the override goes first. the cfg (which says the override is this
@@ -1199,6 +1215,11 @@ auto launch32_paths(u64 program_id) -> Launch32Paths {
 // where with it hbl32 runs the nro again and removes the files then.
 // anything else in the folder (owner.txt, other mods) stays.
 void remove_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
+    if (sd.FileExists(paths.tmp)) {
+        discard_launch32_files(sd, paths);
+        return;
+    }
+
     if (const auto rc = sd.DeleteFile(paths.nsp); R_FAILED(rc) && rc != FsError_PathNotFound) {
         log_write("32-bit launch: could not remove %s: 0x%X, keeping %s\n", paths.nsp.s, rc, paths.cfg.s);
         sd.Commit();
@@ -1284,38 +1305,46 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     fs::FsNativeSd sd;
     R_TRY(sd.GetFsOpenResult());
 
-    // the override is created, never replaced: one already there (a mod) is
-    // left as it is, and the launch fails.
-    const auto nsp = build_pfs0(exefs);
-    R_TRY(sd.CreateDirectoryRecursively(paths.dir));
-    if (const auto rc = sd.CreateFile(paths.nsp, nsp.size(), 0); R_FAILED(rc)) {
-        // only if empty.
-        sd.DeleteDirectory(paths.dir);
-        return rc == FsError_PathAlreadyExists ? Result_Nro32OverrideExists : rc;
-    }
+    // an override already there (a mod) is left as it is.
+    R_UNLESS(!sd.FileExists(paths.nsp), Result_Nro32OverrideExists);
 
-    // from here the override is this launch's own.
-    const auto write_nsp = [&]() -> Result {
+    // the override is written to a temporary file, and becomes exefs.nsp only
+    // once it and the cfg are on the sd card: interrupted at any point before
+    // that, the forwarder still starts sphaira, and after it, hbl32 has its cfg.
+    const auto write_file = [&sd](const fs::FsPath& path, std::span<const u8> data) -> Result {
+        if (const auto rc = sd.DeleteFile(path); R_FAILED(rc) && rc != FsError_PathNotFound) {
+            return rc;
+        }
+        R_TRY(sd.CreateFile(path, data.size(), 0));
         fs::File f;
-        R_TRY(sd.OpenFile(paths.nsp, FsOpenMode_Write, &f));
-        return f.Write(0, nsp.data(), nsp.size(), FsWriteOption_None);
+        R_TRY(sd.OpenFile(path, FsOpenMode_Write, &f));
+        return f.Write(0, data.data(), data.size(), FsWriteOption_Flush);
     };
-    const auto cfg = nro_path + '\n' + args + "\nrestart\n";
-    auto rc = write_nsp();
-    if (R_SUCCEEDED(rc)) {
-        rc = sd.CreateDirectoryRecursively("/switch/hbl32/next");
-    }
-    if (R_SUCCEEDED(rc)) {
-        rc = sd.write_entire_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()});
-    }
-    if (R_FAILED(rc)) {
-        sd.DeleteFile(paths.cfg);
-        sd.DeleteFile(paths.nsp);
-        sd.DeleteDirectory(paths.dir);
-        sd.Commit();
+
+    const auto write_files = [&]() -> Result {
+        const auto cfg = nro_path + '\n' + args + "\nrestart\n";
+        R_TRY(sd.CreateDirectoryRecursively("/switch/hbl32/next"));
+        R_TRY(write_file(paths.tmp, build_pfs0(exefs)));
+        R_TRY(write_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()}));
+        R_TRY(sd.CreateDirectoryRecursively(paths.dir));
+        return sd.Commit();
+    };
+    if (const auto rc = write_files(); R_FAILED(rc)) {
+        log_write("32-bit launch: could not write %s and %s: 0x%X\n", paths.tmp.s, paths.cfg.s, rc);
+        discard_launch32_files(sd, paths);
         return rc;
     }
-    R_TRY(sd.Commit());
+
+    // a rename does not replace: it fails if there is an exefs.nsp by now.
+    auto rc = sd.RenameFile(paths.tmp, paths.nsp);
+    if (R_SUCCEEDED(rc)) {
+        rc = sd.Commit();
+    }
+    if (R_FAILED(rc)) {
+        log_write("32-bit launch: could not publish %s: 0x%X\n", paths.nsp.s, rc);
+        remove_launch32_files(sd, paths);
+        return rc == FsError_PathAlreadyExists ? Result_Nro32OverrideExists : rc;
+    }
 
     // the restart itself is asked for at the end of sphaira's exit
     // (finish_32bit_launch).
@@ -1362,7 +1391,15 @@ void cleanup_32bit_launch() {
     const auto paths = launch32_paths(program_id);
     fs::FsNativeSd sd;
     std::vector<u8> cfg;
-    if (R_FAILED(sd.GetFsOpenResult()) || R_FAILED(sd.read_entire_file(paths.cfg, cfg))) {
+    if (R_FAILED(sd.GetFsOpenResult())) {
+        return;
+    }
+    if (sd.FileExists(paths.tmp)) {
+        log_write("32-bit launch: interrupted before %s, removing %s and %s\n", paths.nsp.s, paths.cfg.s, paths.tmp.s);
+        discard_launch32_files(sd, paths);
+        return;
+    }
+    if (R_FAILED(sd.read_entire_file(paths.cfg, cfg))) {
         return;
     }
 
