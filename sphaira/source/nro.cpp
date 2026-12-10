@@ -275,6 +275,16 @@ auto launch_internal(const std::string& path, const std::string& argv) -> Result
     R_SUCCEED();
 }
 
+// hbl cannot run a 32-bit nro: sphaira restarts its forwarder into hbl32 for
+// it (prepare_32bit_launch), which starts it again when the nro exits.
+auto launch_32bit(const std::string& path, const std::string& args, CpuCoreMode core_mode) -> Result {
+    R_UNLESS(platform::SupportsForwarders && App::CanSetCpuCores(), Result_Nro32NeedsForwarder);
+    R_TRY(prepare_32bit_launch(path, args, core_mode));
+    log_write("set 32-bit launch with path: %s argv: %s cores: %u\n", path.c_str(), args.c_str(), static_cast<u32>(core_mode));
+    evman::push(evman::LaunchNroEventData{path, args});
+    R_SUCCEED();
+}
+
 auto process_matches_core_mode(CpuCoreMode core_mode) -> bool {
     u64 process_mask{};
     if (R_FAILED(svcGetInfo(&process_mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
@@ -326,6 +336,23 @@ auto nro_is_native(const fs::FsPath& path) -> bool {
     }
 
     return nro_target_is_native(nro_read_module_info(f, data).target);
+}
+
+auto nro_is_32bit(const fs::FsPath& path) -> bool {
+    fs::FsNativeSd fs;
+    fs::File f;
+    if (R_FAILED(fs.GetFsOpenResult()) || R_FAILED(fs.OpenFile(path, FsOpenMode_Read, &f))) {
+        return false;
+    }
+
+    NroData data{};
+    u64 bytes_read{};
+    if (R_FAILED(f.Read(0, &data, sizeof(data), FsReadOption_None, &bytes_read)) ||
+        bytes_read != sizeof(data) || data.header.magic != NROHEADER_MAGIC) {
+        return false;
+    }
+
+    return (data.start.unused >> 24) == 0xEA;
 }
 
 auto nro_parse(const fs::FsPath& path, NroEntry& entry) -> Result {
@@ -475,6 +502,10 @@ auto nro_launch(std::string path, std::string args) -> Result {
         args = nro_add_arg(path) + ' ' + args;
     }
 
+    if (nro_is_32bit(nro_normalise_path(path))) {
+        return launch_32bit(path, args, CpuCoreMode::Three);
+    }
+
     return launch_internal(path, args);
 }
 
@@ -489,6 +520,10 @@ auto nro_launch(std::string path, std::string args, CpuCoreMode core_mode) -> Re
         args = nro_add_arg(path);
     } else {
         args = nro_add_arg(path) + ' ' + args;
+    }
+
+    if (nro_is_32bit(nro_normalise_path(path))) {
+        return launch_32bit(path, args, core_mode);
     }
 
     // the core launch needs a forwarder, Switch 2 ignores cpu_cores.

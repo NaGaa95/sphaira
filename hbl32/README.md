@@ -7,6 +7,12 @@ the NRO the same homebrew ABI as hbl (r0 = the ConfigEntry list,
 r1 = 0xFFFFFFFF) and reads the same romfs files: `nextNroPath`, `nextArgv`,
 `returnNroPath` and `returnArgv`.
 
+sphaira also starts 32-bit NROs through it from its own forwarder: for one
+start, hbl32 is that title's `atmosphere/contents/<id>/exefs.nsp`, and
+`sdmc:/switch/hbl32/next/<id>.cfg` names the NRO (its path, its argv, then
+`restart`). hbl32 removes both before loading the NRO, and when the NRO exits
+it starts the title again, which is sphaira's forwarder once more.
+
 sphaira embeds the prebuilt `../assets/embed/hbl32/main` and `main.npdm`.
 Building it needs devkitARM and libnx32 (the AArch32 build of
 [vita2hos/libnx](https://github.com/vita2hos/libnx)), which devkitPro does not
@@ -15,6 +21,9 @@ ship:
 ```
 make LIBNX32=/path/to/libnx32 install
 ```
+
+`TRACE=1` adds a step trace, `sdmc:/switch/hbl32/hbl32_trace.txt`, for
+diagnostics.
 
 `common/` holds the start-up relocator that libnx32 programs need here
 (devkitARM's libraries are not PIC; see `common/crt0_reloc.c`), from

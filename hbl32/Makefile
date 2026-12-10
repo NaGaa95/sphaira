@@ -13,7 +13,7 @@ endif
 include $(DEVKITPRO)/devkitARM/base_rules
 
 TARGET  := hbl32
-VERSION := 0.2.0
+VERSION := 0.4.2
 LIBNX32 ?= $(DEVKITPRO)/libnx32
 BUILD   := build
 SOURCES := source
@@ -22,10 +22,15 @@ EMBED   := $(CURDIR)/../assets/embed/hbl32
 
 # common/: the relocator libnx32 programs need here (devkitARM's libraries are
 # not PIC, so the link has text relocations): see common/crt0_reloc.c.
+# TRACE=1: a step trace in sdmc:/switch/hbl32/hbl32_trace.txt (diagnostics).
+ifeq ($(TRACE),1)
+TRACE_FLAGS := -DHBL32_TRACE
+endif
+
 ARCH    := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mfloat-abi=softfp \
            -mfpu=neon-fp-armv8 -mtp=soft -marm -fPIE
 CFLAGS  := -g -O2 -Wall -Wextra -ffunction-sections -fdata-sections $(ARCH) -D__SWITCH__ \
-           -DVERSION='"$(VERSION)"' -I$(LIBNX32)/include -I$(SOURCES) \
+           -DVERSION='"$(VERSION)"' $(TRACE_FLAGS) -I$(LIBNX32)/include -I$(SOURCES) \
            -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
 ASFLAGS := -g $(ARCH)
 LDFLAGS := -specs=$(COMMON)/dcr32.specs -T $(COMMON)/dcr32.ld $(ARCH) -g \

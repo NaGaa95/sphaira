@@ -3,7 +3,7 @@
     "title_id": "0x0000000000000000",
     "title_id_range_min": "0x0000000000000000",
     "title_id_range_max": "0x0000000000000000",
-    "main_thread_stack_size": "0x100000",
+    "main_thread_stack_size": "0x800000",
     "main_thread_priority": 44,
     "default_cpu_id": 0,
     "process_category": 0,
@@ -240,7 +240,7 @@
         },
         {
             "type": "handle_table_size",
-            "value": 512
+            "value": 1023
         },
         {
             "type": "debug_flags",

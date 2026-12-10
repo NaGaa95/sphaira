@@ -9,12 +9,20 @@
 //      its argv (one per line, or separated by NULs). Over a game (any program
 //      id that is not a forwarder's, 05...), this start is a one-shot: the cfg,
 //      atmosphere/contents/<id>/exefs.nsp and its owner.txt are removed before
-//      the NRO is loaded, so the game itself starts next time.
+//      the NRO is loaded, so the game itself starts next time. "restart" on a
+//      third line makes it a one-shot over any title, and starts the title
+//      again when the NRO exits: sphaira's 32-bit launches, over its forwarder.
 //   2. the program's own romfs: nextNroPath and nextArgv, as in sphaira's
 //      forwarders, and optionally returnNroPath and returnArgv.
 //
 // When an NRO exits without choosing a next one, hbl32 goes back to the first
 // NRO (or the return one), and exits when that one exits: as sphaira's hbl.
+//
+// sphaira also starts NROs by pointing its own title at a temporary program
+// for one start (redirectStorage, redirectProgramId and redirectPath in the
+// romfs: the title's own program path, put back before anything is loaded).
+// Its return NRO is sphaira itself, a 64-bit one, which this process cannot
+// run: going back to it starts the title again instead, as itself.
 #include <switch.h>
 #include <string.h>
 
@@ -30,6 +38,8 @@ static char g_nextArgv[2048] = {0};
 static char g_nextNroPath[FS_MAX_PATH] = {0};
 static char g_defaultArgv[2048] = {0};
 static char g_defaultNroPath[FS_MAX_PATH] = {0};
+static bool g_hasRedirect = false;
+static bool g_restartOnExit = false; // the cfg's "restart"
 
 static const char g_noticeText[] = { "hbl32 " VERSION };
 
@@ -106,7 +116,30 @@ static void hex16(char* out, u64 v) {
     out[16] = 0;
 }
 
-static void NX_NORETURN selfExit(void) {
+static void traceHex(const char* what, u64 v) {
+#ifdef HBL32_TRACE
+    char line[96];
+    size_t n = strlen(what);
+    if (n > sizeof(line) - 18)
+        n = sizeof(line) - 18;
+    memcpy(line, what, n);
+    line[n] = ' ';
+    hex16(line + n + 1, v);
+    trace(line);
+#else
+    (void)what;
+    (void)v;
+#endif
+}
+
+// Ends the application. With relaunch, the title is started again first,
+// the way sphaira's own restart does it, which comes up in front: the
+// exit lock held (LockExit) while CreateApplicationAndRequestToStart (id 0)
+// is asked for, then released (UnlockExit), and the system ends this
+// process. ISelfController::Exit instead is a close to the HOME Menu, which
+// then stays in front of the started title, and ending the process at once
+// shows an error.
+static void NX_NORETURN leaveApplication(bool relaunch) {
     Result rc = smInitialize();
     if (R_FAILED(rc))
         goto fail0;
@@ -137,8 +170,38 @@ static void NX_NORETURN selfExit(void) {
     if (R_FAILED(rc))
         goto fail3;
 
+    if (relaunch) {
+        rc = serviceDispatch(&self, 1); // LockExit
+        traceHex("hbl32: exit locked rc", rc);
+        if (R_FAILED(rc))
+            goto fail4;
+        Service functions;
+        rc = serviceDispatch(&proxy, 20,
+            .out_num_objects = 1,
+            .out_objects = &functions,
+        );
+        traceHex("hbl32: application functions rc", rc);
+        if (R_FAILED(rc))
+            goto fail4;
+        const u64 application_id = 0; // this application
+        rc = serviceDispatchIn(&functions, 12, application_id);
+        serviceClose(&functions);
+        traceHex("hbl32: request to start rc", rc);
+        if (R_FAILED(rc))
+            goto fail4;
+        rc = serviceDispatch(&self, 2); // UnlockExit
+        traceHex("hbl32: exit unlocked rc", rc);
+        trace("hbl32: waiting for the system");
+        for (int i = 0; i < 50; i++)
+            svcSleepThread(100000000ULL);
+        trace("hbl32: still running, end process");
+        svcExitProcess();
+        __builtin_unreachable();
+    }
+
     rc = serviceDispatch(&self, 0);
 
+fail4:
     serviceClose(&self);
 
 fail3:
@@ -160,8 +223,38 @@ fail0:
     }
 }
 
-// What the process may use, less 2 MiB, within the heap region: 1 GiB in a
-// 32-bit address space, where the region, not the memory, is the limit.
+static void NX_NORETURN selfExit(void) {
+    leaveApplication(false);
+}
+
+// The title's own program path, which sphaira pointed at this one for one start.
+static Result restoreProgramPath(NcmStorageId storage_id, u64 program_id, const char* path) {
+    Result rc = smInitialize();
+    if (R_FAILED(rc))
+        return rc;
+
+    rc = lrInitialize();
+    if (R_SUCCEEDED(rc)) {
+        LrLocationResolver resolver;
+        rc = lrOpenLocationResolver(storage_id, &resolver);
+        if (R_SUCCEEDED(rc)) {
+            rc = lrLrRedirectProgramPath(&resolver, program_id, path);
+            serviceClose(&resolver.s);
+        }
+        lrExit();
+    }
+
+    smExit();
+    return rc;
+}
+
+// What the process may use, less 16 MiB, within the heap region.
+// A 32-bit process's TotalMemorySize is its heap region (1 GiB), not the
+// application pool, so the pool keeps far more than the 96 MiB nx-hbloader
+// holds back for automatic gameplay recording: none is held back here. The
+// 16 MiB stay outside the heap for what the kernel takes from the process
+// (threads' TLS pages), as the android32 runtime leaves.
+#define HEAP_RESERVE 0x1000000ULL
 static u64 calculateMaxHeapSize(void) {
     u64 size = 0;
     u64 mem_available = 0, mem_used = 0, region = 0;
@@ -170,12 +263,10 @@ static u64 calculateMaxHeapSize(void) {
     svcGetInfo(&mem_used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&region, InfoType_HeapRegionSize, CUR_PROCESS_HANDLE, 0);
 
-    if (mem_available > mem_used+0x200000)
-        size = (mem_available - mem_used - 0x200000) & ~0x1FFFFFULL;
+    if (mem_available > mem_used+HEAP_RESERVE)
+        size = (mem_available - mem_used - HEAP_RESERVE) & ~0x1FFFFFULL;
     if (size == 0)
         size = 0x2000000*16;
-    if (size > 0x6000000)
-        size -= 0x6000000;
     if (region && size > (region & ~0x1FFFFFULL))
         size = region & ~0x1FFFFFULL;
 
@@ -280,7 +371,7 @@ static void getCodeMemoryCapability(void) {
 }
 
 // path, then argv (defaults to the path): lines or NUL-separated, either way.
-static bool parseNext(char* buf, size_t len) {
+static bool parseNext(char* buf, size_t len, bool* restart) {
     for (size_t i = 0; i < len; i++)
         if (buf[i] == '\r' || buf[i] == '\n')
             buf[i] = 0;
@@ -294,6 +385,9 @@ static bool parseNext(char* buf, size_t len) {
     while (p < len && !buf[p]) p++;
     const char* args = p < len ? buf + p : path;
     size_t args_len = strlen(args);
+    p += args_len;
+    while (p < len && !buf[p]) p++;
+    *restart = p < len && !strcmp(buf + p, "restart");
 
     if (!path_len || path_len >= sizeof(g_nextNroPath) || args_len >= sizeof(g_nextArgv))
         return false;
@@ -375,6 +469,7 @@ static void findFirstNro(void) {
     char id[17];
     hex16(id, program_id);
     const bool forwarder = (program_id >> 56) == 0x05;
+    traceHex("hbl32: program", program_id);
 
     static char buf[sizeof(g_nextNroPath) + sizeof(g_nextArgv) + 2];
     u64 br = 0;
@@ -385,9 +480,11 @@ static void findFirstNro(void) {
         strcpy(cfg, NEXT_CFG_DIR);
         strcat(cfg, id);
         strcat(cfg, ".cfg");
-        const bool ok = readSdFile(&sd, cfg, buf, sizeof(buf) - 1, &br) && parseNext(buf, br);
-        if (ok && !forwarder) {
-            // Over a game: one start only. A folder with anything else in it stays.
+        bool restart = false;
+        const bool ok = readSdFile(&sd, cfg, buf, sizeof(buf) - 1, &br) && parseNext(buf, br, &restart);
+        if (ok && (!forwarder || restart)) {
+            // One start only. A folder with anything else in it stays.
+            trace(restart ? "hbl32: one start, then the title again" : "hbl32: one start");
             char path[80];
             fsFsDeleteFile(&sd, cfg);
             strcpy(path, "/atmosphere/contents/");
@@ -402,6 +499,7 @@ static void findFirstNro(void) {
         }
         fsFsClose(&sd);
         if (ok) {
+            g_restartOnExit = restart;
             strcpy(g_defaultNroPath, g_nextNroPath);
             strcpy(g_defaultArgv, g_nextArgv);
             return;
@@ -439,6 +537,28 @@ static void findFirstNro(void) {
                     }
                 }
             }
+            trace("hbl32: return to");
+            trace(g_defaultNroPath);
+            // Optional: a one-start redirect of this title, to undo first.
+            u32 storage = 0;
+            u64 redirect_id = 0;
+            if (readRomfsRootFile("redirectStorage", buf, 16, &br) && br >= 1 && br <= 4) {
+                memcpy(&storage, buf, br);
+                if (readRomfsRootFile("redirectProgramId", buf, 16, &br) && br == sizeof(redirect_id)) {
+                    memcpy(&redirect_id, buf, sizeof(redirect_id));
+                    if (readRomfsRootFile("redirectPath", buf, FS_MAX_PATH - 1, &br) && br) {
+                        buf[br] = 0;
+                        traceHex("hbl32: redirect storage", storage);
+                        traceHex("hbl32: redirect program", redirect_id);
+                        trace(buf);
+                        rc = restoreProgramPath((NcmStorageId)storage, redirect_id, buf);
+                        traceHex("hbl32: redirect rc", rc);
+                        if (R_FAILED(rc))
+                            diagAbortWithResult(rc);
+                        g_hasRedirect = true;
+                    }
+                }
+            }
             return;
         }
     }
@@ -457,6 +577,10 @@ void NX_NORETURN loadNro(void) {
     // or out of the application if that was the one.
     if (!strcmp(g_nextArgv, EXIT_DETECTION_STR)) {
         if (!strcmp(g_nextNroPath, g_defaultNroPath)) {
+            if (g_restartOnExit) {
+                trace("hbl32: the title again");
+                leaveApplication(true);
+            }
             trace("hbl32: exit");
             selfExit();
         }
@@ -466,6 +590,7 @@ void NX_NORETURN loadNro(void) {
     }
 
     if (g_nroSize) {
+        traceHex("hbl32: nro returned", g_lastRet);
         header = &g_nroHeader;
         rw_size = header->segments[2].size + header->bss_size;
         rw_size = (rw_size+0xFFF) & ~0xFFF;
@@ -533,14 +658,23 @@ void NX_NORETURN loadNro(void) {
         fsFsClose(&fs);
         if (R_FAILED(rc))
             diagAbortWithResult(rc);
-        if (bytes_read < sizeof(*start) + sizeof(*header) ||
-            header->magic != NROHEADER_MAGIC ||
-            header->size < sizeof(*start) + sizeof(*header) || header->size > bytes_read)
+        if (bytes_read < sizeof(*start) + sizeof(*header) || header->magic != NROHEADER_MAGIC)
             diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 6));
+        traceHex("hbl32: first word", start->unused);
         // libnx32's crt0 starts with an A32 branch (0xEAxxxxxx); a 64-bit
-        // NRO starts with an A64 one and cannot run in this process.
-        if ((start->unused >> 24) != 0xEA)
+        // NRO starts with an A64 one and cannot run in this process. The one
+        // to go back to after a redirected start is the title itself
+        // (sphaira): start the title again, as itself.
+        if ((start->unused >> 24) != 0xEA) {
+            // Not ours to run (a 64-bit NRO, sphaira): the title's own program is.
+        if (g_restartOnExit || (g_hasRedirect && !strcmp(g_nextNroPath, g_defaultNroPath))) {
+                trace("hbl32: relaunch");
+                leaveApplication(true);
+            }
             diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, HBL32_ERR_NOT_A32));
+        }
+        if (header->size < sizeof(*start) + sizeof(*header) || header->size > bytes_read)
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 6));
     }
 
     for (int i = 0; i < 3; i++) {

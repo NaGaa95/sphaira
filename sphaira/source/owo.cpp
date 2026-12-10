@@ -896,13 +896,12 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     return entry;
 }
 
-// config.nro_path is "sdmc:" prefixed, and quoted if it has spaces.
+// nro_path is "sdmc:" prefixed, and quoted if it has spaces.
 auto forwarder_nro_is_32bit(std::string path) -> bool {
     if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
         path = path.substr(1, path.size() - 2);
     }
-    NroEntry nro{};
-    return R_SUCCEEDED(nro_parse(nro_normalise_path(path), nro)) && nro.is_32bit;
+    return nro_is_32bit(nro_normalise_path(path));
 }
 
 auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
@@ -1163,6 +1162,136 @@ auto prepare_core_launch(const std::string& nro_path, const std::string& args, C
 
     g_core_launch_pending = true;
     R_SUCCEED();
+}
+
+namespace {
+
+// hbl32's one-start files for this title: its exefs override, and the cfg
+// naming the nro ("restart" on its third line: start the title again when
+// the nro exits).
+struct Launch32Paths {
+    fs::FsPath dir;
+    fs::FsPath nsp;
+    fs::FsPath cfg;
+};
+
+auto launch32_paths(u64 program_id) -> Launch32Paths {
+    Launch32Paths paths;
+    std::snprintf(paths.dir.s, sizeof(paths.dir.s), "/atmosphere/contents/%016lx", program_id);
+    std::snprintf(paths.nsp.s, sizeof(paths.nsp.s), "/atmosphere/contents/%016lx/exefs.nsp", program_id);
+    std::snprintf(paths.cfg.s, sizeof(paths.cfg.s), "/switch/hbl32/next/%016lx.cfg", program_id);
+    return paths;
+}
+
+void remove_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
+    sd.DeleteFile(paths.cfg);
+    sd.DeleteFile(paths.nsp);
+    // only if empty: the title may have other mods.
+    sd.DeleteDirectory(paths.dir);
+    sd.Commit();
+}
+
+} // namespace
+
+static bool g_launch32_pending{};
+static Launch32Paths g_launch32_paths{};
+
+// a 32-bit nro needs a 32-bit process: this title restarts once as hbl32,
+// from an exefs override on the sd card (atmosphere/contents/<id>/exefs.nsp)
+// that hbl32 removes, with its cfg, before it loads the nro. when the nro
+// exits, hbl32 starts the title again, as sphaira. (a location resolver
+// redirect, as prepare_core_launch uses, can be cleared before the restart.)
+auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
+    R_UNLESS(App::CanSetCpuCores(), Result_CoreUnavailable);
+    R_UNLESS(!nro_path.empty() && !args.empty(), Result_OwoBadArgs);
+
+    u64 program_id{};
+    R_TRY(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0));
+    R_UNLESS(program_id, Result_CoreUnavailable);
+
+    FileEntries exefs;
+    add_file_entry(exefs, "main", HBL32_MAIN_DATA);
+    add_file_entry(exefs, "main.npdm", HBL32_NPDM_DATA);
+
+    NpdmPatch npdm_patch;
+    std::strcpy(npdm_patch.title_name, "hbl32");
+    npdm_patch.tid = program_id;
+    npdm_patch.address_space = ForwarderAddressSpace::Bit32;
+    npdm_patch.core_mode = core_mode;
+    R_UNLESS(patch_npdm(exefs[1].data, npdm_patch), Result_CoreUnavailable);
+
+    const auto paths = launch32_paths(program_id);
+    fs::FsNativeSd sd;
+    R_TRY(sd.GetFsOpenResult());
+    // an exefs override already there is not this one's to replace.
+    R_UNLESS(!sd.FileExists(paths.nsp), Result_Nro32OverrideExists);
+
+    const auto cfg = nro_path + '\n' + args + "\nrestart\n";
+    R_TRY(sd.CreateDirectoryRecursively("/switch/hbl32/next"));
+    R_TRY(sd.write_entire_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()}));
+    R_TRY(sd.CreateDirectoryRecursively(paths.dir));
+    if (const auto rc = sd.write_entire_file(paths.nsp, build_pfs0(exefs)); R_FAILED(rc)) {
+        remove_launch32_files(sd, paths);
+        return rc;
+    }
+    R_TRY(sd.Commit());
+
+    // the restart itself is asked for at the end of sphaira's exit
+    // (finish_32bit_launch).
+    log_write("32-bit launch: %016lx exefs override, cfg %s\n", program_id, paths.cfg.s);
+    g_launch32_paths = paths;
+    g_launch32_pending = true;
+    R_SUCCEED();
+}
+
+// the last step of sphaira's exit, with the exit lock (held since start)
+// released only after the restart is asked for, as hbl32 comes back: the
+// system then ends this process and starts the title in front. asked for
+// earlier, the system waits through sphaira's exit on the lock, showing
+// "closing software"; ending the process right after the unlock shows an
+// error instead.
+void finish_32bit_launch() {
+    if (!g_launch32_pending) {
+        return;
+    }
+
+    if (R_FAILED(appletRequestLaunchApplication(0, nullptr))) {
+        fs::FsNativeSd sd;
+        if (R_SUCCEEDED(sd.GetFsOpenResult())) {
+            remove_launch32_files(sd, g_launch32_paths);
+        }
+        return;
+    }
+
+    appletUnlockExit();
+    for (int i = 0; i < 50; i++) {
+        svcSleepThread(100'000'000ULL);
+    }
+    svcExitProcess();
+}
+
+// sphaira started again with the files still there: hbl32 never ran (the
+// override was not used). remove them, or the next start would be hbl32's.
+void cleanup_32bit_launch() {
+    u64 program_id{};
+    if (R_FAILED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) || !program_id) {
+        return;
+    }
+
+    const auto paths = launch32_paths(program_id);
+    fs::FsNativeSd sd;
+    std::vector<u8> cfg;
+    if (R_FAILED(sd.GetFsOpenResult()) || R_FAILED(sd.read_entire_file(paths.cfg, cfg))) {
+        return;
+    }
+
+    const std::string_view text{reinterpret_cast<const char*>(cfg.data()), cfg.size()};
+    if (!text.contains("\nrestart")) {
+        return;
+    }
+
+    log_write("32-bit launch: hbl32 did not run, removing %s and %s\n", paths.cfg.s, paths.nsp.s);
+    remove_launch32_files(sd, paths);
 }
 
 auto core_launch_pending() -> bool {

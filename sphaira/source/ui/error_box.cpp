@@ -195,6 +195,8 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_AppstoreNoReleaseAsset: return "SphairaError_AppstoreNoReleaseAsset";
         case Result_Exefs32BadPfs0: return "SphairaError_Exefs32BadPfs0";
         case Result_Exefs32BadNpdm: return "SphairaError_Exefs32BadNpdm";
+        case Result_Nro32NeedsForwarder: return "SphairaError_Nro32NeedsForwarder";
+        case Result_Nro32OverrideExists: return "SphairaError_Nro32OverrideExists";
     }
 
     return "";
