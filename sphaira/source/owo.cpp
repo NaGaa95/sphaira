@@ -258,6 +258,7 @@ void romfs_visit_dir(const FileEntries& entries, romfs_dirent_ctx_t *parent, rom
     romfs_dirent_ctx_t *child_dir_tree = NULL;
     romfs_fent_ctx_t *child_file_tree = NULL;
     romfs_fent_ctx_t *cur_file = NULL;
+    romfs_fent_ctx_t *last_file = NULL;
 
     for (auto& e : entries) {
         /* File */
@@ -270,29 +271,15 @@ void romfs_visit_dir(const FileEntries& entries, romfs_dirent_ctx_t *parent, rom
 
         romfs_ctx->file_table_size += sizeof(romfs_file) + align(e.name.length() - 1, 4);
 
-        /* Ordered insertion on sibling */
-        if (child_file_tree == NULL) {
-            cur_file->sibling = child_file_tree;
+        /* Appended: the tables are filled walking this list and entries together. */
+        if (last_file == NULL) {
             child_file_tree = cur_file;
-        } else {
-            romfs_fent_ctx_t *child, *prev;
-            prev = child_file_tree;
-            child = child_file_tree->sibling;
-            prev->sibling = cur_file;
-            cur_file->sibling = child;
-        }
-
-        /* Ordered insertion on next */
-        if (romfs_ctx->files == NULL) {
-            cur_file->next = romfs_ctx->files;
             romfs_ctx->files = cur_file;
         } else {
-            romfs_fent_ctx_t *child, *prev;
-            prev = romfs_ctx->files;
-            child = romfs_ctx->files->next;
-            prev->next = cur_file;
-            cur_file->next = child;
+            last_file->sibling = cur_file;
+            last_file->next = cur_file;
         }
+        last_file = cur_file;
 
         cur_file = NULL;
     }
