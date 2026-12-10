@@ -2249,6 +2249,9 @@ App::App(const char* argv0) {
                 if (loader_info_size >= 8 && !std::memcmp(envGetLoaderInfo(), "sphaira", 7)) {
                     log_write("launching from sphaira created forwarder\n");
                     m_is_launched_via_sphaira_forwader = true;
+                    if (platform::SupportsForwarders && IsApplication()) {
+                        cleanup_32bit_launch();
+                    }
                 } else {
                     log_write("launching from unknown forwader: %.*s size: %zu\n", (int)loader_info_size, envGetLoaderInfo(), loader_info_size);
                 }

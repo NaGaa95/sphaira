@@ -709,6 +709,11 @@ enum class SphairaResult : Result {
     Exefs32BadNpdm,
     // zstd ran out of memory or frame window exceeded limit while decompressing ncz.
     YatiNczZstdOutOfMemory,
+    // a 32-bit nro starts through a restart of sphaira's forwarder (see
+    // prepare_32bit_launch), which needs sphaira started from it.
+    Nro32NeedsForwarder,
+    // the forwarder's title already has an exefs override.
+    Nro32OverrideExists,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -884,6 +889,8 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(Exefs32BadPfs0),
     MAKE_SPHAIRA_RESULT_ENUM(Exefs32BadNpdm),
     MAKE_SPHAIRA_RESULT_ENUM(YatiNczZstdOutOfMemory),
+    MAKE_SPHAIRA_RESULT_ENUM(Nro32NeedsForwarder),
+    MAKE_SPHAIRA_RESULT_ENUM(Nro32OverrideExists),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

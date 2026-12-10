@@ -665,6 +665,10 @@ void Menu::ShowForwarderForm(const fs::FsPath& path, std::vector<u8> icon) {
     editor.values.version = nacp.display_version;
     editor.values.icon = std::move(icon);
     editor.icon_source = "NRO Icon"_i18n;
+    editor.is_32bit = nro.is_32bit;
+    if (nro.is_32bit) {
+        editor.values.address_space = ForwarderAddressSpace::Bit32;
+    }
     editor.on_create = [path, nacp](const forwarder::Values& values) mutable {
         OwoConfig config{};
         config.nro_path = path.toString();

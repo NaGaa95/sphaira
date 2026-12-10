@@ -33,6 +33,8 @@ struct Config {
     bool show_author{};
     bool show_version{};
     bool show_forwarder_options{true};
+    // a 32-bit nro, which gets hbl32 and a 32-bit address space.
+    bool is_32bit{};
     CreateCallback on_create;
 };
 

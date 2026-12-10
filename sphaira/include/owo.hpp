@@ -55,6 +55,9 @@ inline auto forwarder_id(const std::string& nro_path, const std::string& argv) -
 auto install_forwarder(OwoConfig& config, NcmStorageId storage_id) -> Result;
 auto install_forwarder(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result;
 auto prepare_core_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;
+auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;
+void cleanup_32bit_launch();
+void finish_32bit_launch();
 auto core_launch_pending() -> bool;
 
 } // namespace sphaira

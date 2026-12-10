@@ -19,6 +19,16 @@ auto prepare_core_launch(const std::string& nro_path, const std::string& args, C
     R_THROW(Result_PlatformUnsupported);
 }
 
+auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
+    R_THROW(Result_PlatformUnsupported);
+}
+
+void cleanup_32bit_launch() {
+}
+
+void finish_32bit_launch() {
+}
+
 auto core_launch_pending() -> bool {
     return false;
 }
