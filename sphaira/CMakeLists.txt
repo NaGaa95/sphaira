@@ -818,14 +818,13 @@ target_include_directories(sphaira PRIVATE
 )
 
 # copy the romfs
+file(REMOVE_RECURSE ${CMAKE_CURRENT_BINARY_DIR}/romfs)
 file(COPY ${CMAKE_SOURCE_DIR}/assets/romfs DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
-# Switch 2 leaves out the catalogue of Switch 1 homebrew, and the GitHub entry of
-# sphaira: the GitHub menu would install the Switch 1 build of sphaira.zip, the
-# updater takes the Switch 2 one from its nx2 folder.
+# Switch 2 leaves out the catalogue of Switch 1 homebrew.
 set(sphaira_romfs_switch2_commands)
 if (SWITCH2)
-    foreach (removed github/switchports.json github/sphaira.json)
+    foreach (removed github/switchports.json)
         file(REMOVE ${CMAKE_CURRENT_BINARY_DIR}/romfs/${removed})
         list(APPEND sphaira_romfs_switch2_commands
             COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_CURRENT_BINARY_DIR}/romfs/${removed}
@@ -841,6 +840,7 @@ file(GLOB_RECURSE sphaira_romfs_source_files CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/assets/romfs/*
 )
 add_custom_target(sphaira_romfs_sync
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/romfs
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/assets/romfs
         ${CMAKE_CURRENT_BINARY_DIR}/romfs
