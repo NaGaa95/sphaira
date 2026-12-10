@@ -112,7 +112,7 @@ auto OptionBox::Draw(NVGcontext* vg, Theme* theme) -> void {
         image.h = 150;
 
         const float padding = 40;
-        gfx::drawImage(vg, image, m_image, 5);
+        gfx::drawImage(vg, image, m_image, gfx::ICON_RADIUS);
         nvgTextLineHeight(vg, 1.35f);
         gfx::drawTextBox(vg, image.x + image.w + padding, image.y, 22.f,
             m_pos.w - (image.x - m_pos.x) - image.w - padding * 2.f,

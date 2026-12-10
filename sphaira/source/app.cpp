@@ -101,6 +101,7 @@ constexpr const u8 DEFAULT_IMAGE_DATA[]{
 
 struct ThemeData {
     fs::FsPath music_path{};
+    std::string cursor_style{};
     std::string elements[ThemeEntryID_MAX]{};
 };
 
@@ -570,6 +571,8 @@ void LoadThemeInternal(ThemeMeta meta, ThemeData& theme_data, int inherit_level 
         if (!std::strcmp(Section, "theme")) {
             if (!std::strcmp(Key, "music")) {
                 theme_data->music_path = Value;
+            } else if (!std::strcmp(Key, "cursor_style")) {
+                theme_data->cursor_style = Value;
             } else {
                 for (auto& e : THEME_ENTRIES) {
                     if (!std::strcmp(Key, e.label)) {
@@ -1660,6 +1663,8 @@ void DrawElement(float x, float y, float w, float h, ThemeEntryID id) {
 
 void DrawElement(const Vec4& v, ThemeEntryID id) {
     const auto& e = g_app->m_theme.elements[id];
+    // grid cards get the same rounded corners as the cursor.
+    const float rounded = id == ThemeEntryID_GRID ? ui::gfx::CURSOR_RADIUS : 0.F;
 
     switch (e.type) {
         case ElementType::None: {
@@ -1672,10 +1677,10 @@ void DrawElement(const Vec4& v, ThemeEntryID id) {
                     paint.innerColor = g_app->m_theme.GetColour(ThemeEntryID_ICON_COLOUR);
                 }
             }
-            ui::gfx::drawRect(g_app->vg, v, paint);
+            ui::gfx::drawRect(g_app->vg, v, paint, rounded);
         } break;
         case ElementType::Colour: {
-            ui::gfx::drawRect(g_app->vg, v, e.colour);
+            ui::gfx::drawRect(g_app->vg, v, e.colour, rounded);
         } break;
     }
 }
@@ -1762,6 +1767,7 @@ void App::LoadTheme(const ThemeMeta& meta) {
     theme_data.music_path = m_default_music.Get();
     LoadThemeInternal(meta, theme_data);
     m_theme.meta = meta;
+    m_theme.cursor_style = !strcasecmp(theme_data.cursor_style.c_str(), "switch2") ? CursorStyle::Switch2 : CursorStyle::Default;
 
     if (R_SUCCEEDED(romfsInit())) {
         ON_SCOPE_EXIT(romfsExit());

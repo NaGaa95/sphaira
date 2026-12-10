@@ -191,7 +191,7 @@ auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
     nvgIntersectScissor(vg, GetX(), GetY(), GetW(), GetH());
 
     if (image) {
-        gfx::drawImage(vg, GetX() + 25, GetY() + 25, 120, 120, image, 5);
+        gfx::drawImage(vg, GetX() + 25, GetY() + 25, 120, 120, image, gfx::ICON_RADIUS);
     }
 
     // shapes.

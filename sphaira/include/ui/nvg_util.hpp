@@ -7,6 +7,13 @@
 
 namespace sphaira::ui::gfx {
 
+// Corner radius shared by the selection cursor and grid cards, Switch 2 style.
+inline constexpr float CURSOR_RADIUS = 10.F;
+// Ring width of the cursor: ~4.5px at 1080p on the successor, ie 3px at 720p.
+inline constexpr float CURSOR_STROKE = 3.F;
+// Corner radius for icons and small panels.
+inline constexpr float ICON_RADIUS = 8.F;
+
 void drawImage(NVGcontext*, float x, float y, float w, float h, int texture, float rounded = 0.F, float alpha = 1.0F);
 void drawImage(NVGcontext*, const Vec4& v, int texture, float rounded = 0.F, float alpha = 1.0F);
 
