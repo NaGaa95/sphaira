@@ -1204,17 +1204,25 @@ void Menu::DisplayOptions() {
                 "Three cores reserves core 3 for system services. Four cores should only be used by homebrew that manages thread affinity correctly."_i18n);
         }
 
+        if (platform::SupportsForwarders) {
+            auto forwarder_entry = options->Add<SidebarEntryCallback>("Install Forwarder"_i18n, [this](){
+                InstallHomebrew();
+            }, true);
+
+            forwarder_entry->Depends(App::GetInstallEnable, i18n::get(App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
+        }
+
+        options->Add<SidebarEntryCallback>("Mount NRO Fs"_i18n, [this](){
+            const auto rc = MountNroFs();
+            App::PushErrorBox(rc, "Failed to mount NRO FileSystem"_i18n);
+        },  "Mounts the NRO FileSystem (icon, nacp and RomFS)."_i18n);
+
         options->Add<SidebarEntryBool>("Hide"_i18n, GetEntry().hbini.hidden, [this](bool& v_out){
             ini_putl(GetEntry().path, "hidden", v_out, App::PLAYLOG_PATH);
             ScanHomebrew();
             App::PopToMenu();
         },  "Hides the selected homebrew.\n\n"
             "To unhide homebrew, enable \"Show hidden\" in the sort options."_i18n);
-
-        options->Add<SidebarEntryCallback>("Mount NRO Fs"_i18n, [this](){
-            const auto rc = MountNroFs();
-            App::PushErrorBox(rc, "Failed to mount NRO FileSystem"_i18n);
-        },  "Mounts the NRO FileSystem (icon, nacp and RomFS)."_i18n);
 
         options->Add<SidebarEntryCallback>("Delete"_i18n, [this](){
             const auto programs = exefs32::OwnedBy(GetEntry().path, m_exefs32);
@@ -1251,14 +1259,6 @@ void Menu::DisplayOptions() {
                 "Perminately delete the selected homebrew.\n\n"
                 "Files and folders created by the homebrew will still remain. "
                 "Use the FileBrowser to delete them."));
-
-        if (platform::SupportsForwarders) {
-            auto forwarder_entry = options->Add<SidebarEntryCallback>("Install Forwarder"_i18n, [this](){
-                InstallHomebrew();
-            }, true);
-
-            forwarder_entry->Depends(App::GetInstallEnable, i18n::get(App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
-        }
     }
 }
 

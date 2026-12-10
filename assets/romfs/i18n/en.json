@@ -632,6 +632,8 @@
   "36-bit (Default)": "36-bit (Default)",
   "32-bit (Default)": "32-bit (Default)",
   "39-bit": "39-bit",
+  "32-bit": "32-bit",
+  "32-bit (no alias)": "32-bit (no alias)",
   "The title and icon must be non-empty!": "The title and icon must be non-empty!",
   "Name": "Name",
   "Set the name of the application": "Set the name of the application",
