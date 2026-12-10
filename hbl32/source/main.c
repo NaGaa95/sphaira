@@ -14,7 +14,11 @@
 //      as an owner.txt, is left alone). "restart" on a
 //      third line makes it a one-shot over any title, and starts the title
 //      again when the NRO exits: sphaira's 32-bit launches, over its forwarder.
-//   2. the program's own romfs: nextNroPath and nextArgv, as in sphaira's
+//   2. as the second program of sphaira's forwarder (program index 1: its id is
+//      the forwarder's + 1): the first two of those lines, which sphaira passes
+//      in the applet manager's user channel. When the NRO exits, the
+//      forwarder's first program, sphaira, is started again.
+//   3. the program's own romfs: nextNroPath and nextArgv, as in sphaira's
 //      forwarders, and optionally returnNroPath and returnArgv.
 //
 // When an NRO exits without choosing a next one, hbl32 goes back to the first
@@ -42,6 +46,7 @@ static char g_defaultArgv[2048] = {0};
 static char g_defaultNroPath[FS_MAX_PATH] = {0};
 static bool g_hasRedirect = false;
 static bool g_restartOnExit = false; // the cfg's "restart"
+static bool g_secondProgram = false; // of sphaira's forwarder: program index 1
 
 static const char g_noticeText[] = { "hbl32 " VERSION };
 
@@ -141,6 +146,8 @@ static void traceHex(const char* what, u64 v) {
 // process. ISelfController::Exit instead is a close to the HOME Menu, which
 // then stays in front of the started title, and ending the process at once
 // shows an error.
+// As the second program of a forwarder, the first one is started instead
+// (ExecuteProgram, which ends this process itself: no lock is held).
 static void NX_NORETURN leaveApplication(bool relaunch) {
     Result rc = smInitialize();
     if (R_FAILED(rc))
@@ -171,6 +178,26 @@ static void NX_NORETURN leaveApplication(bool relaunch) {
     );
     if (R_FAILED(rc))
         goto fail3;
+
+    if (relaunch && g_secondProgram) {
+        Service functions;
+        rc = serviceDispatch(&proxy, 20,
+            .out_num_objects = 1,
+            .out_objects = &functions,
+        );
+        traceHex("hbl32: application functions rc", rc);
+        if (R_FAILED(rc))
+            goto fail4;
+        const struct { u32 kind; u32 pad; u64 index; } in = { AppletProgramSpecifyKind_ExecuteProgram, 0, 0 };
+        rc = serviceDispatch(&functions, 121); // ClearUserChannel
+        if (R_SUCCEEDED(rc))
+            rc = serviceDispatchIn(&functions, 120, in); // ExecuteProgram
+        traceHex("hbl32: first program rc", rc);
+        while (R_SUCCEEDED(rc)) // the system ends this process
+            svcSleepThread(86400000000000ULL);
+        serviceClose(&functions);
+        goto fail4;
+    }
 
     if (relaunch) {
         rc = serviceDispatch(&self, 1); // LockExit
@@ -227,6 +254,87 @@ fail0:
 
 static void NX_NORETURN selfExit(void) {
     leaveApplication(false);
+}
+
+// What the program that started this one passed it (PopLaunchParameter, the
+// user channel). The applet session is closed again: the NRO opens its own.
+static bool readUserChannel(char* buf, size_t size, u64* out) {
+    Service applet, proxy, functions, storage, accessor;
+    bool ok = false;
+
+    Result rc = smInitialize();
+    if (R_FAILED(rc))
+        return false;
+    rc = smGetService(&applet, "appletOE");
+    if (R_FAILED(rc))
+        goto fail0;
+
+    const u64 reserved = 0;
+    for (int i = 0; i < 100; i++) {
+        rc = serviceDispatchIn(&applet, 0, reserved,
+            .in_send_pid = true,
+            .in_num_handles = 1,
+            .in_handles = { g_procHandle },
+            .out_num_objects = 1,
+            .out_objects = &proxy,
+        );
+        if (R_VALUE(rc) != MAKERESULT(128, 201)) // busy: libnx waits too
+            break;
+        svcSleepThread(10000000);
+    }
+    traceHex("hbl32: applet proxy rc", rc);
+    if (R_FAILED(rc))
+        goto fail1;
+
+    rc = serviceDispatch(&proxy, 20,
+        .out_num_objects = 1,
+        .out_objects = &functions,
+    );
+    if (R_FAILED(rc))
+        goto fail2;
+
+    const u32 kind = AppletLaunchParameterKind_UserChannel;
+    rc = serviceDispatchIn(&functions, 1, kind,
+        .out_num_objects = 1,
+        .out_objects = &storage,
+    );
+    traceHex("hbl32: user channel rc", rc);
+    if (R_FAILED(rc))
+        goto fail3;
+
+    rc = serviceDispatch(&storage, 0,
+        .out_num_objects = 1,
+        .out_objects = &accessor,
+    );
+    if (R_FAILED(rc))
+        goto fail4;
+
+    s64 len = 0;
+    rc = serviceDispatchOut(&accessor, 0, len);
+    traceHex("hbl32: user channel size", len);
+    if (R_SUCCEEDED(rc) && len > 0 && (u64)len < size) {
+        const s64 offset = 0;
+        rc = serviceDispatchIn(&accessor, 11, offset,
+            .buffer_attrs = { SfBufferAttr_HipcAutoSelect | SfBufferAttr_Out },
+            .buffers = { { buf, (size_t)len } },
+        );
+        traceHex("hbl32: user channel read rc", rc);
+        ok = R_SUCCEEDED(rc);
+        *out = (u64)len;
+    }
+    serviceClose(&accessor);
+
+fail4:
+    serviceClose(&storage);
+fail3:
+    serviceClose(&functions);
+fail2:
+    serviceClose(&proxy);
+fail1:
+    serviceClose(&applet);
+fail0:
+    smExit();
+    return ok;
 }
 
 // The title's own program path, which sphaira pointed at this one for one start.
@@ -480,6 +588,21 @@ static void findFirstNro(void) {
 
     static char buf[sizeof(g_nextNroPath) + sizeof(g_nextArgv) + 2];
     u64 br = 0;
+
+    // A forwarder's id ends in 000: what is there is the program index.
+    g_secondProgram = forwarder && (program_id & 0xFFF) == 1;
+    if (g_secondProgram) {
+        bool restart = false;
+        if (!readUserChannel(buf, sizeof(buf) - 1, &br) || !parseNext(buf, br, &restart)) {
+            trace("hbl32: nothing to run, the first program again");
+            leaveApplication(true);
+        }
+        trace("hbl32: second program");
+        g_restartOnExit = true;
+        strcpy(g_defaultNroPath, g_nextNroPath);
+        strcpy(g_defaultArgv, g_nextArgv);
+        return;
+    }
 
     FsFileSystem sd;
     if (R_SUCCEEDED(fsOpenSdCardFileSystem(&sd))) {
