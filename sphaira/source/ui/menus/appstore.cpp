@@ -1463,7 +1463,7 @@ void EntryMenu::ShowChangelogAction() {
 
 void EntryMenu::UpdateOptions() {
     const auto launch = [this](){
-        nro_launch(m_entry.binary);
+        App::PushErrorBox(nro_launch(m_entry.binary), "Failed to launch homebrew"_i18n);
     };
 
     const auto install = [this](){

@@ -683,7 +683,7 @@ void FsView::OnClick() {
             if (op_index && *op_index) {
                 // daybreak uses native fs so do not use nro_add_arg_file
                 // otherwise it'll fail to open the folder...
-                nro_launch(m_daybreak_path.value(), nro_add_arg(m_path));
+                App::PushErrorBox(nro_launch(m_daybreak_path.value(), nro_add_arg(m_path)), "Failed to launch homebrew"_i18n);
             }
         });
         return;
@@ -699,7 +699,7 @@ void FsView::OnClick() {
             App::Push<OptionBox>(i18n::Reorder("Launch ", entry.GetName()) + '?',
                 "No"_i18n, "Launch"_i18n, 1, [this](auto op_index){
                     if (op_index && *op_index) {
-                        nro_launch(GetNewPathCurrent());
+                        App::PushErrorBox(nro_launch(GetNewPathCurrent()), "Failed to launch homebrew"_i18n);
                     }
                 });
         } else if (IsExtension(entry.GetExtension(), NCA_EXTENSIONS)) {
@@ -763,7 +763,7 @@ void FsView::OnClick() {
                     title, items, [this, assoc_list](auto op_index){
                         if (op_index) {
                             log_write("selected: %s\n", assoc_list[*op_index].name.c_str());
-                            nro_launch(assoc_list[*op_index].path, nro_add_arg_file(GetNewPathCurrent()));
+                            App::PushErrorBox(nro_launch(assoc_list[*op_index].path, nro_add_arg_file(GetNewPathCurrent())), "Failed to launch homebrew"_i18n);
                         } else {
                             log_write("pressed B to skip launch...\n");
                         }

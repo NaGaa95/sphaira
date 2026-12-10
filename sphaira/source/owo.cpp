@@ -1,7 +1,9 @@
 // creates and installs nca's on the fly
 // based on hacbrewpack (romfs creation) and yati (installation)
 #include <switch.h>
+#include <cstdio>
 #include <cstring>
+#include <strings.h>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -896,12 +898,17 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     return entry;
 }
 
-// nro_path is "sdmc:" prefixed, and quoted if it has spaces.
-auto forwarder_nro_is_32bit(std::string path) -> bool {
+// nro_path as App::Install passes it: "sdmc:" prefixed, quoted if it has
+// spaces. the path itself, without the quotes.
+auto unquote_nro_path(std::string path) -> std::string {
     if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
         path = path.substr(1, path.size() - 2);
     }
-    return nro_is_32bit(nro_normalise_path(path));
+    return path;
+}
+
+auto forwarder_nro_is_32bit(const std::string& path) -> bool {
+    return nro_is_32bit(nro_normalise_path(unquote_nro_path(path)));
 }
 
 auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
@@ -945,9 +952,12 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         add_file_entry(exefs, "main", is_32bit ? std::span<const u8>{HBL32_MAIN_DATA} : std::span<const u8>{HBL_MAIN_DATA});
         add_file_entry(exefs, "main.npdm", is_32bit ? std::span<const u8>{HBL32_NPDM_DATA} : std::span<const u8>{HBL_NPDM_DATA});
 
+        // hbl32 opens nextNroPath as it is: the bare path. the quotes stay
+        // in nextArgv, where they keep a path with spaces one argument.
+        const auto next_nro_path = is_32bit ? unquote_nro_path(config.nro_path) : config.nro_path;
         FileEntries romfs;
         add_file_entry(romfs, "/nextArgv", config.args.data(), config.args.length());
-        add_file_entry(romfs, "/nextNroPath", config.nro_path.data(), config.nro_path.length());
+        add_file_entry(romfs, "/nextNroPath", next_nro_path.data(), next_nro_path.length());
 
         FileEntries logo;
         if (!config.logo.empty()) {
@@ -1183,12 +1193,53 @@ auto launch32_paths(u64 program_id) -> Launch32Paths {
     return paths;
 }
 
+// the override goes first. the cfg (which says the override is this
+// launch's) goes only once the override is gone: an override left without
+// it would start hbl32 with nothing to run at every start of the forwarder,
+// where with it hbl32 runs the nro again and removes the files then.
+// anything else in the folder (owner.txt, other mods) stays.
 void remove_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
+    if (const auto rc = sd.DeleteFile(paths.nsp); R_FAILED(rc) && rc != FsError_PathNotFound) {
+        log_write("32-bit launch: could not remove %s: 0x%X, keeping %s\n", paths.nsp.s, rc, paths.cfg.s);
+        sd.Commit();
+        return;
+    }
     sd.DeleteFile(paths.cfg);
-    sd.DeleteFile(paths.nsp);
     // only if empty: the title may have other mods.
     sd.DeleteDirectory(paths.dir);
     sd.Commit();
+}
+
+// the nro this title's forwarder starts (its romfs:/nextNroPath), as a path
+// on the sd card: no quotes, no "sdmc:". empty if there is none.
+auto forwarder_next_nro_path() -> std::string {
+    if (R_FAILED(romfsMountFromCurrentProcess("fwd32"))) {
+        return {};
+    }
+    ON_SCOPE_EXIT(romfsUnmount("fwd32"));
+
+    auto f = std::fopen("fwd32:/nextNroPath", "rb");
+    if (!f) {
+        return {};
+    }
+    char buf[FS_MAX_PATH]{};
+    const auto bytes_read = std::fread(buf, 1, sizeof(buf) - 1, f);
+    std::fclose(f);
+
+    std::string_view p{buf, bytes_read};
+    if (const auto end = p.find_first_of(std::string_view{"\r\n\0", 3}); end != p.npos) {
+        p = p.substr(0, end);
+    }
+    while (!p.empty() && (p.front() == ' ' || p.front() == '"')) {
+        p.remove_prefix(1);
+    }
+    while (!p.empty() && (p.back() == ' ' || p.back() == '"')) {
+        p.remove_suffix(1);
+    }
+    if (p.size() >= 5 && !strncasecmp(p.data(), "sdmc:", 5)) {
+        p.remove_prefix(5);
+    }
+    return std::string{p};
 }
 
 } // namespace
@@ -1220,18 +1271,48 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     npdm_patch.core_mode = core_mode;
     R_UNLESS(patch_npdm(exefs[1].data, npdm_patch), Result_CoreUnavailable);
 
+    // the title starts again when the nro exits, as whatever its forwarder
+    // starts: that has to be this sphaira (not, say, an hbmenu forwarder
+    // that sphaira was started from).
+    const auto next_nro_path = forwarder_next_nro_path();
+    if (next_nro_path.empty() || strcasecmp(next_nro_path.c_str(), App::GetExePath().s)) {
+        log_write("32-bit launch: the forwarder starts %s, not %s\n", next_nro_path.c_str(), App::GetExePath().s);
+        R_THROW(Result_Nro32NeedsForwarder);
+    }
+
     const auto paths = launch32_paths(program_id);
     fs::FsNativeSd sd;
     R_TRY(sd.GetFsOpenResult());
-    // an exefs override already there is not this one's to replace.
-    R_UNLESS(!sd.FileExists(paths.nsp), Result_Nro32OverrideExists);
 
-    const auto cfg = nro_path + '\n' + args + "\nrestart\n";
-    R_TRY(sd.CreateDirectoryRecursively("/switch/hbl32/next"));
-    R_TRY(sd.write_entire_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()}));
+    // the override is created, never replaced: one already there (a mod) is
+    // left as it is, and the launch fails.
+    const auto nsp = build_pfs0(exefs);
     R_TRY(sd.CreateDirectoryRecursively(paths.dir));
-    if (const auto rc = sd.write_entire_file(paths.nsp, build_pfs0(exefs)); R_FAILED(rc)) {
-        remove_launch32_files(sd, paths);
+    if (const auto rc = sd.CreateFile(paths.nsp, nsp.size(), 0); R_FAILED(rc)) {
+        // only if empty.
+        sd.DeleteDirectory(paths.dir);
+        return rc == FsError_PathAlreadyExists ? Result_Nro32OverrideExists : rc;
+    }
+
+    // from here the override is this launch's own.
+    const auto write_nsp = [&]() -> Result {
+        fs::File f;
+        R_TRY(sd.OpenFile(paths.nsp, FsOpenMode_Write, &f));
+        return f.Write(0, nsp.data(), nsp.size(), FsWriteOption_None);
+    };
+    const auto cfg = nro_path + '\n' + args + "\nrestart\n";
+    auto rc = write_nsp();
+    if (R_SUCCEEDED(rc)) {
+        rc = sd.CreateDirectoryRecursively("/switch/hbl32/next");
+    }
+    if (R_SUCCEEDED(rc)) {
+        rc = sd.write_entire_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()});
+    }
+    if (R_FAILED(rc)) {
+        sd.DeleteFile(paths.cfg);
+        sd.DeleteFile(paths.nsp);
+        sd.DeleteDirectory(paths.dir);
+        sd.Commit();
         return rc;
     }
     R_TRY(sd.Commit());

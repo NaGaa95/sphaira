@@ -7,9 +7,11 @@
 // Which NRO it starts:
 //   1. sdmc:/switch/hbl32/next/<program id>.cfg: the NRO path, then optionally
 //      its argv (one per line, or separated by NULs). Over a game (any program
-//      id that is not a forwarder's, 05...), this start is a one-shot: the cfg,
-//      atmosphere/contents/<id>/exefs.nsp and its owner.txt are removed before
-//      the NRO is loaded, so the game itself starts next time. "restart" on a
+//      id that is not a forwarder's, 05...), this start is a one-shot:
+//      atmosphere/contents/<id>/exefs.nsp and then the cfg are removed before
+//      the NRO is loaded, so the game itself starts next time (the cfg stays if
+//      the override could not be removed, and anything else in the folder, such
+//      as an owner.txt, is left alone). "restart" on a
 //      third line makes it a one-shot over any title, and starts the title
 //      again when the NRO exits: sphaira's 32-bit launches, over its forwarder.
 //   2. the program's own romfs: nextNroPath and nextArgv, as in sphaira's
@@ -389,9 +391,14 @@ static bool parseNext(char* buf, size_t len, bool* restart) {
     while (p < len && !buf[p]) p++;
     *restart = p < len && !strcmp(buf + p, "restart");
 
+    if (path_len >= 2 && path[0] == '"' && path[path_len - 1] == '"') {
+        path++; // a quoted path: the path is what is inside
+        path_len -= 2;
+    }
     if (!path_len || path_len >= sizeof(g_nextNroPath) || args_len >= sizeof(g_nextArgv))
         return false;
-    memcpy(g_nextNroPath, path, path_len + 1);
+    memcpy(g_nextNroPath, path, path_len);
+    g_nextNroPath[path_len] = 0;
     memcpy(g_nextArgv, args, args_len + 1);
     return true;
 }
@@ -483,19 +490,25 @@ static void findFirstNro(void) {
         bool restart = false;
         const bool ok = readSdFile(&sd, cfg, buf, sizeof(buf) - 1, &br) && parseNext(buf, br, &restart);
         if (ok && (!forwarder || restart)) {
-            // One start only. A folder with anything else in it stays.
+            // One start only. The override goes first, and the cfg only once
+            // it is gone: an override left without its cfg would start hbl32
+            // with nothing to run, where with it the next start runs the NRO
+            // and tries again. Anything else in the folder (an owner.txt,
+            // other mods) is not hbl32's and stays, and so does the folder.
             trace(restart ? "hbl32: one start, then the title again" : "hbl32: one start");
             char path[80];
-            fsFsDeleteFile(&sd, cfg);
             strcpy(path, "/atmosphere/contents/");
             strcat(path, id);
             const size_t dir_len = strlen(path);
             strcpy(path + dir_len, "/exefs.nsp");
-            fsFsDeleteFile(&sd, path);
-            strcpy(path + dir_len, "/owner.txt");
-            fsFsDeleteFile(&sd, path);
-            path[dir_len] = 0;
-            fsFsDeleteDirectory(&sd, path);
+            const Result del = fsFsDeleteFile(&sd, path);
+            if (R_SUCCEEDED(del) || del == 0x202) { // 0x202: not found
+                fsFsDeleteFile(&sd, cfg);
+                path[dir_len] = 0;
+                fsFsDeleteDirectory(&sd, path);
+            } else {
+                traceHex("hbl32: override not removed, cfg kept", del);
+            }
         }
         fsFsClose(&sd);
         if (ok) {
@@ -510,13 +523,27 @@ static void findFirstNro(void) {
         buf[br] = 0;
         size_t path_len = strlen(buf);
         while (path_len && (buf[path_len - 1] == '\n' || buf[path_len - 1] == '\r')) buf[--path_len] = 0;
+        // a quoted path (forwarders made before sphaira wrote it bare): the
+        // path is what is inside; nextArgv keeps its quotes.
+        const char* nro = buf;
+        if (path_len >= 2 && buf[0] == '"' && buf[path_len - 1] == '"') {
+            nro = buf + 1;
+            path_len -= 2;
+        }
         if (path_len) {
-            memcpy(g_nextNroPath, buf, path_len + 1);
+            memmove(g_nextNroPath, nro, path_len);
+            g_nextNroPath[path_len] = 0;
             if (readRomfsRootFile("nextArgv", buf, sizeof(g_nextArgv) - 1, &br) && br) {
                 buf[br] = 0;
                 size_t args_len = strlen(buf);
                 while (args_len && (buf[args_len - 1] == '\n' || buf[args_len - 1] == '\r')) buf[--args_len] = 0;
                 memcpy(g_nextArgv, buf, args_len + 1);
+            } else if (strchr(g_nextNroPath, ' ') && path_len + 2 < sizeof(g_nextArgv)) {
+                // the path as the one argument, quoted again
+                g_nextArgv[0] = '"';
+                memcpy(g_nextArgv + 1, g_nextNroPath, path_len);
+                g_nextArgv[path_len + 1] = '"';
+                g_nextArgv[path_len + 2] = 0;
             } else {
                 memcpy(g_nextArgv, g_nextNroPath, path_len + 1);
             }
