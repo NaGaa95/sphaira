@@ -47,7 +47,7 @@ if (SWITCH2)
     endforeach()
 endif()
 
-set(sphaira_VERSION 1.1.2)
+set(sphaira_VERSION 1.1.3)
 
 project(sphaira
     VERSION ${sphaira_VERSION}
