@@ -699,7 +699,14 @@ void FsView::OnClick() {
             App::Push<OptionBox>(i18n::Reorder("Launch ", entry.GetName()) + '?',
                 "No"_i18n, "Launch"_i18n, 1, [this](auto op_index){
                     if (op_index && *op_index) {
-                        App::PushErrorBox(nro_launch(GetNewPathCurrent()), "Failed to launch homebrew"_i18n);
+                        const auto launch = [path = GetNewPathCurrent()](){
+                            App::PushErrorBox(nro_launch(path), "Failed to launch homebrew"_i18n);
+                        };
+                        if (nro_is_32bit(GetNewPathCurrent())) {
+                            offer_forwarder_update(launch);
+                        } else {
+                            launch();
+                        }
                     }
                 });
         } else if (IsExtension(entry.GetExtension(), NCA_EXTENSIONS)) {

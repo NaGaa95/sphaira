@@ -25,6 +25,8 @@
 #include "fs.hpp"
 #include "nro.hpp"
 #include "nacp_compat.hpp"
+#include "title_info.hpp"
+#include "ui/option_box.hpp"
 #include "ui/progress_box.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
@@ -930,6 +932,56 @@ constexpr u32 HBL32_PROGRAM_VERSION = 2;
 // the installing thread).
 std::atomic_bool g_forwarder_replaced{};
 
+// what is in the romfs of this title's forwarder, each empty if it is not there.
+struct ForwarderFiles {
+    std::string next_nro_path;
+    std::string next_argv;
+    std::string hbl32_program;
+    std::string redirect_path; // set by prepare_core_launch.
+};
+
+// read once: installing the forwarder again takes the running one's romfs away.
+auto forwarder_files() -> const ForwarderFiles& {
+    static const auto files = []() -> ForwarderFiles {
+        if (R_FAILED(romfsMountFromCurrentProcess("fwd32"))) {
+            return {};
+        }
+        ON_SCOPE_EXIT(romfsUnmount("fwd32"));
+
+        const auto read = [](const std::string& path) -> std::string {
+            auto f = std::fopen(("fwd32:" + path).c_str(), "rb");
+            if (!f) {
+                return {};
+            }
+            char buf[FS_MAX_PATH + 2048]{};
+            const auto bytes_read = std::fread(buf, 1, sizeof(buf), f);
+            std::fclose(f);
+            return {buf, bytes_read};
+        };
+        return {read("/nextNroPath"), read("/nextArgv"), read(HBL32_PROGRAM_FILE), read("/redirectPath")};
+    }();
+    return files;
+}
+
+// the nro this title's forwarder starts (its romfs:/nextNroPath), as a path
+// on the sd card: no quotes, no "sdmc:". empty if there is none.
+auto forwarder_next_nro_path() -> std::string {
+    std::string_view p{forwarder_files().next_nro_path};
+    if (const auto end = p.find_first_of(std::string_view{"\r\n\0", 3}); end != p.npos) {
+        p = p.substr(0, end);
+    }
+    while (!p.empty() && (p.front() == ' ' || p.front() == '"')) {
+        p.remove_prefix(1);
+    }
+    while (!p.empty() && (p.back() == ' ' || p.back() == '"')) {
+        p.remove_suffix(1);
+    }
+    if (p.size() >= 5 && !strncasecmp(p.data(), "sdmc:", 5)) {
+        p.remove_prefix(5);
+    }
+    return std::string{p};
+}
+
 auto build_hbl32_exefs(FileEntries& exefs, u64 tid, CpuCoreMode core_mode, ForwarderSvcDebugMode svc_debug_mode = ForwarderSvcDebugMode::Automatic) -> Result {
     add_file_entry(exefs, "main", HBL32_MAIN_DATA);
     add_file_entry(exefs, "main.npdm", HBL32_NPDM_DATA);
@@ -1090,6 +1142,7 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
 
     // see find_hbl32_program().
     if (u64 program_id{}; R_SUCCEEDED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) && program_id == tid) {
+        forwarder_files();
         g_forwarder_replaced = true;
     }
 
@@ -1290,51 +1343,15 @@ void remove_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
     sd.Commit();
 }
 
-// a file in the romfs of this title's forwarder. empty if there is none.
-auto read_forwarder_file(const std::string& path) -> std::string {
-    if (R_FAILED(romfsMountFromCurrentProcess("fwd32"))) {
-        return {};
-    }
-    ON_SCOPE_EXIT(romfsUnmount("fwd32"));
-
-    auto f = std::fopen(("fwd32:" + path).c_str(), "rb");
-    if (!f) {
-        return {};
-    }
-    char buf[FS_MAX_PATH]{};
-    const auto bytes_read = std::fread(buf, 1, sizeof(buf) - 1, f);
-    std::fclose(f);
-    return {buf, bytes_read};
-}
-
-// the nro this title's forwarder starts (its romfs:/nextNroPath), as a path
-// on the sd card: no quotes, no "sdmc:". empty if there is none.
-auto forwarder_next_nro_path() -> std::string {
-    const auto file = read_forwarder_file("/nextNroPath");
-    std::string_view p{file};
-    if (const auto end = p.find_first_of(std::string_view{"\r\n\0", 3}); end != p.npos) {
-        p = p.substr(0, end);
-    }
-    while (!p.empty() && (p.front() == ' ' || p.front() == '"')) {
-        p.remove_prefix(1);
-    }
-    while (!p.empty() && (p.back() == ' ' || p.back() == '"')) {
-        p.remove_suffix(1);
-    }
-    if (p.size() >= 5 && !strncasecmp(p.data(), "sdmc:", 5)) {
-        p.remove_prefix(5);
-    }
-    return std::string{p};
+auto forwarder_has_hbl32_programs() -> bool {
+    return std::strtoul(forwarder_files().hbl32_program.c_str(), nullptr, 10) >= HBL32_PROGRAM_VERSION;
 }
 
 // the index of the hbl32 program to start in this title's forwarder. 0 if there
 // is none.
 auto find_hbl32_program(CpuCoreMode core_mode) -> u8 {
     // what the romfs (of the one running) says may not be what is installed.
-    if (hosversionBefore(5,0,0) || g_forwarder_replaced) {
-        return 0;
-    }
-    if (std::strtoul(read_forwarder_file(HBL32_PROGRAM_FILE).c_str(), nullptr, 10) < HBL32_PROGRAM_VERSION) {
+    if (hosversionBefore(5,0,0) || g_forwarder_replaced || !forwarder_has_hbl32_programs()) {
         return 0;
     }
     for (const auto& program : HBL32_PROGRAMS) {
@@ -1345,7 +1362,108 @@ auto find_hbl32_program(CpuCoreMode core_mode) -> u8 {
     return 0;
 }
 
+// true if this title's forwarder is this sphaira's, and installing it again (with
+// the same id, so in its place) would give it the hbl32 programs.
+auto can_update_forwarder() -> bool {
+    if (!App::CanSetCpuCores() || hosversionBefore(5,0,0) || g_forwarder_replaced || forwarder_has_hbl32_programs()) {
+        return false;
+    }
+
+    u64 program_id{};
+    NacpStruct nacp;
+    if (R_FAILED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) ||
+        strcasecmp(forwarder_next_nro_path().c_str(), App::GetExePath().s) ||
+        R_FAILED(nro_get_nacp(App::GetExePath(), nacp)) || !nro_is_sphaira(nacp)) {
+        return false;
+    }
+
+    // a core launch runs in place of the forwarder, with its own cores.
+    const auto& files = forwarder_files();
+    return files.redirect_path.empty() && forwarder_id(nro_add_arg_file(unquote_nro_path(files.next_nro_path)), files.next_argv) == program_id;
+}
+
+// installs this title's forwarder again, as it is: same id, name, icon and
+// options. (but for svcDebug, which is not known from here: automatic.)
+auto update_forwarder(ui::ProgressBox* pbox) -> Result {
+    u64 program_id{}, core_mask{}, aslr_size{}, alias_size{};
+    R_TRY(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0));
+    R_TRY(svcGetInfo(&core_mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0));
+    R_TRY(svcGetInfo(&aslr_size, InfoType_AslrRegionSize, CUR_PROCESS_HANDLE, 0));
+    R_TRY(svcGetInfo(&alias_size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0));
+
+    R_TRY(title::Init());
+    ON_SCOPE_EXIT(title::Exit());
+
+    title::MetaEntries entries;
+    R_TRY(title::GetMetaEntries(program_id, entries, title::ContentFlag_Application));
+    R_UNLESS(!entries.empty(), Result_GameEmptyMetaEntries);
+
+    OwoConfig config{};
+    NacpStruct nacp{};
+    R_TRY(title::GetControl(program_id, nacp, &config.icon));
+    R_TRY(nro_get_nacp(App::GetExePath(), config.nacp));
+
+    const auto& files = forwarder_files();
+    config.nro_path = unquote_nro_path(files.next_nro_path);
+    // argv is the path, then the arguments.
+    if (const auto path_size = nro_add_arg_file(config.nro_path).size() + 1; files.next_argv.size() > path_size) {
+        config.args = files.next_argv.substr(path_size);
+    }
+    for (const auto& lang : NacpLanguageEntries(nacp)) {
+        if (lang.name[0]) {
+            config.name = lang.name;
+            config.author = lang.author;
+            break;
+        }
+    }
+    config.profile_selection = nacp.startup_user_account != 0x00;
+    config.screenshot = nacp.screenshot == 0x0;
+    config.video_capture = nacp.video_capture != 0x0;
+    config.core_mode = (core_mask & utils::FourCoreMask) == utils::FourCoreMask ? CpuCoreMode::Four : CpuCoreMode::Three;
+    if (aslr_size > (1ULL << 36)) {
+        config.address_space = ForwarderAddressSpace::Bit39;
+    } else if (aslr_size > (1ULL << 32)) {
+        config.address_space = ForwarderAddressSpace::Bit36;
+    } else {
+        config.address_space = alias_size ? ForwarderAddressSpace::Bit32 : ForwarderAddressSpace::Bit32NoAlias;
+    }
+
+    const auto storage_id = static_cast<NcmStorageId>(entries.back().storageID);
+    log_write("updating forwarder %016lx: %s cores: %u address space: %u storage: %u\n", program_id, config.name.c_str(),
+        static_cast<u32>(config.core_mode), static_cast<u32>(config.address_space), storage_id);
+    return App::Install(pbox, config, storage_id);
+}
+
 } // namespace
+
+void offer_forwarder_update(const std::function<void()>& launch) {
+    auto& offered = App::GetApp()->m_forwarder_update_offered;
+    if (offered.Get() >= HBL32_PROGRAM_VERSION || !can_update_forwarder()) {
+        launch();
+        return;
+    }
+
+    App::Push<ui::OptionBox>(
+        "Update sphaira's forwarder?"_i18n + "\n\n" + "32-bit homebrew will start without temporary files on the SD card."_i18n,
+        "Not now"_i18n, "Update"_i18n, 1, [&offered, launch](auto op_index){
+            if (!op_index) {
+                return;
+            }
+            if (!*op_index) {
+                offered.Set(HBL32_PROGRAM_VERSION);
+                launch();
+                return;
+            }
+
+            App::Push<ui::ProgressBox>(0, "Installing Forwarder"_i18n, "sphaira", update_forwarder, [&offered, launch](Result rc){
+                if (R_SUCCEEDED(App::PushErrorBox(rc, "Failed to install forwarder"_i18n))) {
+                    offered.Set(HBL32_PROGRAM_VERSION);
+                    launch();
+                }
+            });
+        }
+    );
+}
 
 static bool g_launch32_pending{};
 static Launch32Paths g_launch32_paths{};

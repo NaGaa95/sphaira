@@ -1210,6 +1210,10 @@ auto App::Install(OwoConfig& config) -> Result {
 }
 
 auto App::Install(ui::ProgressBox* pbox, OwoConfig& config) -> Result {
+    return Install(pbox, config, GetInstallSdEnable() ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser);
+}
+
+auto App::Install(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
     config.nro_path = nro_add_arg_file(config.nro_path);
     if (config.icon.empty()) {
         config.icon.assign(std::begin(DEFAULT_IMAGE_DATA), std::end(DEFAULT_IMAGE_DATA));
@@ -1224,7 +1228,7 @@ auto App::Install(ui::ProgressBox* pbox, OwoConfig& config) -> Result {
         g_app->m_fs->read_entire_file("/config/sphaira/logo/StartupMovie.gif", config.gif);
     }
 
-    return install_forwarder(pbox, config, GetInstallSdEnable() ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser);
+    return install_forwarder(pbox, config, storage_id);
 }
 
 auto App::IsEmummc() -> bool {
@@ -1933,6 +1937,7 @@ App::App(const char* argv0) {
             else if (app->m_theme_path.LoadFrom(Key, Value)) {}
             else if (app->m_theme_music.LoadFrom(Key, Value)) {}
             else if (app->m_show_ip_addr.LoadFrom(Key, Value)) {}
+            else if (app->m_forwarder_update_offered.LoadFrom(Key, Value)) {}
             else if (app->m_language.LoadFrom(Key, Value)) {}
             else if (app->m_center_menu.LoadFrom(Key, Value)) {}
             else if (app->m_left_menu.LoadFrom(Key, Value)) {}

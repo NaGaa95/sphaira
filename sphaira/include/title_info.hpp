@@ -74,6 +74,9 @@ auto Get(u64 app_id, bool* cached = nullptr) -> ThreadResultData*;
 // nacp directly. 0 = unknown.
 Result GetSupportedLanguageFlag(u64 app_id, u32* out);
 
+// reads the control.nacp (and icon) that is installed for app_id.
+Result GetControl(u64 app_id, NacpStruct& nacp, std::vector<u8>* icon = nullptr);
+
 auto GetNcmCs(u8 storage_id) -> NcmContentStorage&;
 auto GetNcmDb(u8 storage_id) -> NcmContentMetaDatabase&;
 
