@@ -1937,7 +1937,7 @@ App::App(const char* argv0) {
             else if (app->m_theme_path.LoadFrom(Key, Value)) {}
             else if (app->m_theme_music.LoadFrom(Key, Value)) {}
             else if (app->m_show_ip_addr.LoadFrom(Key, Value)) {}
-            else if (app->m_forwarder_update_offered.LoadFrom(Key, Value)) {}
+            else if (app->m_forwarder_update_declined.LoadFrom(Key, Value)) {}
             else if (app->m_language.LoadFrom(Key, Value)) {}
             else if (app->m_center_menu.LoadFrom(Key, Value)) {}
             else if (app->m_left_menu.LoadFrom(Key, Value)) {}

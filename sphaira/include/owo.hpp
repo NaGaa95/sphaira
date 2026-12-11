@@ -58,7 +58,7 @@ auto install_forwarder(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId st
 auto prepare_core_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;
 auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;
 // calls launch, which starts a 32-bit nro. if this title's forwarder has no
-// (or older) programs for that, offers to update it first, once.
+// (or older) programs for that, offers to update it first, until declined once.
 void offer_forwarder_update(const std::function<void()>& launch);
 void cleanup_32bit_launch();
 void finish_32bit_launch();

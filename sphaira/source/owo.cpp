@@ -1391,16 +1391,20 @@ auto update_forwarder(ui::ProgressBox* pbox) -> Result {
     R_TRY(svcGetInfo(&aslr_size, InfoType_AslrRegionSize, CUR_PROCESS_HANDLE, 0));
     R_TRY(svcGetInfo(&alias_size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0));
 
-    R_TRY(title::Init());
-    ON_SCOPE_EXIT(title::Exit());
-
-    title::MetaEntries entries;
-    R_TRY(title::GetMetaEntries(program_id, entries, title::ContentFlag_Application));
-    R_UNLESS(!entries.empty(), Result_GameEmptyMetaEntries);
-
     OwoConfig config{};
     NacpStruct nacp{};
-    R_TRY(title::GetControl(program_id, nacp, &config.icon));
+    NcmStorageId storage_id{};
+    {
+        // closed again before the ncas are written.
+        R_TRY(title::Init());
+        ON_SCOPE_EXIT(title::Exit());
+
+        title::MetaEntries entries;
+        R_TRY(title::GetMetaEntries(program_id, entries, title::ContentFlag_Application));
+        R_UNLESS(!entries.empty(), Result_GameEmptyMetaEntries);
+        storage_id = static_cast<NcmStorageId>(entries.back().storageID);
+        R_TRY(title::GetControl(program_id, nacp, &config.icon));
+    }
     R_TRY(nro_get_nacp(App::GetExePath(), config.nacp));
 
     const auto& files = forwarder_files();
@@ -1428,7 +1432,6 @@ auto update_forwarder(ui::ProgressBox* pbox) -> Result {
         config.address_space = alias_size ? ForwarderAddressSpace::Bit32 : ForwarderAddressSpace::Bit32NoAlias;
     }
 
-    const auto storage_id = static_cast<NcmStorageId>(entries.back().storageID);
     log_write("updating forwarder %016lx: %s cores: %u address space: %u storage: %u\n", program_id, config.name.c_str(),
         static_cast<u32>(config.core_mode), static_cast<u32>(config.address_space), storage_id);
     return App::Install(pbox, config, storage_id);
@@ -1437,27 +1440,26 @@ auto update_forwarder(ui::ProgressBox* pbox) -> Result {
 } // namespace
 
 void offer_forwarder_update(const std::function<void()>& launch) {
-    auto& offered = App::GetApp()->m_forwarder_update_offered;
-    if (offered.Get() >= HBL32_PROGRAM_VERSION || !can_update_forwarder()) {
+    auto& declined = App::GetApp()->m_forwarder_update_declined;
+    if (declined.Get() >= HBL32_PROGRAM_VERSION || !can_update_forwarder()) {
         launch();
         return;
     }
 
     App::Push<ui::OptionBox>(
-        "Update sphaira's forwarder?"_i18n + "\n\n" + "32-bit homebrew will start without temporary files on the SD card."_i18n,
-        "Not now"_i18n, "Update"_i18n, 1, [&offered, launch](auto op_index){
+        "Update Sphaira's forwarder?"_i18n + "\n\n" + "32-bit homebrew will start without temporary files on the SD card."_i18n,
+        "Not now"_i18n, "Update"_i18n, 1, [&declined, launch](auto op_index){
             if (!op_index) {
                 return;
             }
             if (!*op_index) {
-                offered.Set(HBL32_PROGRAM_VERSION);
+                declined.Set(HBL32_PROGRAM_VERSION);
                 launch();
                 return;
             }
 
-            App::Push<ui::ProgressBox>(0, "Installing Forwarder"_i18n, "sphaira", update_forwarder, [&offered, launch](Result rc){
+            App::Push<ui::ProgressBox>(0, "Installing Forwarder"_i18n, "Sphaira", update_forwarder, [launch](Result rc){
                 if (R_SUCCEEDED(App::PushErrorBox(rc, "Failed to install forwarder"_i18n))) {
-                    offered.Set(HBL32_PROGRAM_VERSION);
                     launch();
                 }
             });

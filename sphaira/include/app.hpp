@@ -326,8 +326,8 @@ public:
     option::OptionBool m_theme_music{INI_SECTION, "theme_music", true};
     option::OptionBool m_show_ip_addr{INI_SECTION, "show_ip_addr", true};
     option::OptionBool m_show_abi_warning{"homebrew", "show_abi_warning", true};
-    // the HBL32_PROGRAM_VERSION that updating the forwarder was last offered for.
-    option::OptionLong m_forwarder_update_offered{INI_SECTION, "forwarder_update_offered", 0};
+    // the HBL32_PROGRAM_VERSION that updating the forwarder was last declined for.
+    option::OptionLong m_forwarder_update_declined{INI_SECTION, "forwarder_update_declined", 0};
     option::OptionLong m_language{INI_SECTION, "language", 0}; // auto
     option::OptionString m_center_menu{INI_SECTION, "center_side_menu", "Homebrew"};
     option::OptionString m_left_menu{INI_SECTION, "left_side_menu", "FileBrowser"};
