@@ -535,6 +535,7 @@ void TitleMenu::Update(Controller* controller, TouchInfo* touch) {
         if (std::abs(m_scroll_target - m_scroll) < 1.f) {
             m_scroll = m_scroll_target;
         }
+        App::RequestActiveFrame();
     }
 
     UpdateActions();

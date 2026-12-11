@@ -44,6 +44,7 @@ void ScrollingText::Draw(NVGcontext* vg, bool focus, float x, float y, float w, 
     if (focus) {
         const auto scroll_amount = GetTextScrollSpeed();
         if (bounds[2] > w) {
+            App::RequestActiveFrame();
             value_str += "        ";
             nvgTextBounds(vg, 0, 0, value_str.c_str(), nullptr, bounds);
 

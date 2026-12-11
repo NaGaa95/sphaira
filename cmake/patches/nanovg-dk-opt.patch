@@ -1,0 +1,184 @@
+diff --git a/include/nanovg/dk_renderer.hpp b/include/nanovg/dk_renderer.hpp
+--- a/include/nanovg/dk_renderer.hpp
++++ b/include/nanovg/dk_renderer.hpp
+@@ -151,7 +151,7 @@
+             };
+         private:
+             static constexpr size_t DynamicCmdSize = 0x20000;
+-            static constexpr size_t FragmentUniformSize = sizeof(DKNVGfragUniforms) + 4 - sizeof(DKNVGfragUniforms) % 4;
++            static constexpr size_t FragmentUniformSize = (sizeof(DKNVGfragUniforms) + DK_UNIFORM_BUF_ALIGNMENT - 1) & ~(DK_UNIFORM_BUF_ALIGNMENT - 1);
+             static constexpr size_t MaxImages = 0x1000;
+ 
+             /* From the application. */
+@@ -170,7 +170,7 @@
+             CShader m_vertex_shader;
+             CShader m_fragment_shader;
+             CMemPool::Handle m_view_uniform_buffer;
+-            CMemPool::Handle m_frag_uniform_buffer;
++            CMemPool::Handle m_frag_uniform_buffer{};
+ 
+             u32 m_next_texture_id = 1;
+             std::vector<std::shared_ptr<Texture>> m_textures;
+@@ -178,12 +178,15 @@
+             CDescriptorSet<SamplerType_Total> m_sampler_descriptor_set;
+             std::array<int, MaxImages> m_image_descriptor_mappings;
+             int m_last_image_descriptor = 0;
++            int m_bound_image = 0;
++            u64 m_texture_mutations = 0;
+ 
+             int AcquireImageDescriptor(std::shared_ptr<Texture> texture, int image);
+             void FreeImageDescriptor(int image);
+             void SetUniforms(const DKNVGcontext &ctx, int offset, int image);
+ 
+             void UpdateVertexBuffer(const void *data, size_t size);
++            void UpdateFragUniformBuffer(const void *data, size_t size);
+ 
+             void DrawFill(const DKNVGcontext &ctx, const DKNVGcall &call);
+             void DrawConvexFill(const DKNVGcontext &ctx, const DKNVGcall &call);
+@@ -202,6 +205,7 @@
+             int GetTextureSize(const DKNVGcontext &ctx, int id, int *w, int *h);
+             const DKNVGtextureDescriptor *GetTextureDescriptor(const DKNVGcontext &ctx, int id);
+             void UpdateViewSize(unsigned int view_width, unsigned int view_height);
++            u64 GetTextureMutations() const { return m_texture_mutations; }
+ 
+             void Flush(DKNVGcontext &ctx);
+     };
+diff --git a/source/dk_renderer.cpp b/source/dk_renderer.cpp
+--- a/source/dk_renderer.cpp
++++ b/source/dk_renderer.cpp
+@@ -130,7 +130,6 @@
+         m_sampler_descriptor_set.allocate(m_data_mem_pool);
+ 
+         m_view_uniform_buffer = m_data_mem_pool.allocate(sizeof(View), DK_UNIFORM_BUF_ALIGNMENT);
+-        m_frag_uniform_buffer = m_data_mem_pool.allocate(sizeof(FragmentUniformSize), DK_UNIFORM_BUF_ALIGNMENT);
+ 
+         /* Create and bind preset samplers. */
+         dk::UniqueCmdBuf init_cmd_buf = dk::CmdBufMaker{m_device}.create();
+@@ -205,7 +204,9 @@
+ 
+         /* Update the map. */
+         m_image_descriptor_mappings[free_image_descriptor] = image;
+-        m_last_image_descriptor = free_image_descriptor;
++        if (free_image_descriptor > m_last_image_descriptor) {
++            m_last_image_descriptor = free_image_descriptor;
++        }
+         return free_image_descriptor;
+     }
+ 
+@@ -235,9 +236,36 @@
+         }
+     }
+ 
++    void DkRenderer::UpdateFragUniformBuffer(const void *data, size_t size) {
++        if (size == 0) {
++            return;
++        }
++
++        /* Destroy the existing uniform buffer if it is too small. */
++        if (m_frag_uniform_buffer && m_frag_uniform_buffer.getSize() < size) {
++            m_frag_uniform_buffer.destroy();
++        }
++
++        /* Create a new buffer if needed (over-allocate a little to avoid churn). */
++        if (!m_frag_uniform_buffer) {
++            const size_t alloc_size = size < (64 * FragmentUniformSize) ? (64 * FragmentUniformSize) : size;
++            m_frag_uniform_buffer = m_data_mem_pool.allocate(alloc_size, DK_UNIFORM_BUF_ALIGNMENT);
++        }
++
++        /* Copy data to the uniform buffer if it exists. */
++        if (m_frag_uniform_buffer) {
++            memcpy(m_frag_uniform_buffer.getCpuAddr(), data, size);
++        }
++    }
++
+     void DkRenderer::SetUniforms(const DKNVGcontext &ctx, int offset, int image) {
+-        m_dyn_cmd_buf.pushConstants(m_frag_uniform_buffer.getGpuAddr(), m_frag_uniform_buffer.getSize(), 0, ctx.fragSize, ctx.uniforms + offset);
+-        m_dyn_cmd_buf.bindUniformBuffer(DkStage_Fragment, 0, m_frag_uniform_buffer.getGpuAddr(), m_frag_uniform_buffer.getSize());
++        if (m_frag_uniform_buffer) {
++            m_dyn_cmd_buf.bindUniformBuffer(DkStage_Fragment, 0, m_frag_uniform_buffer.getGpuAddr() + offset, ctx.fragSize);
++        }
++
++        if (image == 0 || image == m_bound_image) {
++            return;
++        }
+ 
+         /* Attempt to find a texture. */
+         const auto texture = this->FindTexture(image);
+@@ -260,6 +288,7 @@
+         if (image_flags & NVG_IMAGE_REPEATY)          sampler_id |= SamplerType_RepeatY;
+ 
+         m_dyn_cmd_buf.bindTextures(DkStage_Fragment, 0, dkMakeTextureHandle(image_desc_id, sampler_id));
++        m_bound_image = image;
+     }
+ 
+     void DkRenderer::DrawFill(const DKNVGcontext &ctx, const DKNVGcall &call) {
+@@ -391,12 +420,14 @@
+                 .setStencilFrontPassOp(DkStencilOp_Zero);
+             m_dyn_cmd_buf.bindDepthStencilState(depth_stencil_state);
+ 
++            m_dyn_cmd_buf.bindColorWriteState(dk::ColorWriteState{}.setMask(0, 0));
+             /* Draw vertices. */
+             for (int i = 0; i < npaths; i++) {
+                 m_dyn_cmd_buf.draw(DkPrimitive_TriangleStrip, paths[i].strokeCount, 1, paths[i].strokeOffset, 0);
+             }
+ 
+-            /* Reset the depth stencil state to default. */
++            /* Reset color write and depth stencil state to default. */
++            m_dyn_cmd_buf.bindColorWriteState(dk::ColorWriteState{});
+             m_dyn_cmd_buf.bindDepthStencilState(dk::DepthStencilState{});
+         } else {
+             this->SetUniforms(ctx, call.uniformOffset, call.image);
+@@ -450,6 +481,7 @@
+         auto texture = std::make_shared<Texture>(texture_id);
+         texture->Initialize(m_image_mem_pool, m_data_mem_pool, m_device, m_queue, type, w, h, image_flags, data);
+         m_textures.push_back(texture);
++        m_texture_mutations++;
+         return texture->GetId();
+     }
+ 
+@@ -489,6 +521,7 @@
+         w = tex_desc.width;
+ 
+         UpdateImage(texture->GetImage(), m_data_mem_pool, m_device, m_queue, tex_desc.type, x, y, w, h, data);
++        m_texture_mutations++;
+         return 1;
+     }
+ 
+@@ -525,6 +558,10 @@
+ 
+             /* Update buffers with data. */
+             this->UpdateVertexBuffer(ctx.verts, ctx.nverts * sizeof(NVGvertex));
++            this->UpdateFragUniformBuffer(ctx.uniforms, ctx.nuniforms * ctx.fragSize);
++
++            /* Make CPU writes to vertex and fragment uniform buffers visible to GPU. */
++            m_dyn_cmd_buf.barrier(DkBarrier_None, DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache);
+ 
+             /* Enable blending. */
+             m_dyn_cmd_buf.bindColorState(dk::ColorState{}.setBlendEnable(0, true));
+@@ -540,12 +577,24 @@
+             m_dyn_cmd_buf.pushConstants(m_view_uniform_buffer.getGpuAddr(), m_view_uniform_buffer.getSize(), 0, sizeof(view), &view);
+             m_dyn_cmd_buf.bindUniformBuffer(DkStage_Vertex, 0, m_view_uniform_buffer.getGpuAddr(), m_view_uniform_buffer.getSize());
+ 
++            m_bound_image = 0;
++            bool has_blend = false;
++            DKNVGblend last_blend{};
++
+             /* Iterate over calls. */
+             for (int i = 0; i < ctx.ncalls; i++) {
+                 const DKNVGcall &call = ctx.calls[i];
+ 
+-                /* Perform blending. */
+-                m_dyn_cmd_buf.bindBlendStates(0, { dk::BlendState{}.setFactors(static_cast<DkBlendFactor>(call.blendFunc.srcRGB), static_cast<DkBlendFactor>(call.blendFunc.dstRGB), static_cast<DkBlendFactor>(call.blendFunc.srcAlpha), static_cast<DkBlendFactor>(call.blendFunc.dstRGB)) });
++                /* Perform blending only when state changes. */
++                if (!has_blend ||
++                    call.blendFunc.srcRGB != last_blend.srcRGB ||
++                    call.blendFunc.dstRGB != last_blend.dstRGB ||
++                    call.blendFunc.srcAlpha != last_blend.srcAlpha ||
++                    call.blendFunc.dstAlpha != last_blend.dstAlpha) {
++                    m_dyn_cmd_buf.bindBlendStates(0, { dk::BlendState{}.setFactors(static_cast<DkBlendFactor>(call.blendFunc.srcRGB), static_cast<DkBlendFactor>(call.blendFunc.dstRGB), static_cast<DkBlendFactor>(call.blendFunc.srcAlpha), static_cast<DkBlendFactor>(call.blendFunc.dstAlpha)) });
++                    last_blend = call.blendFunc;
++                    has_blend = true;
++                }
+ 
+                 if (call.type == DKNVG_FILL) {
+                     this->DrawFill(ctx, call);

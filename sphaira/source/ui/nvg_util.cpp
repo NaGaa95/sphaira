@@ -1,4 +1,5 @@
 #include "ui/nvg_util.hpp"
+#include "app.hpp"
 #include "log.hpp"
 #include <cstddef>
 #include <cstdio>
@@ -58,10 +59,23 @@ void drawRectIntenal(NVGcontext* vg, const Vec4& v, const NVGcolor& c, float rou
         return;
     }
 
+    const bool sharp = rounded < 0.1f;
+    if (sharp) {
+        nvgShapeAntiAlias(vg, 0);
+    }
+
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, v.x, v.y, v.w, v.h, rounded);
+    if (sharp) {
+        nvgRect(vg, v.x, v.y, v.w, v.h);
+    } else {
+        nvgRoundedRect(vg, v.x, v.y, v.w, v.h, rounded);
+    }
     nvgFillColor(vg, c);
     nvgFill(vg);
+
+    if (sharp) {
+        nvgShapeAntiAlias(vg, 1);
+    }
 }
 
 void drawRectIntenal(NVGcontext* vg, const Vec4& v, const NVGpaint& p, float rounded) {
@@ -69,10 +83,23 @@ void drawRectIntenal(NVGcontext* vg, const Vec4& v, const NVGpaint& p, float rou
         return;
     }
 
+    const bool sharp = rounded < 0.1f;
+    if (sharp) {
+        nvgShapeAntiAlias(vg, 0);
+    }
+
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, v.x, v.y, v.w, v.h, rounded);
+    if (sharp) {
+        nvgRect(vg, v.x, v.y, v.w, v.h);
+    } else {
+        nvgRoundedRect(vg, v.x, v.y, v.w, v.h, rounded);
+    }
     nvgFillPaint(vg, p);
     nvgFill(vg);
+
+    if (sharp) {
+        nvgShapeAntiAlias(vg, 1);
+    }
 }
 
 // Switch 2 cursor, matching Ultrahand's colour wheel (libultrahand makeSwitch2Wheel):
@@ -147,6 +174,7 @@ void s2DrawSide(NVGcontext* vg, const S2Wheel& w, float s0, float ax, float ay, 
         const auto paint = nvgLinearGradient(vg, px0, py0, px1, py1,
             s2Colour(s2At(w, s0 + stops[k])), s2Colour(s2At(w, s0 + stops[k + 1] - 0.00001F)));
 
+        nvgShapeAntiAlias(vg, 0);
         nvgBeginPath(vg);
         if (horizontal) {
             nvgRect(vg, std::min(px0, px1), band0, std::abs(px1 - px0), band1 - band0);
@@ -155,21 +183,29 @@ void s2DrawSide(NVGcontext* vg, const S2Wheel& w, float s0, float ax, float ay, 
         }
         nvgFillPaint(vg, paint);
         nvgFill(vg);
+        nvgShapeAntiAlias(vg, 1);
     }
 }
 
 // A rounded corner: Ultrahand gives the arc its corner's colour throughout.
-void s2DrawCorner(NVGcontext* vg, float cx, float cy, float r_in, float r_out, float a0, float a1, const NVGcolor& c) {
+// When an opaque card covers the interior, a convex pie wedge avoids NanoVG's
+// 3-pass stencil fill with identical visible pixels.
+void s2DrawCorner(NVGcontext* vg, float cx, float cy, float r_in, float r_out, float a0, float a1, const NVGcolor& c, bool convex_wedge) {
     nvgBeginPath(vg);
-    nvgArc(vg, cx, cy, r_out, a0, a1, NVG_CW);
-    nvgArc(vg, cx, cy, r_in, a1, a0, NVG_CCW);
+    if (convex_wedge) {
+        nvgMoveTo(vg, cx, cy);
+        nvgArc(vg, cx, cy, r_out, a0, a1, NVG_CW);
+    } else {
+        nvgArc(vg, cx, cy, r_out, a0, a1, NVG_CW);
+        nvgArc(vg, cx, cy, r_in, a1, a0, NVG_CCW);
+    }
     nvgClosePath(vg);
     nvgFillColor(vg, c);
     nvgFill(vg);
 }
 
 // The classic sphaira cursor: theme highlight colours with two travelling glints.
-void drawCursorDefault(NVGcontext* vg, const Theme* theme, float size, const Vec4& v) {
+void drawCursorDefault(NVGcontext* vg, const Theme* theme, float size, const Vec4& v, bool opaque_fill) {
     float gradientX, gradientY, color;
     getHighlightAnimation(&gradientX, &gradientY, &color);
 
@@ -187,7 +223,7 @@ void drawCursorDefault(NVGcontext* vg, const Theme* theme, float size, const Vec
     const auto shadow_feather = 10.F;
     const auto shadow_opacity = 128.F;
 
-    // Shadow
+    // Shadow: skip NVG_HOLE stencil pass when opaque stroke + card fill cover v2.
     NVGpaint shadowPaint = nvgBoxGradient(vg,
         v2.x, v2.y + shadow_width,
         v2.w, v2.h,
@@ -197,8 +233,10 @@ void drawCursorDefault(NVGcontext* vg, const Theme* theme, float size, const Vec
     nvgBeginPath(vg);
     nvgRect(vg, v2.x - shadow_offset, v2.y - shadow_offset,
         v2.w + shadow_offset * 2, v2.h + shadow_offset * 3);
-    nvgRoundedRect(vg, v2.x, v2.y, v2.w, v2.h, corner_radius);
-    nvgPathWinding(vg, NVG_HOLE);
+    if (!opaque_fill) {
+        nvgRoundedRect(vg, v2.x, v2.y, v2.w, v2.h, corner_radius);
+        nvgPathWinding(vg, NVG_HOLE);
+    }
     nvgFillPaint(vg, shadowPaint);
     nvgFill(vg);
 
@@ -242,7 +280,7 @@ void drawCursorDefault(NVGcontext* vg, const Theme* theme, float size, const Vec
 }
 
 // The successor's cursor (theme: cursor_style = switch2).
-void drawCursorSwitch2(NVGcontext* vg, const Vec4& v) {
+void drawCursorSwitch2(NVGcontext* vg, const Vec4& v, bool opaque_fill) {
     const auto w = s2MakeWheel();
     const float T = CURSOR_STROKE;
     const float R = CURSOR_RADIUS;
@@ -262,8 +300,10 @@ void drawCursorSwitch2(NVGcontext* vg, const Vec4& v) {
         R + T, glow_feather, s2Colour(avg, 0.45F), s2Colour(avg, 0.F));
     nvgBeginPath(vg);
     nvgRect(vg, x0 - T - glow_spread, y0 - T - glow_spread, v.w + (T + glow_spread) * 2, v.h + (T + glow_spread) * 2);
-    nvgRoundedRect(vg, x0 - T, y0 - T, v.w + T * 2, v.h + T * 2, R + T);
-    nvgPathWinding(vg, NVG_HOLE);
+    if (!opaque_fill) {
+        nvgRoundedRect(vg, x0 - T, y0 - T, v.w + T * 2, v.h + T * 2, R + T);
+        nvgPathWinding(vg, NVG_HOLE);
+    }
     nvgFillPaint(vg, glowPaint);
     nvgFill(vg);
 
@@ -274,18 +314,19 @@ void drawCursorSwitch2(NVGcontext* vg, const Vec4& v) {
     s2DrawSide(vg, w, 0.75F, x0, cyB, x0, cyT, false, x0 - T, x0);
 
     // corners, overlapping the sides by half a pixel so no seam shows.
+    const bool convex_corner = opaque_fill && v.w >= R * 2.F && v.h >= R * 2.F;
     const float o = 0.5F / R;
-    s2DrawCorner(vg, cxL, cyT, R, R + T, NVG_PI - o,        NVG_PI * 1.5F + o, s2Colour(s2At(w, 0.00F)));
-    s2DrawCorner(vg, cxR, cyT, R, R + T, NVG_PI * 1.5F - o, NVG_PI * 2.F + o,  s2Colour(s2At(w, 0.25F)));
-    s2DrawCorner(vg, cxR, cyB, R, R + T, -o,                NVG_PI * 0.5F + o, s2Colour(s2At(w, 0.50F)));
-    s2DrawCorner(vg, cxL, cyB, R, R + T, NVG_PI * 0.5F - o, NVG_PI + o,        s2Colour(s2At(w, 0.75F)));
+    s2DrawCorner(vg, cxL, cyT, R, R + T, NVG_PI - o,        NVG_PI * 1.5F + o, s2Colour(s2At(w, 0.00F)), convex_corner);
+    s2DrawCorner(vg, cxR, cyT, R, R + T, NVG_PI * 1.5F - o, NVG_PI * 2.F + o,  s2Colour(s2At(w, 0.25F)), convex_corner);
+    s2DrawCorner(vg, cxR, cyB, R, R + T, -o,                NVG_PI * 0.5F + o, s2Colour(s2At(w, 0.50F)), convex_corner);
+    s2DrawCorner(vg, cxL, cyB, R, R + T, NVG_PI * 0.5F - o, NVG_PI + o,        s2Colour(s2At(w, 0.75F)), convex_corner);
 }
 
-void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, const Vec4& v) {
+void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, const Vec4& v, bool opaque_fill) {
     if (theme->cursor_style == CursorStyle::Switch2) {
-        drawCursorSwitch2(vg, v);
+        drawCursorSwitch2(vg, v, opaque_fill);
     } else {
-        drawCursorDefault(vg, theme, size, v);
+        drawCursorDefault(vg, theme, size, v, opaque_fill);
     }
 }
 
@@ -295,7 +336,8 @@ void drawRectOutlineInternal(NVGcontext* vg, const Theme* theme, float size, con
     }
 
     const auto corner_radius = CURSOR_RADIUS;
-    drawRectOutlineInternal(vg, theme, size, v);
+    const bool opaque_fill = c.a >= 1.F;
+    drawRectOutlineInternal(vg, theme, size, v, opaque_fill);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, v.x, v.y, v.w, v.h, corner_radius);
     nvgFillColor(vg, c);
@@ -596,6 +638,7 @@ void drawGameCard(NVGcontext* vg, float cx, float cy, float h, const NVGcolor& c
 // https://github.com/memononen/nanovg/blob/f93799c078fa11ed61c078c65a53914c8782c00b/example/demo.c#L500
 void drawSpinner(NVGcontext* vg, const Theme* theme, float cx, float cy, float r, float t)
 {
+    App::RequestActiveFrame();
     float a0 = 0.0f + t*6;
     float a1 = NVG_PI + t*6;
     float r0 = r;
