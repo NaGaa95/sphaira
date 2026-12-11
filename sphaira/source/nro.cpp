@@ -355,6 +355,15 @@ auto nro_is_32bit(const fs::FsPath& path) -> bool {
     return (data.start.unused >> 24) == 0xEA;
 }
 
+auto nro_is_sphaira(const NacpStruct& nacp) -> bool {
+    for (const auto& language : NacpLanguageEntries(nacp)) {
+        if (!strncasecmp(language.name, "sphaira", 7)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 auto nro_parse(const fs::FsPath& path, NroEntry& entry) -> Result {
     fs::FsNativeSd fs;
     return nro_parse_internal(&fs, path, entry);

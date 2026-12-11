@@ -192,10 +192,17 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
 
     this->SetActions(
         std::make_pair(Button::A, Action{"Launch"_i18n, [this](){
-            const auto rc = App::CanSetCpuCores()
-                ? nro_launch(GetEntry().path, {}, GetEntry().hbini.core_mode)
-                : nro_launch(GetEntry().path);
-            App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+            const auto launch = [path = GetEntry().path, core_mode = GetEntry().hbini.core_mode](){
+                const auto rc = App::CanSetCpuCores()
+                    ? nro_launch(path, {}, core_mode)
+                    : nro_launch(path);
+                App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+            };
+            if (GetEntry().is_32bit) {
+                offer_forwarder_update(launch);
+            } else {
+                launch();
+            }
         }}),
         std::make_pair(Button::X, Action{"Options"_i18n, [this](){
             DisplayOptions();

@@ -102,6 +102,8 @@ auto nro_parse(const fs::FsPath& path, NroEntry& entry) -> Result;
 auto nro_is_native(const fs::FsPath& path) -> bool;
 // true if the nro at path is a 32-bit one (see NroEntry::is_32bit).
 auto nro_is_32bit(const fs::FsPath& path) -> bool;
+// true if the nacp is of a sphaira nro.
+auto nro_is_sphaira(const NacpStruct& nacp) -> bool;
 
 /**
  * Scans a folder for all nro's.

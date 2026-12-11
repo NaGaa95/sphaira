@@ -23,6 +23,10 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     R_THROW(Result_PlatformUnsupported);
 }
 
+void offer_forwarder_update(const std::function<void()>& launch) {
+    launch();
+}
+
 void cleanup_32bit_launch() {
 }
 
