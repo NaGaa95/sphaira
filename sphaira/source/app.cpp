@@ -3376,7 +3376,6 @@ App::~App() {
 
     if (App::GetLogEnable()) {
         log_write("closing log\n");
-        log_file_exit();
     }
 }
 

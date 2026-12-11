@@ -13,7 +13,7 @@ endif
 include $(DEVKITPRO)/devkitARM/base_rules
 
 TARGET  := hbl32
-VERSION := 0.5.0
+VERSION := 0.5.1
 LIBNX32 ?= $(DEVKITPRO)/libnx32
 BUILD   := build
 SOURCES := source
