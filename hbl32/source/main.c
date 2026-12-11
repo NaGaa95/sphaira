@@ -14,10 +14,10 @@
 //      as an owner.txt, is left alone). "restart" on a
 //      third line makes it a one-shot over any title, and starts the title
 //      again when the NRO exits: sphaira's 32-bit launches, over its forwarder.
-//   2. as the second program of sphaira's forwarder (program index 1: its id is
-//      the forwarder's + 1): the first two of those lines, which sphaira passes
-//      in the applet manager's user channel. When the NRO exits, the
-//      forwarder's first program, sphaira, is started again.
+//   2. as another program of sphaira's forwarder (program index 1, or 2 for 4
+//      cores: its id is the forwarder's + the index): the first two of those
+//      lines, which sphaira passes in the applet manager's user channel. When
+//      the NRO exits, the forwarder's first program, sphaira, is started again.
 //   3. the program's own romfs: nextNroPath and nextArgv, as in sphaira's
 //      forwarders, and optionally returnNroPath and returnArgv.
 //
@@ -46,7 +46,7 @@ static char g_defaultArgv[2048] = {0};
 static char g_defaultNroPath[FS_MAX_PATH] = {0};
 static bool g_hasRedirect = false;
 static bool g_restartOnExit = false; // the cfg's "restart"
-static bool g_secondProgram = false; // of sphaira's forwarder: program index 1
+static bool g_otherProgram = false; // of sphaira's forwarder: program index 1 or 2
 
 static const char g_noticeText[] = { "hbl32 " VERSION };
 
@@ -173,7 +173,7 @@ static Result openApplicationProxy(Service* applet, Service* proxy) {
 // process. ISelfController::Exit instead is a close to the HOME Menu, which
 // then stays in front of the started title, and ending the process at once
 // shows an error.
-// As the second program of a forwarder, the first one is started instead
+// As another program of a forwarder, the first one is started instead
 // (ExecuteProgram, which ends this process itself: no lock is held).
 static void NX_NORETURN leaveApplication(bool relaunch) {
     Result rc = smInitialize();
@@ -193,7 +193,7 @@ static void NX_NORETURN leaveApplication(bool relaunch) {
     if (R_FAILED(rc))
         goto fail2;
 
-    if (relaunch && g_secondProgram) {
+    if (relaunch && g_otherProgram) {
         Service functions;
         rc = serviceDispatch(&proxy, 20,
             .out_num_objects = 1,
@@ -585,14 +585,15 @@ static void findFirstNro(void) {
     u64 br = 0;
 
     // A forwarder's id ends in 000: what is there is the program index.
-    g_secondProgram = forwarder && (program_id & 0xFFF) == 1;
-    if (g_secondProgram) {
+    const u32 index = program_id & 0xFFF;
+    g_otherProgram = forwarder && (index == 1 || index == 2);
+    if (g_otherProgram) {
         bool restart = false;
         if (!readUserChannel(buf, sizeof(buf) - 1, &br) || !parseNext(buf, br, &restart)) {
             trace("hbl32: nothing to run, the first program again");
             leaveApplication(true);
         }
-        trace("hbl32: second program");
+        trace("hbl32: started by the first program");
         g_restartOnExit = true;
         strcpy(g_defaultNroPath, g_nextNroPath);
         strcpy(g_defaultArgv, g_nextArgv);

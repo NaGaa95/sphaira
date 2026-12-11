@@ -120,7 +120,7 @@ static_assert(sizeof(CnmtHeader) == 0x20);
 struct NcmContentMetaData {
     NcmContentMetaHeader header;
     NcmApplicationMetaExtendedHeader extended;
-    NcmContentInfo infos[5]; // meta, then the program and control of up to two programs.
+    NcmContentInfo infos[7]; // meta, then the program and control of up to three programs.
 
     auto size() const -> size_t {
         return offsetof(NcmContentMetaData, infos) + header.content_count * sizeof(infos[0]);
@@ -907,13 +907,24 @@ auto forwarder_nro_is_32bit(const std::string& path) -> bool {
     return nro_is_32bit(nro_normalise_path(unquote_nro_path(path)));
 }
 
-// sphaira's own forwarder has hbl32 as a second program (program index 1, with
-// the title's id + 1), which it starts 32-bit nros with: prepare_32bit_launch.
-// this file in the forwarder's romfs holds its version, below.
+// sphaira's own forwarder also has hbl32, as other programs of the title, which
+// it starts 32-bit nros with: prepare_32bit_launch. the cores a process gets are
+// in its npdm, so there is one for each choice. a program's id is the title's +
+// its index.
+constexpr struct {
+    u8 index;
+    CpuCoreMode core_mode;
+} HBL32_PROGRAMS[]{
+    {1, CpuCoreMode::Three},
+    {2, CpuCoreMode::Four},
+};
+static_assert(sizeof(NcmContentMetaData::infos) / sizeof(NcmContentInfo) >= 1 + 2 * (1 + std::size(HBL32_PROGRAMS)));
+
+// this file in the forwarder's romfs holds their version, below.
 constexpr const char* HBL32_PROGRAM_FILE = "/hbl32Program";
-// raise it when 32-bit launches need a newer hbl32 than the forwarders have:
+// raise it when 32-bit launches need newer programs than the forwarders have:
 // those made before then use the exefs override, until they are made again.
-constexpr u32 HBL32_PROGRAM_VERSION = 1;
+constexpr u32 HBL32_PROGRAM_VERSION = 2;
 
 // this title's forwarder was installed again since it was started (written on
 // the installing thread).
@@ -968,7 +979,7 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
     // a 32-bit nro runs in a 32-bit process, which hbl32 is.
     const auto is_32bit = config.program_nca.empty() && forwarder_nro_is_32bit(config.nro_path);
     // the system can start a title's other programs since 5.0.0.
-    const auto has_hbl32_program = config.program_nca.empty() && !is_32bit && nro_is_sphaira(config.nacp) && hosversionAtLeast(5,0,0);
+    const auto has_hbl32_programs = config.program_nca.empty() && !is_32bit && nro_is_sphaira(config.nacp) && hosversionAtLeast(5,0,0);
     const auto hbl32_version = std::to_string(HBL32_PROGRAM_VERSION);
 
     // create program
@@ -984,7 +995,7 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         FileEntries romfs;
         add_file_entry(romfs, "/nextArgv", config.args.data(), config.args.length());
         add_file_entry(romfs, "/nextNroPath", next_nro_path.data(), next_nro_path.length());
-        if (has_hbl32_program) {
+        if (has_hbl32_programs) {
             add_file_entry(romfs, HBL32_PROGRAM_FILE, hbl32_version.data(), hbl32_version.length());
         }
 
@@ -1041,22 +1052,24 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         );
     }
 
-    // create the second program, and its control
-    if (has_hbl32_program) {
-        FileEntries exefs, program_romfs, control_romfs;
-        R_TRY(build_hbl32_exefs(exefs, tid + 1, CpuCoreMode::Three, config.svc_debug_mode));
-        add_file_entry(program_romfs, HBL32_PROGRAM_FILE, hbl32_version.data(), hbl32_version.length());
-        nca_entries.emplace_back(
-            create_program_nca(tid + 1, keys, exefs, program_romfs, {}, 1)
-        );
+    // create the hbl32 programs, each with its control
+    if (has_hbl32_programs) {
+        for (const auto& [index, core_mode] : HBL32_PROGRAMS) {
+            FileEntries exefs, program_romfs, control_romfs;
+            R_TRY(build_hbl32_exefs(exefs, tid + index, core_mode, config.svc_debug_mode));
+            add_file_entry(program_romfs, HBL32_PROGRAM_FILE, hbl32_version.data(), hbl32_version.length());
+            nca_entries.emplace_back(
+                create_program_nca(tid + index, keys, exefs, program_romfs, {}, index)
+            );
 
-        auto nacp = config.nacp;
-        nacp.program_index = 1;
-        add_file_entry(control_romfs, "/control.nacp", &nacp, sizeof(nacp));
-        add_file_entry(control_romfs, "/icon_AmericanEnglish.dat", config.icon);
-        nca_entries.emplace_back(
-            create_control_nca(tid + 1, keys, control_romfs, 1)
-        );
+            auto nacp = config.nacp;
+            nacp.program_index = index;
+            add_file_entry(control_romfs, "/control.nacp", &nacp, sizeof(nacp));
+            add_file_entry(control_romfs, "/icon_AmericanEnglish.dat", config.icon);
+            nca_entries.emplace_back(
+                create_control_nca(tid + index, keys, control_romfs, index)
+            );
+        }
     }
 
     // create meta
@@ -1075,7 +1088,7 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         content_meta_data = meta_entry.content_meta_data;
     }
 
-    // see can_use_hbl32_program().
+    // see find_hbl32_program().
     if (u64 program_id{}; R_SUCCEEDED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) && program_id == tid) {
         g_forwarder_replaced = true;
     }
@@ -1314,37 +1327,43 @@ auto forwarder_next_nro_path() -> std::string {
     return std::string{p};
 }
 
-// true if hbl32 can be started as the second program of this title's forwarder.
-auto can_use_hbl32_program(CpuCoreMode core_mode) -> bool {
-    // it is installed with 3 cores.
-    if (core_mode != CpuCoreMode::Three || hosversionBefore(5,0,0)) {
-        return false;
-    }
+// the index of the hbl32 program to start in this title's forwarder. 0 if there
+// is none.
+auto find_hbl32_program(CpuCoreMode core_mode) -> u8 {
     // what the romfs (of the one running) says may not be what is installed.
-    if (g_forwarder_replaced) {
-        return false;
+    if (hosversionBefore(5,0,0) || g_forwarder_replaced) {
+        return 0;
     }
-    return std::strtoul(read_forwarder_file(HBL32_PROGRAM_FILE).c_str(), nullptr, 10) >= HBL32_PROGRAM_VERSION;
+    if (std::strtoul(read_forwarder_file(HBL32_PROGRAM_FILE).c_str(), nullptr, 10) < HBL32_PROGRAM_VERSION) {
+        return 0;
+    }
+    for (const auto& program : HBL32_PROGRAMS) {
+        if (program.core_mode == core_mode) {
+            return program.index;
+        }
+    }
+    return 0;
 }
 
 } // namespace
 
 static bool g_launch32_pending{};
 static Launch32Paths g_launch32_paths{};
-// what hbl32 is passed, if it is started as the forwarder's second program.
+// the forwarder's program to start instead (0: none), and what it is passed.
+static u8 g_launch32_program{};
 static std::string g_launch32_args{};
 
 // a 32-bit nro needs a 32-bit process, which hbl32 is. when the nro exits,
 // hbl32 starts this title again, as sphaira. there are two ways to start it:
 //
-// - as the second program of sphaira's forwarder, if it has it
-//   (HBL32_PROGRAM_FILE). the system passes it the nro's path and argv, and
-//   nothing is written to the sd card.
+// - as another program of sphaira's forwarder, if it has them
+//   (HBL32_PROGRAMS). the system passes it the nro's path and argv, and nothing
+//   is written to the sd card.
 //
-// - otherwise (forwarders made before it was in them, system versions below
-//   5.0.0, 4 cores), this title restarts once as hbl32, from an exefs override
-//   on the sd card (atmosphere/contents/<id>/exefs.nsp) that hbl32 removes,
-//   with its cfg, before it loads the nro. (a location resolver redirect, as
+// - otherwise (forwarders made before they were in them, system versions below
+//   5.0.0), this title restarts once as hbl32, from an exefs override on the sd
+//   card (atmosphere/contents/<id>/exefs.nsp) that hbl32 removes, with its cfg,
+//   before it loads the nro. (a location resolver redirect, as
 //   prepare_core_launch uses, can be cleared before the restart.)
 auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
     R_UNLESS(App::CanSetCpuCores(), Result_CoreUnavailable);
@@ -1365,8 +1384,9 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
         R_THROW(Result_Nro32NeedsForwarder);
     }
 
-    if (can_use_hbl32_program(core_mode)) {
-        log_write("32-bit launch: %016lx program index 1\n", program_id);
+    g_launch32_program = find_hbl32_program(core_mode);
+    if (g_launch32_program) {
+        log_write("32-bit launch: %016lx program index %u\n", program_id, g_launch32_program);
         g_launch32_args = nro_path + '\n' + args + '\n';
         g_launch32_pending = true;
         R_SUCCEED();
@@ -1442,12 +1462,12 @@ void finish_32bit_launch() {
         return;
     }
 
-    if (!g_launch32_args.empty()) {
+    if (g_launch32_program) {
         // the system ends this process, and this only returns if it failed. no
         // restart of the title is asked for here, so the lock can go first.
         appletUnlockExit();
-        const auto rc = appletExecuteProgram(1, g_launch32_args.data(), g_launch32_args.size());
-        log_write("32-bit launch: could not start program index 1: 0x%X\n", rc);
+        const auto rc = appletExecuteProgram(g_launch32_program, g_launch32_args.data(), g_launch32_args.size());
+        log_write("32-bit launch: could not start program index %u: 0x%X\n", g_launch32_program, rc);
         appletLockExit();
         return;
     }
