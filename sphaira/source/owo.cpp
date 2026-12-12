@@ -1,7 +1,11 @@
 // creates and installs nca's on the fly
 // based on hacbrewpack (romfs creation) and yati (installation)
 #include <switch.h>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -21,6 +25,8 @@
 #include "fs.hpp"
 #include "nro.hpp"
 #include "nacp_compat.hpp"
+#include "title_info.hpp"
+#include "ui/option_box.hpp"
 #include "ui/progress_box.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
@@ -43,6 +49,16 @@ constexpr const u8 HBL_MAIN_DATA[]{
 
 constexpr const u8 HBL_NPDM_DATA[]{
     #embed <exefs/main.npdm>
+};
+
+// hbl32: hbl for 32-bit nros, prebuilt from hbl32/ (it needs devkitARM and
+// libnx32, which are not part of this build).
+constexpr const u8 HBL32_MAIN_DATA[]{
+    #embed <hbl32/main>
+};
+
+constexpr const u8 HBL32_NPDM_DATA[]{
+    #embed <hbl32/main.npdm>
 };
 
 bool g_core_launch_pending{};
@@ -80,12 +96,13 @@ struct BufHelper {
 };
 
 struct NcaEntry {
-    NcaEntry(const BufHelper& buf, NcmContentType _type) : data{buf.buf}, type{_type} {
+    NcaEntry(const BufHelper& buf, NcmContentType _type, u8 _id_offset = 0) : data{buf.buf}, type{_type}, id_offset{_id_offset} {
         sha256CalculateHash(hash, data.data(), data.size());
     }
 
     const std::vector<u8> data;
     const u8 type;
+    const u8 id_offset; // the index of the program it is of.
     u8 hash[SHA256_HASH_SIZE];
 };
 
@@ -105,7 +122,11 @@ static_assert(sizeof(CnmtHeader) == 0x20);
 struct NcmContentMetaData {
     NcmContentMetaHeader header;
     NcmApplicationMetaExtendedHeader extended;
-    NcmContentInfo infos[3];
+    NcmContentInfo infos[7]; // meta, then the program and control of up to three programs.
+
+    auto size() const -> size_t {
+        return offsetof(NcmContentMetaData, infos) + header.content_count * sizeof(infos[0]);
+    }
 };
 
 struct NcaMetaEntry {
@@ -246,6 +267,7 @@ void romfs_visit_dir(const FileEntries& entries, romfs_dirent_ctx_t *parent, rom
     romfs_dirent_ctx_t *child_dir_tree = NULL;
     romfs_fent_ctx_t *child_file_tree = NULL;
     romfs_fent_ctx_t *cur_file = NULL;
+    romfs_fent_ctx_t *last_file = NULL;
 
     for (auto& e : entries) {
         /* File */
@@ -258,29 +280,15 @@ void romfs_visit_dir(const FileEntries& entries, romfs_dirent_ctx_t *parent, rom
 
         romfs_ctx->file_table_size += sizeof(romfs_file) + align(e.name.length() - 1, 4);
 
-        /* Ordered insertion on sibling */
-        if (child_file_tree == NULL) {
-            cur_file->sibling = child_file_tree;
+        /* Appended: the tables are filled walking this list and entries together. */
+        if (last_file == NULL) {
             child_file_tree = cur_file;
-        } else {
-            romfs_fent_ctx_t *child, *prev;
-            prev = child_file_tree;
-            child = child_file_tree->sibling;
-            prev->sibling = cur_file;
-            cur_file->sibling = child;
-        }
-
-        /* Ordered insertion on next */
-        if (romfs_ctx->files == NULL) {
-            cur_file->next = romfs_ctx->files;
             romfs_ctx->files = cur_file;
         } else {
-            romfs_fent_ctx_t *child, *prev;
-            prev = romfs_ctx->files;
-            child = romfs_ctx->files->next;
-            prev->next = cur_file;
-            cur_file->next = child;
+            last_file->sibling = cur_file;
+            last_file->next = cur_file;
         }
+        last_file = cur_file;
 
         cur_file = NULL;
     }
@@ -780,7 +788,7 @@ void write_nca_header_encypted(nca::Header& nca_header, u64 tid, const keys::Key
     buf.write(&nca_header, sizeof(nca_header));
 }
 
-auto create_program_nca(u64 tid, const keys::Keys& keys, const FileEntries& exefs, const FileEntries& romfs, const FileEntries& logo) -> NcaEntry {
+auto create_program_nca(u64 tid, const keys::Keys& keys, const FileEntries& exefs, const FileEntries& romfs, const FileEntries& logo, u8 id_offset = 0) -> NcaEntry {
     BufHelper buf;
     nca::Header nca_header{};
     buf.write(&nca_header, sizeof(nca_header));
@@ -793,10 +801,10 @@ auto create_program_nca(u64 tid, const keys::Keys& keys, const FileEntries& exef
     }
     write_nca_header_encypted(nca_header, tid, keys, nca::ContentType_Program, buf);
 
-    return {buf, NcmContentType_Program};
+    return {buf, NcmContentType_Program, id_offset};
 }
 
-auto create_control_nca(u64 tid, const keys::Keys& keys, const FileEntries& romfs) -> NcaEntry{
+auto create_control_nca(u64 tid, const keys::Keys& keys, const FileEntries& romfs, u8 id_offset = 0) -> NcaEntry{
     nca::Header nca_header{};
     BufHelper buf;
     buf.write(&nca_header, sizeof(nca_header));
@@ -804,13 +812,13 @@ auto create_control_nca(u64 tid, const keys::Keys& keys, const FileEntries& romf
     write_nca_romfs(nca_header, 0, romfs, IVFC_HASH_BLOCK_SIZE, buf);
     write_nca_header_encypted(nca_header, tid, keys, nca::ContentType_Control, buf);
 
-    return {buf, NcmContentType_Control};
+    return {buf, NcmContentType_Control, id_offset};
 }
 
 auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, const std::vector<NcaEntry>& ncas) -> NcaMetaEntry {
     CnmtHeader cnmt_header{};
     NcmApplicationMetaExtendedHeader cnmt_extended{};
-    NcmPackagedContentInfo packaged_content_info[2]{};
+    std::vector<NcmPackagedContentInfo> packaged_content_info(ncas.size());
     u8 digest[0x20]{};
     BufHelper buf;
 
@@ -818,7 +826,7 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     cnmt_header.title_version = 0; // todo: parse nacp.disaply_version
     cnmt_header.meta_type = NcmContentMetaType_Application;
     cnmt_header.meta_header.extended_header_size = sizeof(cnmt_extended);
-    cnmt_header.meta_header.content_count = 0x2; // program + control
+    cnmt_header.meta_header.content_count = ncas.size(); // program + control, of each program
     cnmt_header.meta_header.content_meta_count = 0x1; // only 1 meta
     cnmt_header.meta_header.attributes = 0x0;
     cnmt_header.meta_header.storage_id = storage_id;
@@ -828,6 +836,7 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
         std::memcpy(packaged_content_info[i].hash, ncas[i].hash, sizeof(packaged_content_info[i].hash));
         std::memcpy(&packaged_content_info[i].info.content_id, ncas[i].hash, sizeof(packaged_content_info[i].info.content_id));
         packaged_content_info[i].info.content_type = ncas[i].type;
+        packaged_content_info[i].info.id_offset = ncas[i].id_offset;
         ncmU64ToContentInfoSize(ncas[i].data.size(), &packaged_content_info[i].info);
     }
 
@@ -835,7 +844,7 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     BufHelper cnmt_buf;
     cnmt_buf.write(&cnmt_header, sizeof(cnmt_header));
     cnmt_buf.write(&cnmt_extended, sizeof(cnmt_extended));
-    cnmt_buf.write(&packaged_content_info, sizeof(packaged_content_info));
+    cnmt_buf.write(packaged_content_info.data(), packaged_content_info.size() * sizeof(packaged_content_info[0]));
     cnmt_buf.write(digest, sizeof(digest));
 
     FileEntries cnmt;
@@ -880,10 +889,111 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     entry.content_meta_data.infos[0].id_offset = 0;
 
     // program + control content info
-    entry.content_meta_data.infos[1] = packaged_content_info[0].info;
-    entry.content_meta_data.infos[2] = packaged_content_info[1].info;
+    for (size_t i = 0; i < packaged_content_info.size(); i++) {
+        entry.content_meta_data.infos[1 + i] = packaged_content_info[i].info;
+    }
 
     return entry;
+}
+
+// nro_path as App::Install passes it: "sdmc:" prefixed, quoted if it has
+// spaces. the path itself, without the quotes.
+auto unquote_nro_path(std::string path) -> std::string {
+    if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
+        path = path.substr(1, path.size() - 2);
+    }
+    return path;
+}
+
+auto forwarder_nro_is_32bit(const std::string& path) -> bool {
+    return nro_is_32bit(nro_normalise_path(unquote_nro_path(path)));
+}
+
+// sphaira's own forwarder also has hbl32, as other programs of the title, which
+// it starts 32-bit nros with: prepare_32bit_launch. the cores a process gets are
+// in its npdm, so there is one for each choice. a program's id is the title's +
+// its index.
+constexpr struct {
+    u8 index;
+    CpuCoreMode core_mode;
+} HBL32_PROGRAMS[]{
+    {1, CpuCoreMode::Three},
+    {2, CpuCoreMode::Four},
+};
+static_assert(sizeof(NcmContentMetaData::infos) / sizeof(NcmContentInfo) >= 1 + 2 * (1 + std::size(HBL32_PROGRAMS)));
+
+// this file in the forwarder's romfs holds their version, below.
+constexpr const char* HBL32_PROGRAM_FILE = "/hbl32Program";
+// raise it when 32-bit launches need newer programs than the forwarders have:
+// those made before then use the exefs override, until they are made again.
+constexpr u32 HBL32_PROGRAM_VERSION = 2;
+
+// this title's forwarder was installed again since it was started (written on
+// the installing thread).
+std::atomic_bool g_forwarder_replaced{};
+
+// what is in the romfs of this title's forwarder, each empty if it is not there.
+struct ForwarderFiles {
+    std::string next_nro_path;
+    std::string next_argv;
+    std::string hbl32_program;
+    std::string redirect_path; // set by prepare_core_launch.
+};
+
+// read once: installing the forwarder again takes the running one's romfs away.
+auto forwarder_files() -> const ForwarderFiles& {
+    static const auto files = []() -> ForwarderFiles {
+        if (R_FAILED(romfsMountFromCurrentProcess("fwd32"))) {
+            return {};
+        }
+        ON_SCOPE_EXIT(romfsUnmount("fwd32"));
+
+        const auto read = [](const std::string& path) -> std::string {
+            auto f = std::fopen(("fwd32:" + path).c_str(), "rb");
+            if (!f) {
+                return {};
+            }
+            char buf[FS_MAX_PATH + 2048]{};
+            const auto bytes_read = std::fread(buf, 1, sizeof(buf), f);
+            std::fclose(f);
+            return {buf, bytes_read};
+        };
+        return {read("/nextNroPath"), read("/nextArgv"), read(HBL32_PROGRAM_FILE), read("/redirectPath")};
+    }();
+    return files;
+}
+
+// the nro this title's forwarder starts (its romfs:/nextNroPath), as a path
+// on the sd card: no quotes, no "sdmc:". empty if there is none.
+auto forwarder_next_nro_path() -> std::string {
+    std::string_view p{forwarder_files().next_nro_path};
+    if (const auto end = p.find_first_of(std::string_view{"\r\n\0", 3}); end != p.npos) {
+        p = p.substr(0, end);
+    }
+    while (!p.empty() && (p.front() == ' ' || p.front() == '"')) {
+        p.remove_prefix(1);
+    }
+    while (!p.empty() && (p.back() == ' ' || p.back() == '"')) {
+        p.remove_suffix(1);
+    }
+    if (p.size() >= 5 && !strncasecmp(p.data(), "sdmc:", 5)) {
+        p.remove_prefix(5);
+    }
+    return std::string{p};
+}
+
+auto build_hbl32_exefs(FileEntries& exefs, u64 tid, CpuCoreMode core_mode, ForwarderSvcDebugMode svc_debug_mode = ForwarderSvcDebugMode::Automatic) -> Result {
+    add_file_entry(exefs, "main", HBL32_MAIN_DATA);
+    add_file_entry(exefs, "main.npdm", HBL32_NPDM_DATA);
+
+    NpdmPatch npdm_patch;
+    std::strcpy(npdm_patch.title_name, "hbl32");
+    npdm_patch.tid = tid;
+    npdm_patch.address_space = ForwarderAddressSpace::Bit32;
+    npdm_patch.core_mode = core_mode;
+    npdm_patch.svc_debug_mode = svc_debug_mode;
+    R_UNLESS(patch_npdm(exefs[1].data, npdm_patch), Result_CoreUnavailable);
+    R_SUCCEED();
 }
 
 auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
@@ -913,24 +1023,33 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
     }
 
     // create tid by using a hash over path + args
-    u64 hash_data[SHA256_HASH_SIZE / sizeof(u64)];
-    const auto hash_path = config.nro_path + config.args;
-    sha256CalculateHash(hash_data, hash_path.data(), hash_path.length());
-    const u64 old_tid = 0x0100000000000000 | (hash_data[0] & 0x00FFFFFFFFFFF000);
-    const u64 tid = 0x0500000000000000 | (hash_data[0] & 0x00FFFFFFFFFFF000);
+    const u64 tid = forwarder_id(config.nro_path, config.args);
+    const u64 old_tid = 0x0100000000000000 | (tid & 0x00FFFFFFFFFFF000);
 
     std::vector<NcaEntry> nca_entries;
+
+    // a 32-bit nro runs in a 32-bit process, which hbl32 is.
+    const auto is_32bit = config.program_nca.empty() && forwarder_nro_is_32bit(config.nro_path);
+    // the system can start a title's other programs since 5.0.0.
+    const auto has_hbl32_programs = config.program_nca.empty() && !is_32bit && nro_is_sphaira(config.nacp) && hosversionAtLeast(5,0,0);
+    const auto hbl32_version = std::to_string(HBL32_PROGRAM_VERSION);
 
     // create program
     if (config.program_nca.empty()) {
         pbox->NewTransfer("Creating Program"_i18n).UpdateTransfer(0, 8);
         FileEntries exefs;
-        add_file_entry(exefs, "main", HBL_MAIN_DATA);
-        add_file_entry(exefs, "main.npdm", HBL_NPDM_DATA);
+        add_file_entry(exefs, "main", is_32bit ? std::span<const u8>{HBL32_MAIN_DATA} : std::span<const u8>{HBL_MAIN_DATA});
+        add_file_entry(exefs, "main.npdm", is_32bit ? std::span<const u8>{HBL32_NPDM_DATA} : std::span<const u8>{HBL_NPDM_DATA});
 
+        // hbl32 opens nextNroPath as it is: the bare path. the quotes stay
+        // in nextArgv, where they keep a path with spaces one argument.
+        const auto next_nro_path = is_32bit ? unquote_nro_path(config.nro_path) : config.nro_path;
         FileEntries romfs;
         add_file_entry(romfs, "/nextArgv", config.args.data(), config.args.length());
-        add_file_entry(romfs, "/nextNroPath", config.nro_path.data(), config.nro_path.length());
+        add_file_entry(romfs, "/nextNroPath", next_nro_path.data(), next_nro_path.length());
+        if (has_hbl32_programs) {
+            add_file_entry(romfs, HBL32_PROGRAM_FILE, hbl32_version.data(), hbl32_version.length());
+        }
 
         FileEntries logo;
         if (!config.logo.empty()) {
@@ -945,6 +1064,13 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         npdm_patch.address_space = config.address_space;
         npdm_patch.core_mode = config.core_mode;
         npdm_patch.svc_debug_mode = config.svc_debug_mode;
+        if (is_32bit) {
+            std::strcpy(npdm_patch.title_name, "hbl32");
+            // the kernel only gives a 32-bit process a 32-bit address space.
+            if (config.address_space != ForwarderAddressSpace::Bit32 && config.address_space != ForwarderAddressSpace::Bit32NoAlias) {
+                npdm_patch.address_space = ForwarderAddressSpace::Bit32;
+            }
+        }
         R_UNLESS(patch_npdm(exefs[1].data, npdm_patch), Result_CoreUnavailable);
 
         nca_entries.emplace_back(
@@ -978,6 +1104,26 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         );
     }
 
+    // create the hbl32 programs, each with its control
+    if (has_hbl32_programs) {
+        for (const auto& [index, core_mode] : HBL32_PROGRAMS) {
+            FileEntries exefs, program_romfs, control_romfs;
+            R_TRY(build_hbl32_exefs(exefs, tid + index, core_mode, config.svc_debug_mode));
+            add_file_entry(program_romfs, HBL32_PROGRAM_FILE, hbl32_version.data(), hbl32_version.length());
+            nca_entries.emplace_back(
+                create_program_nca(tid + index, keys, exefs, program_romfs, {}, index)
+            );
+
+            auto nacp = config.nacp;
+            nacp.program_index = index;
+            add_file_entry(control_romfs, "/control.nacp", &nacp, sizeof(nacp));
+            add_file_entry(control_romfs, "/icon_AmericanEnglish.dat", config.icon);
+            nca_entries.emplace_back(
+                create_control_nca(tid + index, keys, control_romfs, index)
+            );
+        }
+    }
+
     // create meta
     NcmContentMetaHeader content_meta_header;
     NcmContentMetaKey content_meta_key;
@@ -992,6 +1138,12 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         content_meta_key = meta_entry.content_meta_key;
         content_storage_record = meta_entry.content_storage_record;
         content_meta_data = meta_entry.content_meta_data;
+    }
+
+    // see find_hbl32_program().
+    if (u64 program_id{}; R_SUCCEEDED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) && program_id == tid) {
+        forwarder_files();
+        g_forwarder_replaced = true;
     }
 
     // write ncas
@@ -1021,7 +1173,7 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
         R_TRY(ncmOpenContentMetaDatabase(&db, storage_id));
         ON_SCOPE_EXIT(ncmContentMetaDatabaseClose(&db));
 
-        R_TRY(ncmContentMetaDatabaseSet(&db, &content_meta_key, &content_meta_data, sizeof(content_meta_data)));
+        R_TRY(ncmContentMetaDatabaseSet(&db, &content_meta_key, &content_meta_data, content_meta_data.size()));
         R_TRY(ncmContentMetaDatabaseCommit(&db));
     }
 
@@ -1138,6 +1290,360 @@ auto prepare_core_launch(const std::string& nro_path, const std::string& args, C
 
     g_core_launch_pending = true;
     R_SUCCEED();
+}
+
+namespace {
+
+// hbl32's one-start files for this title: its exefs override, and the cfg
+// naming the nro ("restart" on its third line: start the title again when
+// the nro exits).
+struct Launch32Paths {
+    fs::FsPath dir;
+    fs::FsPath nsp;
+    fs::FsPath cfg;
+    // the override until it is published as nsp (a rename): while this file
+    // is there, an exefs.nsp in dir is not sphaira's.
+    fs::FsPath tmp;
+};
+
+auto launch32_paths(u64 program_id) -> Launch32Paths {
+    Launch32Paths paths;
+    std::snprintf(paths.dir.s, sizeof(paths.dir.s), "/atmosphere/contents/%016lx", program_id);
+    std::snprintf(paths.nsp.s, sizeof(paths.nsp.s), "/atmosphere/contents/%016lx/exefs.nsp", program_id);
+    std::snprintf(paths.cfg.s, sizeof(paths.cfg.s), "/switch/hbl32/next/%016lx.cfg", program_id);
+    std::snprintf(paths.tmp.s, sizeof(paths.tmp.s), "/switch/hbl32/next/%016lx.nsp", program_id);
+    return paths;
+}
+
+// before the rename: only the staged files, as an exefs.nsp in dir is not this
+// launch's. the temporary file goes last, as it is what says so.
+void discard_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
+    if (const auto rc = sd.DeleteFile(paths.cfg); R_SUCCEEDED(rc) || rc == FsError_PathNotFound) {
+        sd.DeleteFile(paths.tmp);
+    }
+    // only if empty: the title may have other mods.
+    sd.DeleteDirectory(paths.dir);
+    sd.Commit();
+}
+
+// after the rename. the override goes first. the cfg (which says the override
+// is this launch's) goes only once the override is gone: an override left
+// without it would start hbl32 with nothing to run at every start of the
+// forwarder, where with it hbl32 runs the nro again and removes the files then.
+// anything else in the folder (owner.txt, other mods) stays.
+void remove_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
+    if (const auto rc = sd.DeleteFile(paths.nsp); R_FAILED(rc) && rc != FsError_PathNotFound) {
+        log_write("32-bit launch: could not remove %s: 0x%X, keeping %s\n", paths.nsp.s, rc, paths.cfg.s);
+        sd.Commit();
+        return;
+    }
+    sd.DeleteFile(paths.cfg);
+    // only if empty: the title may have other mods.
+    sd.DeleteDirectory(paths.dir);
+    sd.Commit();
+}
+
+auto forwarder_has_hbl32_programs() -> bool {
+    return std::strtoul(forwarder_files().hbl32_program.c_str(), nullptr, 10) >= HBL32_PROGRAM_VERSION;
+}
+
+// the index of the hbl32 program to start in this title's forwarder. 0 if there
+// is none.
+auto find_hbl32_program(CpuCoreMode core_mode) -> u8 {
+    // what the romfs (of the one running) says may not be what is installed.
+    if (hosversionBefore(5,0,0) || g_forwarder_replaced || !forwarder_has_hbl32_programs()) {
+        return 0;
+    }
+    for (const auto& program : HBL32_PROGRAMS) {
+        if (program.core_mode == core_mode) {
+            return program.index;
+        }
+    }
+    return 0;
+}
+
+// true if this title's forwarder is this sphaira's, and installing it again (with
+// the same id, so in its place) would give it the hbl32 programs.
+auto can_update_forwarder() -> bool {
+    if (!App::CanSetCpuCores() || hosversionBefore(5,0,0) || g_forwarder_replaced || forwarder_has_hbl32_programs()) {
+        return false;
+    }
+
+    u64 program_id{};
+    NacpStruct nacp;
+    if (R_FAILED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) ||
+        strcasecmp(forwarder_next_nro_path().c_str(), App::GetExePath().s) ||
+        R_FAILED(nro_get_nacp(App::GetExePath(), nacp)) || !nro_is_sphaira(nacp)) {
+        return false;
+    }
+
+    // a core launch runs in place of the forwarder, with its own cores.
+    const auto& files = forwarder_files();
+    return files.redirect_path.empty() && forwarder_id(nro_add_arg_file(unquote_nro_path(files.next_nro_path)), files.next_argv) == program_id;
+}
+
+// installs this title's forwarder again, as it is: same id, name, icon and
+// options. (but for svcDebug, which is not known from here: automatic.)
+auto update_forwarder(ui::ProgressBox* pbox) -> Result {
+    u64 program_id{}, core_mask{}, aslr_size{}, alias_size{};
+    R_TRY(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0));
+    R_TRY(svcGetInfo(&core_mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0));
+    R_TRY(svcGetInfo(&aslr_size, InfoType_AslrRegionSize, CUR_PROCESS_HANDLE, 0));
+    R_TRY(svcGetInfo(&alias_size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0));
+
+    OwoConfig config{};
+    NacpStruct nacp{};
+    NcmStorageId storage_id{};
+    {
+        // closed again before the ncas are written.
+        R_TRY(title::Init());
+        ON_SCOPE_EXIT(title::Exit());
+
+        title::MetaEntries entries;
+        R_TRY(title::GetMetaEntries(program_id, entries, title::ContentFlag_Application));
+        R_UNLESS(!entries.empty(), Result_GameEmptyMetaEntries);
+        storage_id = static_cast<NcmStorageId>(entries.back().storageID);
+        R_TRY(title::GetControl(program_id, nacp, &config.icon));
+    }
+    R_TRY(nro_get_nacp(App::GetExePath(), config.nacp));
+
+    const auto& files = forwarder_files();
+    config.nro_path = unquote_nro_path(files.next_nro_path);
+    // argv is the path, then the arguments.
+    if (const auto path_size = nro_add_arg_file(config.nro_path).size() + 1; files.next_argv.size() > path_size) {
+        config.args = files.next_argv.substr(path_size);
+    }
+    for (const auto& lang : NacpLanguageEntries(nacp)) {
+        if (lang.name[0]) {
+            config.name = lang.name;
+            config.author = lang.author;
+            break;
+        }
+    }
+    config.profile_selection = nacp.startup_user_account != 0x00;
+    config.screenshot = nacp.screenshot == 0x0;
+    config.video_capture = nacp.video_capture != 0x0;
+    config.core_mode = (core_mask & utils::FourCoreMask) == utils::FourCoreMask ? CpuCoreMode::Four : CpuCoreMode::Three;
+    if (aslr_size > (1ULL << 36)) {
+        config.address_space = ForwarderAddressSpace::Bit39;
+    } else if (aslr_size > (1ULL << 32)) {
+        config.address_space = ForwarderAddressSpace::Bit36;
+    } else {
+        config.address_space = alias_size ? ForwarderAddressSpace::Bit32 : ForwarderAddressSpace::Bit32NoAlias;
+    }
+
+    log_write("updating forwarder %016lx: %s cores: %u address space: %u storage: %u\n", program_id, config.name.c_str(),
+        static_cast<u32>(config.core_mode), static_cast<u32>(config.address_space), storage_id);
+    return App::Install(pbox, config, storage_id);
+}
+
+} // namespace
+
+void offer_forwarder_update(const std::function<void()>& launch) {
+    auto& declined = App::GetApp()->m_forwarder_update_declined;
+    if (declined.Get() >= HBL32_PROGRAM_VERSION || !can_update_forwarder()) {
+        launch();
+        return;
+    }
+
+    App::Push<ui::OptionBox>(
+        "Update Sphaira's forwarder?"_i18n + "\n\n" + "32-bit homebrew will start without temporary files on the SD card."_i18n,
+        "Not now"_i18n, "Update"_i18n, 1, [&declined, launch](auto op_index){
+            if (!op_index) {
+                return;
+            }
+            if (!*op_index) {
+                declined.Set(HBL32_PROGRAM_VERSION);
+                launch();
+                return;
+            }
+
+            App::Push<ui::ProgressBox>(0, "Installing Forwarder"_i18n, "Sphaira", update_forwarder, [launch](Result rc){
+                if (R_SUCCEEDED(App::PushErrorBox(rc, "Failed to install forwarder"_i18n))) {
+                    launch();
+                }
+            });
+        }
+    );
+}
+
+static bool g_launch32_pending{};
+static Launch32Paths g_launch32_paths{};
+// the forwarder's program to start instead (0: none), and what it is passed.
+static u8 g_launch32_program{};
+static std::string g_launch32_args{};
+
+// a 32-bit nro needs a 32-bit process, which hbl32 is. when the nro exits,
+// hbl32 starts this title again, as sphaira. there are two ways to start it:
+//
+// - as another program of sphaira's forwarder, if it has them
+//   (HBL32_PROGRAMS). the system passes it the nro's path and argv, and nothing
+//   is written to the sd card.
+//
+// - otherwise (forwarders made before they were in them, system versions below
+//   5.0.0), this title restarts once as hbl32, from an exefs override on the sd
+//   card (atmosphere/contents/<id>/exefs.nsp) that hbl32 removes, with its cfg,
+//   before it loads the nro. (a location resolver redirect, as
+//   prepare_core_launch uses, can be cleared before the restart.)
+auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
+    R_UNLESS(App::CanSetCpuCores(), Result_CoreUnavailable);
+    R_UNLESS(!nro_path.empty() && !args.empty(), Result_OwoBadArgs);
+    // hbl32's own limits (g_nextNroPath and g_nextArgv).
+    R_UNLESS(nro_path.size() < FS_MAX_PATH && args.size() < 2048, Result_OwoBadArgs);
+
+    u64 program_id{};
+    R_TRY(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0));
+    R_UNLESS(program_id, Result_CoreUnavailable);
+
+    // the title starts again when the nro exits, as whatever its forwarder
+    // starts: that has to be this sphaira (not, say, an hbmenu forwarder
+    // that sphaira was started from).
+    const auto next_nro_path = forwarder_next_nro_path();
+    if (next_nro_path.empty() || strcasecmp(next_nro_path.c_str(), App::GetExePath().s)) {
+        log_write("32-bit launch: the forwarder starts %s, not %s\n", next_nro_path.c_str(), App::GetExePath().s);
+        R_THROW(Result_Nro32NeedsForwarder);
+    }
+
+    g_launch32_program = find_hbl32_program(core_mode);
+    if (g_launch32_program) {
+        log_write("32-bit launch: %016lx program index %u\n", program_id, g_launch32_program);
+        g_launch32_args = nro_path + '\n' + args + '\n';
+        g_launch32_pending = true;
+        R_SUCCEED();
+    }
+
+    g_launch32_args.clear();
+
+    FileEntries exefs;
+    R_TRY(build_hbl32_exefs(exefs, program_id, core_mode));
+
+    const auto paths = launch32_paths(program_id);
+    fs::FsNativeSd sd;
+    R_TRY(sd.GetFsOpenResult());
+
+    // an override already there (a mod) is left as it is.
+    R_UNLESS(!sd.FileExists(paths.nsp), Result_Nro32OverrideExists);
+
+    // the override is written to a temporary file, and becomes exefs.nsp only
+    // once it and the cfg are on the sd card: interrupted at any point before
+    // that, the forwarder still starts sphaira, and after it, hbl32 has its cfg.
+    const auto write_file = [&sd](const fs::FsPath& path, std::span<const u8> data) -> Result {
+        if (const auto rc = sd.DeleteFile(path); R_FAILED(rc) && rc != FsError_PathNotFound) {
+            return rc;
+        }
+        R_TRY(sd.CreateFile(path, data.size(), 0));
+        fs::File f;
+        R_TRY(sd.OpenFile(path, FsOpenMode_Write, &f));
+        return f.Write(0, data.data(), data.size(), FsWriteOption_Flush);
+    };
+
+    const auto write_files = [&]() -> Result {
+        const auto cfg = nro_path + '\n' + args + "\nrestart\n";
+        R_TRY(sd.CreateDirectoryRecursively("/switch/hbl32/next"));
+        R_TRY(write_file(paths.tmp, build_pfs0(exefs)));
+        R_TRY(write_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()}));
+        R_TRY(sd.CreateDirectoryRecursively(paths.dir));
+        return sd.Commit();
+    };
+    if (const auto rc = write_files(); R_FAILED(rc)) {
+        log_write("32-bit launch: could not write %s and %s: 0x%X\n", paths.tmp.s, paths.cfg.s, rc);
+        discard_launch32_files(sd, paths);
+        return rc;
+    }
+
+    // a rename does not replace: it fails if there is an exefs.nsp by now.
+    if (const auto rc = sd.RenameFile(paths.tmp, paths.nsp); R_FAILED(rc)) {
+        log_write("32-bit launch: could not publish %s: 0x%X\n", paths.nsp.s, rc);
+        discard_launch32_files(sd, paths);
+        return rc == FsError_PathAlreadyExists ? Result_Nro32OverrideExists : rc;
+    }
+    if (const auto rc = sd.Commit(); R_FAILED(rc)) {
+        log_write("32-bit launch: could not commit %s: 0x%X\n", paths.nsp.s, rc);
+        remove_launch32_files(sd, paths);
+        return rc;
+    }
+
+    // the restart itself is asked for at the end of sphaira's exit
+    // (finish_32bit_launch).
+    log_write("32-bit launch: %016lx exefs override, cfg %s\n", program_id, paths.cfg.s);
+    g_launch32_paths = paths;
+    g_launch32_pending = true;
+    R_SUCCEED();
+}
+
+// the last step of sphaira's exit, with the exit lock (held since start)
+// released only after the restart is asked for, as hbl32 comes back: the
+// system then ends this process and starts the title in front. asked for
+// earlier, the system waits through sphaira's exit on the lock, showing
+// "closing software"; ending the process right after the unlock shows an
+// error instead.
+void finish_32bit_launch() {
+    if (!g_launch32_pending) {
+        return;
+    }
+
+    if (g_launch32_program) {
+        // the system ends this process, and this only returns if it failed. no
+        // restart of the title is asked for here, so the lock can go first.
+        appletUnlockExit();
+        const auto rc = appletExecuteProgram(g_launch32_program, g_launch32_args.data(), g_launch32_args.size());
+        log_write("32-bit launch: could not start program index %u: 0x%X\n", g_launch32_program, rc);
+        appletLockExit();
+        return;
+    }
+
+    if (R_FAILED(appletRequestLaunchApplication(0, nullptr))) {
+        fs::FsNativeSd sd;
+        if (R_SUCCEEDED(sd.GetFsOpenResult())) {
+            remove_launch32_files(sd, g_launch32_paths);
+        }
+        return;
+    }
+
+    appletUnlockExit();
+    for (int i = 0; i < 50; i++) {
+        svcSleepThread(100'000'000ULL);
+    }
+    svcExitProcess();
+}
+
+// sphaira started again with the files still there: hbl32 never ran (the
+// override was not used). remove them, or the next start would be hbl32's.
+void cleanup_32bit_launch() {
+    u64 program_id{};
+    if (R_FAILED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) || !program_id) {
+        return;
+    }
+
+    const auto paths = launch32_paths(program_id);
+    fs::FsNativeSd sd;
+    std::vector<u8> cfg;
+    if (R_FAILED(sd.GetFsOpenResult())) {
+        return;
+    }
+
+    // only a temporary file known to be missing says the override was
+    // published: on any other error, whose exefs.nsp it is is not known.
+    FsDirEntryType type;
+    if (const auto rc = sd.GetEntryType(paths.tmp, &type); R_FAILED(rc) && rc != FsError_PathNotFound) {
+        log_write("32-bit launch: could not check %s: 0x%X, no cleanup\n", paths.tmp.s, rc);
+        return;
+    } else if (R_SUCCEEDED(rc)) {
+        log_write("32-bit launch: interrupted before %s, removing %s and %s\n", paths.nsp.s, paths.cfg.s, paths.tmp.s);
+        discard_launch32_files(sd, paths);
+        return;
+    }
+    if (R_FAILED(sd.read_entire_file(paths.cfg, cfg))) {
+        return;
+    }
+
+    const std::string_view text{reinterpret_cast<const char*>(cfg.data()), cfg.size()};
+    if (!text.contains("\nrestart")) {
+        return;
+    }
+
+    log_write("32-bit launch: hbl32 did not run, removing %s and %s\n", paths.cfg.s, paths.nsp.s);
+    remove_launch32_files(sd, paths);
 }
 
 auto core_launch_pending() -> bool {

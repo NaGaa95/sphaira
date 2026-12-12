@@ -596,6 +596,12 @@ Result GetSupportedLanguageFlag(u64 app_id, u32* out) {
     R_SUCCEED();
 }
 
+Result GetControl(u64 app_id, NacpStruct& nacp, std::vector<u8>* icon) {
+    R_TRY(LoadControlNacp(app_id, nacp, icon));
+    NormalizeNacpLangData(nacp);
+    R_SUCCEED();
+}
+
 auto GetNcmCs(u8 storage_id) -> NcmContentStorage& {
     return GetNcmEntry(storage_id).cs;
 }

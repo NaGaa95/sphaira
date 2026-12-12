@@ -131,6 +131,9 @@
   "Restart": "Restart",
   "Installing Forwarder": "Installing Forwarder",
   "Failed to install forwarder": "Failed to install forwarder",
+  "Update Sphaira's forwarder?": "Update Sphaira's forwarder?",
+  "32-bit homebrew will start without temporary files on the SD card.": "32-bit homebrew will start without temporary files on the SD card.",
+  "Not now": "Not now",
   "Installed!": "Installed!",
   "Warning! Logs are enabled, Sphaira will run slowly!": "Warning! Logs are enabled, Sphaira will run slowly!",
   "Audio disabled due to suspended game": "Audio disabled due to suspended game",
@@ -667,6 +670,7 @@
   "Profile Selection": "Profile Selection",
   "Create Forwarder": "Create Forwarder",
   "36-bit (Default)": "36-bit (Default)",
+  "32-bit (Default)": "32-bit (Default)",
   "39-bit": "39-bit",
   "The title and icon must be non-empty!": "The title and icon must be non-empty!",
   "Name": "Name",
@@ -1424,5 +1428,11 @@
   "ABI warning: compatibility issues": "ABI warning: compatibility issues",
   "Shows a warning for homebrew built for an older ABI. These applications may have compatibility issues.": "Shows a warning for homebrew built for an older ABI. These applications may have compatibility issues.",
   "Installing is not supported on Switch 2": "Installing is not supported on Switch 2",
-  "Installed: %zu  |  Failed: %zu": "Installed: %zu  |  Failed: %zu"
+  "Installed: %zu  |  Failed: %zu": "Installed: %zu  |  Failed: %zu",
+  "Not enough memory to decompress this NCZ in Applet Mode. Launch Sphaira by holding R on a game or via a forwarder.": "Not enough memory to decompress this NCZ in Applet Mode. Launch Sphaira by holding R on a game or via a forwarder.",
+  "Not enough memory to decompress this NCZ. It may use a compression window that is too large.": "Not enough memory to decompress this NCZ. It may use a compression window that is too large.",
+  "Forwarders without NROs": "Forwarders without NROs",
+  "No forwarders without NROs": "No forwarders without NROs",
+  "hb_orphan_forwarders_info": "Forwarders (32 and 64-bit) whose NRO is no longer on the SD card.",
+  "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).": "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore)."
 }

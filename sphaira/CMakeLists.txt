@@ -146,6 +146,7 @@ add_executable(sphaira
     source/i18n.cpp
     source/threaded_file_transfer.cpp
     source/title_info.cpp
+    source/exefs32.cpp
     source/minizip_helper.cpp
     source/msp.cpp
     source/nx_versions.cpp

@@ -353,6 +353,12 @@ auto InstallTheme(ProgressBox* pbox, const ThemeInstallRequest& request, std::ve
     // 3. extract the zip
     nxtheme_paths.clear();
     if (!pbox->ShouldExit()) {
+        // remove files from a previous download of this pack, themezer may have
+        // renamed the files inside the zip, which would leave duplicates behind.
+        // this is done after the download succeeded, so a failed download keeps the old files.
+        fs.DeleteDirectoryRecursively(dir_path);
+        fs.CreateDirectoryRecursively(dir_path);
+
         R_TRY(thread::TransferUnzipAll(pbox, zip_out, &fs, dir_path, [&nxtheme_paths](const fs::FsPath& name, fs::FsPath& path){
             // just in case theme packs start adding invalid entries.
             if (!path.ends_with(".nxtheme")) {

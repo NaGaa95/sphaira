@@ -37,6 +37,7 @@ ProgressBox::ProgressBox(int image, const std::string& action, const std::string
     SetAction(Button::B, Action{[this](){
         App::Push<OptionBox>("Are you sure you wish to cancel?"_i18n, "No"_i18n, "Yes"_i18n, 1, [this](auto op_index){
             if (op_index && *op_index) {
+                m_cancelled = true;
                 RequestExit();
                 SetPop();
             }
@@ -111,6 +112,7 @@ void ProgressBox::SetHideAction(const std::function<void()>& on_hide) {
     SetAction(Button::X, Action{[this](){
         App::Push<OptionBox>("Are you sure you wish to cancel?"_i18n, "No"_i18n, "Yes"_i18n, 1, [this](auto op_index){
             if (op_index && *op_index) {
+                m_cancelled = true;
                 RequestExit();
                 SetPop();
             }
@@ -189,7 +191,7 @@ auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
     nvgIntersectScissor(vg, GetX(), GetY(), GetW(), GetH());
 
     if (image) {
-        gfx::drawImage(vg, GetX() + 25, GetY() + 25, 120, 120, image, 5);
+        gfx::drawImage(vg, GetX() + 25, GetY() + 25, 120, 120, image, gfx::ICON_RADIUS);
     }
 
     // shapes.
@@ -357,6 +359,10 @@ void ProgressBox::RequestExit() {
 
 auto ProgressBox::ShouldExit() -> bool {
     return m_stop_source.stop_requested();
+}
+
+auto ProgressBox::WasCancelled() const -> bool {
+    return m_cancelled;
 }
 
 auto ProgressBox::ShouldExitResult() -> Result {

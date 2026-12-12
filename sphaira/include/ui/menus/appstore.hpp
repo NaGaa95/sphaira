@@ -236,6 +236,7 @@ private:
     LazyImage m_get{};
     LazyImage m_local{};
     LazyImage m_installed{};
+    LazyImage m_installed_s2{};
     ImageDownloadState m_repo_download_state{ImageDownloadState::None};
     std::unique_ptr<List> m_list{};
 

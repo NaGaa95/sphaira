@@ -98,6 +98,9 @@ void userAppExit(void) {
     }
 
     sphaira::App::SetBoostMode(false);
+    // a 32-bit launch ends here (when it was set up).
+    sphaira::finish_32bit_launch();
+    log_file_exit();
     appletUnlockExit();
 
     if (sphaira::core_launch_pending()) {

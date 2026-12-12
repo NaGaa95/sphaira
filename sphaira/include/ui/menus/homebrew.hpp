@@ -6,6 +6,7 @@
 #include "fs.hpp"
 #include "option.hpp"
 #include "owo.hpp"
+#include "exefs32.hpp"
 
 namespace sphaira::ui::menu::homebrew {
 
@@ -73,6 +74,14 @@ private:
     void FreeEntries();
     void OnLayoutChange();
     void DisplayOptions();
+    void Show32BitPrograms();
+    // finds the installed forwarders in a progress box, then done(rc, forwarders).
+    void ScanForwarders(const std::function<void(Result, const std::vector<exefs32::Forwarder>&)>& done);
+    void ShowForwardersWithoutNro(const std::vector<exefs32::Forwarder>& forwarders);
+    void DeleteForwarders(const std::vector<exefs32::Forwarder>& forwarders);
+    // deletes the nro and its 32-bit programs, after asking about its forwarders.
+    void DeleteNro(const fs::FsPath& nro, const std::vector<exefs32::Override>& programs, const std::vector<exefs32::Forwarder>& forwarders);
+    void DeleteNroPrograms(const std::vector<exefs32::Override>& programs, const std::vector<exefs32::Forwarder>& forwarders, bool delete_forwarders);
 
     auto IsStarEnabled() -> bool {
         return m_sort.Get() >= SortType_UpdatedStar;
@@ -84,6 +93,8 @@ private:
     static constexpr inline const char* INI_SECTION = "homebrew";
 
     std::vector<NroEntry> m_entries{};
+    // 32-bit programs installed over titles (atmosphere/contents/<id>/exefs.nsp).
+    std::vector<exefs32::Override> m_exefs32{};
     std::vector<u32> m_entries_index[Filter_MAX]{};
     std::span<u32> m_entries_current{};
 

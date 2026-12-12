@@ -101,6 +101,7 @@ constexpr const u8 DEFAULT_IMAGE_DATA[]{
 
 struct ThemeData {
     fs::FsPath music_path{};
+    std::string cursor_style{};
     std::string elements[ThemeEntryID_MAX]{};
 };
 
@@ -570,6 +571,8 @@ void LoadThemeInternal(ThemeMeta meta, ThemeData& theme_data, int inherit_level 
         if (!std::strcmp(Section, "theme")) {
             if (!std::strcmp(Key, "music")) {
                 theme_data->music_path = Value;
+            } else if (!std::strcmp(Key, "cursor_style")) {
+                theme_data->cursor_style = Value;
             } else {
                 for (auto& e : THEME_ENTRIES) {
                     if (!std::strcmp(Key, e.label)) {
@@ -1207,6 +1210,10 @@ auto App::Install(OwoConfig& config) -> Result {
 }
 
 auto App::Install(ui::ProgressBox* pbox, OwoConfig& config) -> Result {
+    return Install(pbox, config, GetInstallSdEnable() ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser);
+}
+
+auto App::Install(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
     config.nro_path = nro_add_arg_file(config.nro_path);
     if (config.icon.empty()) {
         config.icon.assign(std::begin(DEFAULT_IMAGE_DATA), std::end(DEFAULT_IMAGE_DATA));
@@ -1221,7 +1228,7 @@ auto App::Install(ui::ProgressBox* pbox, OwoConfig& config) -> Result {
         g_app->m_fs->read_entire_file("/config/sphaira/logo/StartupMovie.gif", config.gif);
     }
 
-    return install_forwarder(pbox, config, GetInstallSdEnable() ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser);
+    return install_forwarder(pbox, config, storage_id);
 }
 
 auto App::IsEmummc() -> bool {
@@ -1660,6 +1667,8 @@ void DrawElement(float x, float y, float w, float h, ThemeEntryID id) {
 
 void DrawElement(const Vec4& v, ThemeEntryID id) {
     const auto& e = g_app->m_theme.elements[id];
+    // grid cards get the same rounded corners as the cursor.
+    const float rounded = id == ThemeEntryID_GRID ? ui::gfx::CURSOR_RADIUS : 0.F;
 
     switch (e.type) {
         case ElementType::None: {
@@ -1672,10 +1681,10 @@ void DrawElement(const Vec4& v, ThemeEntryID id) {
                     paint.innerColor = g_app->m_theme.GetColour(ThemeEntryID_ICON_COLOUR);
                 }
             }
-            ui::gfx::drawRect(g_app->vg, v, paint);
+            ui::gfx::drawRect(g_app->vg, v, paint, rounded);
         } break;
         case ElementType::Colour: {
-            ui::gfx::drawRect(g_app->vg, v, e.colour);
+            ui::gfx::drawRect(g_app->vg, v, e.colour, rounded);
         } break;
     }
 }
@@ -1762,6 +1771,7 @@ void App::LoadTheme(const ThemeMeta& meta) {
     theme_data.music_path = m_default_music.Get();
     LoadThemeInternal(meta, theme_data);
     m_theme.meta = meta;
+    m_theme.cursor_style = !strcasecmp(theme_data.cursor_style.c_str(), "switch2") ? CursorStyle::Switch2 : CursorStyle::Default;
 
     if (R_SUCCEEDED(romfsInit())) {
         ON_SCOPE_EXIT(romfsExit());
@@ -1927,6 +1937,7 @@ App::App(const char* argv0) {
             else if (app->m_theme_path.LoadFrom(Key, Value)) {}
             else if (app->m_theme_music.LoadFrom(Key, Value)) {}
             else if (app->m_show_ip_addr.LoadFrom(Key, Value)) {}
+            else if (app->m_forwarder_update_declined.LoadFrom(Key, Value)) {}
             else if (app->m_language.LoadFrom(Key, Value)) {}
             else if (app->m_center_menu.LoadFrom(Key, Value)) {}
             else if (app->m_left_menu.LoadFrom(Key, Value)) {}
@@ -2243,6 +2254,9 @@ App::App(const char* argv0) {
                 if (loader_info_size >= 8 && !std::memcmp(envGetLoaderInfo(), "sphaira", 7)) {
                     log_write("launching from sphaira created forwarder\n");
                     m_is_launched_via_sphaira_forwader = true;
+                    if (platform::SupportsForwarders && IsApplication()) {
+                        cleanup_32bit_launch();
+                    }
                 } else {
                     log_write("launching from unknown forwader: %.*s size: %zu\n", (int)loader_info_size, envGetLoaderInfo(), loader_info_size);
                 }
@@ -3370,7 +3384,6 @@ App::~App() {
 
     if (App::GetLogEnable()) {
         log_write("closing log\n");
-        log_file_exit();
     }
 }
 

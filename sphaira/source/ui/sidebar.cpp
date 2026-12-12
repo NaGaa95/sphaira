@@ -61,7 +61,7 @@ void SidebarEntryBase::Draw(NVGcontext* vg, Theme* theme, const Vec4& root_pos, 
             nvgTextBoxBounds(vg, 0, 0, end_w, info.c_str(), nullptr, bounds);
             info_box.h = pad_after_title + info_pad * 2 + bounds[3] - bounds[1];
 
-            gfx::drawRect(vg, info_box, theme->GetColour(ThemeEntryID_SIDEBAR), 5);
+            gfx::drawRect(vg, info_box, theme->GetColour(ThemeEntryID_SIDEBAR), gfx::CURSOR_RADIUS);
 
             float y = info_box.y + info_pad;
             m_scolling_info_title.Draw(vg, true, x, y, end_w, title_font_size, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), m_title.c_str());

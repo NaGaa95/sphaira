@@ -45,6 +45,7 @@ public:
     , m_show_author{config.show_author}
     , m_show_version{config.show_version}
     , m_show_forwarder_options{config.show_forwarder_options}
+    , m_is_32bit{config.is_32bit}
     , m_on_create{std::move(config.on_create)} {
         SetActions(
             std::make_pair(Button::A, Action{"Select"_i18n, [this](){ Activate(); }}),
@@ -269,6 +270,12 @@ private:
                 m_values.profile_selection = !m_values.profile_selection;
                 break;
             case Row::AddressSpace:
+                if (m_is_32bit) {
+                    // a 32-bit process only has the 32-bit address spaces.
+                    m_values.address_space = m_values.address_space == ForwarderAddressSpace::Bit32
+                        ? ForwarderAddressSpace::Bit32NoAlias : ForwarderAddressSpace::Bit32;
+                    break;
+                }
                 switch (m_values.address_space) {
                     case ForwarderAddressSpace::Bit36: m_values.address_space = ForwarderAddressSpace::Bit39; break;
                     case ForwarderAddressSpace::Bit39: m_values.address_space = ForwarderAddressSpace::Bit32; break;
@@ -430,7 +437,7 @@ private:
                 switch (m_values.address_space) {
                     case ForwarderAddressSpace::Bit36: return "36-bit (Default)"_i18n;
                     case ForwarderAddressSpace::Bit39: return "39-bit"_i18n;
-                    case ForwarderAddressSpace::Bit32: return "32-bit"_i18n;
+                    case ForwarderAddressSpace::Bit32: return m_is_32bit ? "32-bit (Default)"_i18n : "32-bit"_i18n;
                     case ForwarderAddressSpace::Bit32NoAlias: return "32-bit (no alias)"_i18n;
                 }
                 return {};
@@ -459,6 +466,7 @@ private:
     const bool m_show_author;
     const bool m_show_version;
     const bool m_show_forwarder_options;
+    const bool m_is_32bit;
     const CreateCallback m_on_create;
     std::vector<Row> m_rows;
     std::unique_ptr<List> m_list;

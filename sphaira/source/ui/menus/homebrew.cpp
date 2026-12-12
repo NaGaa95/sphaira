@@ -17,6 +17,8 @@
 #include "utils/core.hpp"
 
 #include "owo.hpp"
+#include "exefs32.hpp"
+#include "title_info.hpp"
 #include "defines.hpp"
 #include "i18n.hpp"
 #include "image.hpp"
@@ -208,10 +210,17 @@ Menu::Menu(u32 flags) : grid::Menu{"Homebrew"_i18n, flags} {
             if (m_entries_current.empty()) {
                 return;
             }
-            const auto rc = App::CanSetCpuCores()
-                ? nro_launch(GetEntry().path, {}, GetEntry().hbini.core_mode)
-                : nro_launch(GetEntry().path);
-            App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+            const auto launch = [path = GetEntry().path, core_mode = GetEntry().hbini.core_mode](){
+                const auto rc = App::CanSetCpuCores()
+                    ? nro_launch(path, {}, core_mode)
+                    : nro_launch(path);
+                App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+            };
+            if (GetEntry().is_32bit) {
+                offer_forwarder_update(launch);
+            } else {
+                launch();
+            }
         }}),
         std::make_pair(Button::X, Action{"Options"_i18n, [this](){
             DisplayOptions();
@@ -243,6 +252,14 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     }
 
     MenuBase::Update(controller, touch);
+    const auto layout = std::clamp<s64>(m_layout.Get(), grid::LayoutType_List, grid::LayoutType_GridPreview);
+    auto index = m_index;
+    if (layout == grid::LayoutType_GridPreview &&
+        StepGridHorizontally(*m_list, *controller, index, m_entries_current.size())) {
+        SetIndex(index);
+        return;
+    }
+
     m_list->OnUpdate(controller, touch, m_index, m_entries_current.size(), [this](bool touch, auto i) {
         if (touch && m_index == i) {
             FireAction(Button::A);
@@ -310,8 +327,11 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
         const auto selected = pos == m_index;
         const auto image = e.image > 0 || (e.icon_size && e.icon_offset)
             ? e.image : App::GetDefaultImage();
-        const auto image_v = DrawEntry(vg, theme, layout, v, selected, image,
-            name.c_str(), e.GetAuthor(), e.GetDisplayVersion());
+        std::string version = e.GetDisplayVersion();
+        if (e.Is32Bit()) {
+            version = version.empty() ? "32-bit"_i18n : version + " | " + "32-bit"_i18n;
+        }
+        const auto image_v = DrawEntry(vg, theme, layout, v, selected, image, name.c_str(), e.GetAuthor(), version.c_str());
         if (show_abi_warning && e.HasAbiWarning()) {
             const auto size = std::clamp(image_v.w * 0.16f, 20.f, 28.f);
             gfx::drawWarning(vg, v.x + v.w - size - 6.f,
@@ -420,6 +440,19 @@ void Menu::ScanHomebrew() {
         SCOPED_TIMESTAMP("nro scan");
         m_entries = ScanNroCatalogInternal();
 
+    }
+
+    // 32-bit programs, and the nros whose forwarder they are installed over.
+    m_exefs32.clear();
+    if constexpr (platform::HasAtmosphere) {
+        SCOPED_TIMESTAMP("exefs32 scan");
+        if (R_FAILED(exefs32::Scan(m_exefs32))) {
+            m_exefs32.clear();
+        }
+
+        for (auto& e : m_entries) {
+            e.exefs32_count = exefs32::OwnedBy(e.path, m_exefs32).size();
+        }
     }
 
     struct IniUser {
@@ -668,6 +701,10 @@ void Menu::ShowForwarderForm(const fs::FsPath& path, std::vector<u8> icon) {
     editor.values.version = nacp.display_version;
     editor.values.icon = std::move(icon);
     editor.icon_source = "NRO Icon"_i18n;
+    editor.is_32bit = nro.is_32bit;
+    if (nro.is_32bit) {
+        editor.values.address_space = ForwarderAddressSpace::Bit32;
+    }
     editor.on_create = [path, nacp](const forwarder::Values& values) mutable {
         OwoConfig config{};
         config.nro_path = path.toString();
@@ -689,6 +726,395 @@ void Menu::ShowForwarderForm(const fs::FsPath& path, std::vector<u8> icon) {
         return true;
     };
     forwarder::Show(std::move(editor));
+}
+
+// the HOME Menu icon of an installed title, for a confirmation box, which frees
+// it (0 if it has none).
+static auto TitleIcon(u64 id) -> int {
+    if (R_FAILED(title::Init())) {
+        return 0;
+    }
+    ON_SCOPE_EXIT(title::Exit());
+
+    const auto result = title::Get(id);
+    if (!result || result->icon.empty()) {
+        return 0;
+    }
+
+    const auto image = ImageLoadFromMemory(result->icon, ImageFlag_JPEG);
+    if (image.data.empty()) {
+        return 0;
+    }
+    return nvgCreateImageRGBA(App::GetVg(), image.w, image.h, 0, image.data.data());
+}
+
+// every item a "delete all" would delete, each set to Delete; the ones set to
+// Keep stay. Delete at the top asks, then on_delete(the indices set to Delete).
+static void ShowDeleteList(const std::string& title, const std::string& question,
+    const std::vector<std::pair<std::string, std::string>>& items,
+    const std::function<void(const std::vector<size_t>&)>& on_delete) {
+    auto options = std::make_unique<Sidebar>(title, Sidebar::Side::RIGHT);
+    ON_SCOPE_EXIT(App::Push(std::move(options)));
+
+    auto marked = std::make_shared<std::vector<bool>>(items.size(), true);
+    options->Add<SidebarEntryCallback>("Delete"_i18n, [question, marked, on_delete](){
+        std::vector<size_t> chosen;
+        for (size_t i = 0; i < marked->size(); i++) {
+            if ((*marked)[i]) {
+                chosen.emplace_back(i);
+            }
+        }
+
+        if (chosen.empty()) {
+            App::Notify("Nothing is set to Delete"_i18n);
+            return;
+        }
+
+        App::Push<OptionBox>(
+            question + "\n\n" + std::to_string(chosen.size()) + " / " + std::to_string(marked->size()),
+            "Back"_i18n, "Delete"_i18n, 1, [chosen, on_delete](auto op_index){
+                if (op_index && *op_index) {
+                    on_delete(chosen);
+                }
+            }
+        );
+    });
+
+    for (size_t i = 0; i < items.size(); i++) {
+        options->Add<SidebarEntryBool>(items[i].first, true, [marked, i](bool& v_out){
+            (*marked)[i] = v_out;
+        }, items[i].second, "Delete"_i18n, "Keep"_i18n);
+    }
+}
+
+void Menu::Show32BitPrograms() {
+    auto options = std::make_unique<Sidebar>("32-bit Programs"_i18n, Sidebar::Side::RIGHT);
+    ON_SCOPE_EXIT(App::Push(std::move(options)));
+
+    // for the names of the titles they are installed over.
+    const auto title_rc = title::Init();
+    ON_SCOPE_EXIT(
+        if (R_SUCCEEDED(title_rc)) {
+            title::Exit();
+        }
+    );
+
+    struct Item {
+        exefs32::Override e;
+        std::string name;
+        std::string info;
+        // its title is not installed, so it cannot start.
+        bool leftover;
+    };
+    std::vector<Item> items;
+
+    // the titles on the HOME Menu (an archived one too).
+    std::vector<u64> installed;
+    const auto records_rc = R_SUCCEEDED(title_rc) ? title::ForEachApplicationRecord([&installed](std::span<const NsApplicationRecord> records) {
+        for (const auto& r : records) {
+            installed.emplace_back(r.application_id);
+        }
+    }) : title_rc;
+
+    for (const auto& e : m_exefs32) {
+        Item item{e};
+
+        // the title it is installed over (the forwarder's name is its nro's).
+        if (R_SUCCEEDED(records_rc)) {
+            item.leftover = std::ranges::find(installed, e.id) == installed.end();
+            if (!item.leftover) {
+                item.name = title::GetEnglishTitleName(e.id);
+            }
+        }
+
+        item.info = e.path.toString();
+        const auto nro = std::ranges::find_if(m_entries, [&e](const auto& nro) {
+            const auto owned = exefs32::OwnedBy(nro.path, {e});
+            return !owned.empty();
+        });
+        if (nro != m_entries.end()) {
+            item.info += "\n\n" + i18n::Reorder("Installed by ", nro->path.toString());
+        } else if (!e.owner.empty()) {
+            item.info += "\n\n" + i18n::Reorder("Installed by ", e.owner) + " " + "(not found)"_i18n;
+        } else if (const auto guess = exefs32::GuessNro(e); !guess.empty()) {
+            item.info += "\n\n" + i18n::Reorder("Forwarder of ", guess) + " " + "(not found)"_i18n;
+        }
+
+        if (item.leftover) {
+            item.info += "\n\n" + "Its title is not installed."_i18n;
+        }
+
+        if (item.name.empty()) {
+            if (nro != m_entries.end()) {
+                item.name = nro->GetName();
+            } else {
+                // the program's own name, from its main.npdm, and the id.
+                char id[0x11];
+                std::snprintf(id, sizeof(id), "%016lX", e.id);
+                item.name = e.npdm_name[0] ? std::string{e.npdm_name} : std::string{id};
+                item.info = std::string{id} + "\n" + item.info;
+            }
+        }
+
+        items.emplace_back(std::move(item));
+    }
+
+    // the leftovers first: those are the ones to delete.
+    std::ranges::stable_partition(items, [](const auto& item) { return item.leftover; });
+
+    std::vector<exefs32::Override> leftovers;
+    std::vector<std::pair<std::string, std::string>> leftover_items;
+    for (const auto& item : items) {
+        if (item.leftover) {
+            leftovers.emplace_back(item.e);
+            leftover_items.emplace_back(item.name, item.info);
+        }
+    }
+
+    if (leftovers.size() > 1) {
+        options->Add<SidebarEntryCallback>("Delete Leftovers"_i18n, [this, leftovers, leftover_items](){
+            ShowDeleteList("Delete Leftovers"_i18n, "Delete the selected 32-bit programs?"_i18n, leftover_items,
+                [this, leftovers](const auto& chosen){
+                    Result rc{};
+                    for (const auto i : chosen) {
+                        if (const auto e_rc = exefs32::Delete(leftovers[i]); R_FAILED(e_rc) && R_SUCCEEDED(rc)) {
+                            rc = e_rc;
+                        }
+                    }
+                    ScanHomebrew();
+                    App::PopToMenu();
+                    App::PushErrorBox(rc, "Failed to delete the 32-bit program"_i18n);
+                    if (R_SUCCEEDED(rc)) {
+                        App::Notify("Delete successfull!"_i18n);
+                    }
+                });
+        }, "The 32-bit programs whose title is not installed: they cannot start."_i18n);
+    }
+
+    for (const auto& item : items) {
+        options->Add<SidebarEntryCallback>(item.name, [this, e = item.e, name = item.name, leftover = item.leftover](){
+            App::Push<OptionBox>(
+                i18n::Reorder("Delete the 32-bit program of ", name) + "?\n\n" + e.path.toString(),
+                "Back"_i18n, "Delete"_i18n, 1, [this, e](auto op_index){
+                    if (op_index && *op_index) {
+                        const auto rc = exefs32::Delete(e);
+                        ScanHomebrew();
+                        App::PopToMenu();
+                        App::PushErrorBox(rc, "Failed to delete the 32-bit program"_i18n);
+                    }
+                }, leftover ? 0 : TitleIcon(e.id), true
+            );
+        }, item.info);
+    }
+}
+
+void Menu::ScanForwarders(const std::function<void(Result, const std::vector<exefs32::Forwarder>&)>& done) {
+    std::vector<fs::FsPath> nros;
+    for (const auto& e : m_entries) {
+        nros.emplace_back(e.path);
+    }
+
+    auto found = std::make_shared<std::vector<exefs32::Forwarder>>();
+    // the box, for done: it runs from the box's destructor, so the box is still there.
+    auto box = std::make_shared<ProgressBox*>();
+    auto pbox = std::make_unique<ProgressBox>(0, "Scanning "_i18n, "Forwarders"_i18n, [nros, programs = m_exefs32, found](auto pbox) -> Result {
+        R_TRY(title::Init());
+        ON_SCOPE_EXIT(title::Exit());
+
+        return exefs32::ScanForwarders(nros, programs, *found, [pbox](s64 done, s64 total) {
+            pbox->UpdateTransfer(done, total);
+            return pbox->ShouldExitResult();
+        });
+    }, [found, done, box](Result rc) {
+        // Yes on the cancel prompt is a cancel, even if the scan finished while it was open.
+        if (R_SUCCEEDED(rc) && *box && (*box)->WasCancelled()) {
+            rc = Result_TransferCancelled;
+        }
+        done(rc, *found);
+    });
+    *box = pbox.get();
+    App::Push(std::move(pbox));
+}
+
+void Menu::DeleteNro(const fs::FsPath& nro, const std::vector<exefs32::Override>& programs, const std::vector<exefs32::Forwarder>& forwarders) {
+    if (R_FAILED(fs::FsNativeSd().DeleteFile(nro))) {
+        return;
+    }
+
+    if (forwarders.empty()) {
+        DeleteNroPrograms(programs, forwarders, false);
+        return;
+    }
+
+    auto buf = forwarders.size() == 1 ? "Delete its forwarder too?"_i18n : "Delete its forwarders too?"_i18n;
+    buf += "\n";
+    for (size_t i = 0; i < forwarders.size(); i++) {
+        if (i == 6) {
+            buf += "\n...";
+            break;
+        }
+        if (forwarders[i].name.empty()) {
+            char id[0x11];
+            std::snprintf(id, sizeof(id), "%016lX", forwarders[i].id);
+            buf += "\n" + std::string{id};
+        } else {
+            buf += "\n" + forwarders[i].name;
+        }
+    }
+
+    // one forwarder: its icon, else the nro's (still loaded).
+    const auto icon = forwarders.size() == 1 ? TitleIcon(forwarders[0].id) : 0;
+    App::Push<OptionBox>(
+        buf,
+        "Keep"_i18n, "Delete"_i18n, 1, [this, programs, forwarders](auto op_index){
+            DeleteNroPrograms(programs, forwarders, op_index && *op_index);
+        }, icon ? icon : GetEntry().image, icon != 0
+    );
+}
+
+void Menu::DeleteNroPrograms(const std::vector<exefs32::Override>& programs, const std::vector<exefs32::Forwarder>& forwarders, bool delete_forwarders) {
+    const auto finish = [this](Result rc) {
+        // todo: remove from list using real index here.
+        FreeEntry(App::GetVg(), GetEntry());
+        ScanHomebrew();
+        // m_entries.erase(m_entries.begin() + m_index);
+        // SetIndex(m_index ? m_index - 1 : 0);
+        App::PopToMenu();
+        if (rc != Result_TransferCancelled) {
+            App::PushErrorBox(rc, "Delete failed!"_i18n);
+        }
+    };
+
+    // a forwarder that stays keeps its owner.txt, so that it can be found
+    // later as a forwarder whose nro is gone.
+    const auto delete_programs = [programs, forwarders, delete_forwarders]() -> Result {
+        Result rc{};
+        for (const auto& e : programs) {
+            const auto over_forwarder = std::ranges::any_of(forwarders, [&e](const auto& f) { return f.id == e.id; });
+            if (over_forwarder && delete_forwarders) {
+                continue;
+            }
+            if (const auto e_rc = exefs32::Delete(e, over_forwarder); R_FAILED(e_rc) && R_SUCCEEDED(rc)) {
+                rc = e_rc;
+            }
+        }
+        return rc;
+    };
+
+    if (!delete_forwarders || forwarders.empty()) {
+        finish(delete_programs());
+        return;
+    }
+
+    App::Push<ProgressBox>(0, "Deleting"_i18n, "", [forwarders, delete_programs](auto pbox) -> Result {
+        R_TRY(title::Init());
+        ON_SCOPE_EXIT(title::Exit());
+
+        // the programs first: a cancel only leaves forwarders, which are found
+        // later as forwarders without their nro.
+        R_TRY(delete_programs());
+
+        for (s64 i = 0; i < std::ssize(forwarders); i++) {
+            R_TRY(pbox->ShouldExitResult());
+            pbox->SetTitle(forwarders[i].name);
+            pbox->UpdateTransfer(i + 1, std::ssize(forwarders));
+            R_TRY(exefs32::DeleteForwarder(forwarders[i]));
+        }
+        R_SUCCEED();
+    }, finish);
+}
+
+void Menu::DeleteForwarders(const std::vector<exefs32::Forwarder>& forwarders) {
+    auto kept = std::make_shared<s64>(0);
+    App::Push<ProgressBox>(0, "Deleting"_i18n, "", [forwarders, kept](auto pbox) -> Result {
+        R_TRY(title::Init());
+        ON_SCOPE_EXIT(title::Exit());
+
+        for (s64 i = 0; i < std::ssize(forwarders); i++) {
+            R_TRY(pbox->ShouldExitResult());
+            pbox->SetTitle(forwarders[i].name);
+            pbox->UpdateTransfer(i + 1, std::ssize(forwarders));
+
+            // its nro may be back since the scan: then it stays.
+            bool missing{};
+            R_TRY(exefs32::NroMissing(forwarders[i].nro, missing));
+            if (!missing) {
+                (*kept)++;
+                continue;
+            }
+            R_TRY(exefs32::DeleteForwarder(forwarders[i]));
+        }
+        R_SUCCEED();
+    }, [this, kept](Result rc) {
+        ScanHomebrew();
+        App::PopToMenu();
+        if (rc != Result_TransferCancelled) {
+            App::PushErrorBox(rc, "Delete failed!"_i18n);
+        }
+        if (*kept) {
+            App::Notify(i18n::Reorder("Kept, their NRO is on the SD card: ", std::to_string(*kept)));
+        } else if (R_SUCCEEDED(rc)) {
+            App::Notify("Delete successfull!"_i18n);
+        }
+    });
+}
+
+void Menu::ShowForwardersWithoutNro(const std::vector<exefs32::Forwarder>& forwarders) {
+    std::vector<exefs32::Forwarder> missing;
+    for (const auto& e : forwarders) {
+        if (!e.nro.empty() && e.nro_missing) {
+            missing.emplace_back(e);
+        }
+    }
+
+    if (missing.empty()) {
+        App::Notify("No forwarders without NROs"_i18n);
+        return;
+    }
+
+    auto options = std::make_unique<Sidebar>("Forwarders without NROs"_i18n, Sidebar::Side::RIGHT);
+    ON_SCOPE_EXIT(App::Push(std::move(options)));
+
+    if (missing.size() > 1) {
+        std::vector<std::pair<std::string, std::string>> missing_items;
+        for (const auto& e : missing) {
+            missing_items.emplace_back(e.name, i18n::Reorder("Starts ", "sdmc:" + e.nro) + " " + "(not found)"_i18n);
+        }
+
+        options->Add<SidebarEntryCallback>("Delete All"_i18n, [this, missing, missing_items](){
+            ShowDeleteList("Delete All"_i18n, "Delete the selected forwarders?"_i18n, missing_items,
+                [this, missing](const auto& chosen){
+                    std::vector<exefs32::Forwarder> forwarders;
+                    for (const auto i : chosen) {
+                        forwarders.emplace_back(missing[i]);
+                    }
+                    DeleteForwarders(forwarders);
+                });
+        });
+    }
+
+    for (const auto& e : missing) {
+        auto name = e.name;
+        if (name.empty()) {
+            char id[0x11];
+            std::snprintf(id, sizeof(id), "%016lX", e.id);
+            name = id;
+        }
+
+        auto info = i18n::Reorder("Starts ", "sdmc:" + e.nro) + " " + "(not found)"_i18n;
+        info += "\n\n" + (e.is_32bit ? "32-bit"_i18n : "64-bit"_i18n);
+
+        options->Add<SidebarEntryCallback>(name, [this, e, name](){
+            App::Push<OptionBox>(
+                i18n::Reorder("Delete the forwarder ", name) + "?\n\n" + i18n::Reorder("Its NRO is not on the SD card: ", "sdmc:" + e.nro),
+                "Back"_i18n, "Delete"_i18n, 1, [this, e](auto op_index){
+                    if (op_index && *op_index) {
+                        DeleteForwarders({e});
+                    }
+                }, TitleIcon(e.id), true
+            );
+        }, info);
+    }
 }
 
 void Menu::DisplayOptions() {
@@ -738,6 +1164,29 @@ void Menu::DisplayOptions() {
             SortAndFindLastFile();
         }, "Shows all hidden homebrew."_i18n);
     });
+
+    if constexpr (platform::HasAtmosphere) {
+        options->Add<SidebarEntryCallback>("Forwarders without NROs"_i18n, [this](){
+            ScanForwarders([this](Result rc, const auto& forwarders) {
+                if (R_FAILED(rc)) {
+                    if (rc != Result_TransferCancelled) {
+                        App::PushErrorBox(rc, "Failed to find the forwarders"_i18n);
+                    }
+                } else {
+                    ShowForwardersWithoutNro(forwarders);
+                }
+            });
+        }, i18n::get("hb_orphan_forwarders_info",
+            "Forwarders (32 and 64-bit) whose NRO is no longer on the SD card."));
+    }
+
+    if (!m_exefs32.empty()) {
+        options->Add<SidebarEntryCallback>("32-bit Programs"_i18n, [this](){
+            Show32BitPrograms();
+        }, i18n::get("hb_exefs32_info",
+            "32-bit homebrew runs as a program installed over a title, in atmosphere/contents. "
+            "It stays when the homebrew or its forwarder is deleted: delete it here."));
+    }
 
     // for testing stuff.
     #if 0
@@ -799,18 +1248,32 @@ void Menu::DisplayOptions() {
         },  "Mounts the NRO FileSystem (icon, nacp and RomFS)."_i18n);
 
         options->Add<SidebarEntryCallback>("Delete"_i18n, [this](){
-            const auto buf = i18n::Reorder("Are you sure you want to delete ", GetEntry().path.toString()) + "?";
+            const auto programs = exefs32::OwnedBy(GetEntry().path, m_exefs32);
+            auto buf = i18n::Reorder("Are you sure you want to delete ", GetEntry().path.toString()) + "?";
+            if (programs.size() == 1) {
+                buf += "\n\n" + i18n::Reorder("Its 32-bit program is deleted too: ", programs[0].path.toString());
+            } else if (programs.size() > 1) {
+                buf += "\n\n" + i18n::Reorder("Its 32-bit programs are deleted too, in atmosphere/contents: ", std::to_string(programs.size()));
+            }
             App::Push<OptionBox>(
                 buf,
-                "Back"_i18n, "Delete"_i18n, 1, [this](auto op_index){
+                "Back"_i18n, "Delete"_i18n, 1, [this, programs](auto op_index){
                     if (op_index && *op_index) {
-                        if (R_SUCCEEDED(fs::FsNativeSd().DeleteFile(GetEntry().path))) {
-                            // todo: remove from list using real index here.
-                            FreeEntry(App::GetVg(), GetEntry());
-                            ScanHomebrew();
-                            // m_entries.erase(m_entries.begin() + m_index);
-                            // SetIndex(m_index ? m_index - 1 : 0);
-                            App::PopToMenu();
+                        const auto nro = GetEntry().path;
+                        if constexpr (platform::HasAtmosphere) {
+                            // its forwarders, found while the nro and owner.txt are there.
+                            ScanForwarders([this, nro, programs](Result rc, const auto& forwarders) {
+                                // cancelled or failed: nothing is deleted.
+                                if (R_FAILED(rc)) {
+                                    if (rc != Result_TransferCancelled) {
+                                        App::PushErrorBox(rc, "Failed to find the forwarders"_i18n);
+                                    }
+                                    return;
+                                }
+                                DeleteNro(nro, programs, exefs32::ForwardersOf(nro, forwarders));
+                            });
+                        } else {
+                            DeleteNro(nro, programs, {});
                         }
                     }
                 }, GetEntry().image

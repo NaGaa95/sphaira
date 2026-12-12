@@ -81,15 +81,6 @@ auto EndsWithCaseInsensitive(std::string_view value, std::string_view suffix) ->
         && !strncasecmp(value.data() + value.size() - suffix.size(), suffix.data(), suffix.size());
 }
 
-auto IsSphairaNacp(const NacpStruct& nacp) -> bool {
-    for (const auto& language : NacpLanguageEntries(nacp)) {
-        if (!strncasecmp(language.name, "sphaira", 7)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 auto ReadNotes(yyjson_val* value) -> std::string {
     if (!value) {
         return {};
@@ -461,7 +452,7 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
     // 3. Validate the embedded NACP and expected release version.
     NacpStruct staged_nacp{};
     R_UNLESS(R_SUCCEEDED(nro_get_nacp(staged_nro, staged_nacp)), Result_MainDownloadedUpdateInvalid);
-    R_UNLESS(IsSphairaNacp(staged_nacp), Result_MainDownloadedUpdateInvalid);
+    R_UNLESS(nro_is_sphaira(staged_nacp), Result_MainDownloadedUpdateInvalid);
     const auto expected_version = App::GetVersionFromString(version.c_str());
     const auto staged_version = App::GetVersionFromString(staged_nacp.display_version);
     R_UNLESS(staged_version && (!expected_version || staged_version == expected_version), Result_MainDownloadedUpdateInvalid);
@@ -491,7 +482,7 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
     const auto installed_version = R_SUCCEEDED(installed_nacp_result)
         ? App::GetVersionFromString(installed_nacp.display_version)
         : 0;
-    if (R_FAILED(installed_nacp_result) || !IsSphairaNacp(installed_nacp) || installed_version != staged_version) {
+    if (R_FAILED(installed_nacp_result) || !nro_is_sphaira(installed_nacp) || installed_version != staged_version) {
         log_write("[UPD] installed update failed verification, restoring backup\n");
         const auto restore_result = pbox->CopyFile(&fs, backup_nro, exe_path);
         if (R_FAILED(restore_result)) {
@@ -509,7 +500,7 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
         }
         NacpStruct nacp{};
         if (R_SUCCEEDED(nro_get_nacp(path, nacp))) {
-            if (IsSphairaNacp(nacp) && nro_is_native(path)) {
+            if (nro_is_sphaira(nacp) && nro_is_native(path)) {
                 pbox->NewTransfer(path);
                 const auto secondary_result = pbox->CopyFile(&fs, staged_nro, path);
                 if (R_FAILED(secondary_result)) {
