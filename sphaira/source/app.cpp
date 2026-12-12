@@ -1661,6 +1661,10 @@ auto App::GetVg() -> NVGcontext* {
     return g_app->vg;
 }
 
+void App::WaitForGraphicsIdle() {
+    g_app->queue.waitIdle();
+}
+
 void DrawElement(float x, float y, float w, float h, ThemeEntryID id) {
     DrawElement({x, y, w, h}, id);
 }

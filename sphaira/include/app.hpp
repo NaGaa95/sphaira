@@ -51,6 +51,7 @@ public:
     static void Exit();
     static void ExitRestart();
     static auto GetVg() -> NVGcontext*;
+    static void WaitForGraphicsIdle();
 
     static void Push(std::unique_ptr<ui::Widget>&&);
 

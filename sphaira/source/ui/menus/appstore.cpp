@@ -15,6 +15,7 @@
 #include "swkbd.hpp"
 #include "i18n.hpp"
 #include "hasher.hpp"
+#include "image.hpp"
 #include "threaded_file_transfer.hpp"
 #include "nro.hpp"
 #include "nacp_compat.hpp"
@@ -457,7 +458,7 @@ auto LoadAndParseManifest(const Entry& e) -> ManifestEntries {
     return ParseManifest(std::span{(const char*)data.data(), data.size()});
 }
 
-auto EntryLoadImageData(std::span<const u8> image_buf, LazyImage& image) -> bool {
+auto EntryLoadImageData(std::span<const u8> image_buf, LazyImage& image, int max_texture_edge = 512) -> bool {
     // already have the image
     if (image.image) {
         // log_write("warning, tried to load image: %s when already loaded\n", path);
@@ -467,26 +468,53 @@ auto EntryLoadImageData(std::span<const u8> image_buf, LazyImage& image) -> bool
         return false;
     }
 
+    constexpr int max_decoded_pixels = 4 * 1024 * 1024;
     int probe_w{}, probe_h{}, probe_channels{};
     if (!stbi_info_from_memory(image_buf.data(), image_buf.size(), &probe_w, &probe_h, &probe_channels)
-        || probe_w <= 0 || probe_h <= 0 || probe_w > 4096 || probe_h > 4096) {
+        || probe_w <= 0 || probe_h <= 0 || probe_w > 4096 || probe_h > 4096
+        || probe_w * probe_h > max_decoded_pixels) {
         return false;
     }
 
-    auto vg = App::GetVg();
-
-    int channels_in_file;
-    auto buf = stbi_load_from_memory(image_buf.data(), image_buf.size(), &image.w, &image.h, &channels_in_file, 4);
-    if (buf) {
-        ON_SCOPE_EXIT(stbi_image_free(buf));
-        std::memcpy(image.first_pixel, buf, sizeof(image.first_pixel));
-        image.image = nvgCreateImageRGBA(vg, image.w, image.h, 0, buf);
+    constexpr int channels = 4;
+    int width{}, height{};
+    auto* pixels = stbi_load_from_memory(image_buf.data(), image_buf.size(), &width, &height, nullptr, channels);
+    if (!pixels) {
+        return false;
+    }
+    ON_SCOPE_EXIT(stbi_image_free(pixels));
+    if (width != probe_w || height != probe_h) {
+        return false;
     }
 
-    return image.image;
+    const auto longest_edge = std::max(width, height);
+    ImageResult thumbnail{};
+    if (longest_edge > max_texture_edge) {
+        const auto resized_width = std::max(1, width * max_texture_edge / longest_edge);
+        const auto resized_height = std::max(1, height * max_texture_edge / longest_edge);
+        const auto decoded = std::span{pixels, std::size_t(width) * height * channels};
+        thumbnail = ImageResize(decoded, width, height, resized_width, resized_height);
+        if (thumbnail.data.empty()) {
+            return false;
+        }
+        width = thumbnail.w;
+        height = thumbnail.h;
+    }
+
+    const auto* texture_pixels = thumbnail.data.empty() ? pixels : thumbnail.data.data();
+    const auto texture = nvgCreateImageRGBA(App::GetVg(), width, height, 0, texture_pixels);
+    if (!texture) {
+        return false;
+    }
+
+    image.w = width;
+    image.h = height;
+    image.image = texture;
+    std::memcpy(image.first_pixel, texture_pixels, sizeof(image.first_pixel));
+    return true;
 }
 
-auto EntryLoadImageFile(fs::Fs& fs, const fs::FsPath& path, LazyImage& image) -> bool {
+auto EntryLoadImageFile(fs::Fs& fs, const fs::FsPath& path, LazyImage& image, int max_texture_edge) -> bool {
     // already have the image
     if (image.image) {
         // log_write("warning, tried to load image: %s when already loaded\n", path);
@@ -508,7 +536,7 @@ auto EntryLoadImageFile(fs::Fs& fs, const fs::FsPath& path, LazyImage& image) ->
     if (R_FAILED(fs.read_entire_file(path, image_buf))) {
         log_write("failed to load image from file: %s\n", path.s);
     } else {
-        EntryLoadImageData(image_buf, image);
+        EntryLoadImageData(image_buf, image, max_texture_edge);
     }
 
     if (!image.image) {
@@ -520,13 +548,13 @@ auto EntryLoadImageFile(fs::Fs& fs, const fs::FsPath& path, LazyImage& image) ->
     }
 }
 
-auto EntryLoadImageFile(const fs::FsPath& path, LazyImage& image) -> bool {
+auto EntryLoadImageFile(const fs::FsPath& path, LazyImage& image, int max_texture_edge = 512) -> bool {
     if (!strncasecmp("romfs:/", path, 7)) {
         fs::FsStdio fs;
-        return EntryLoadImageFile(fs, path, image);
+        return EntryLoadImageFile(fs, path, image, max_texture_edge);
     } else {
         fs::FsNativeSd fs;
-        return EntryLoadImageFile(fs, path, image);
+        return EntryLoadImageFile(fs, path, image, max_texture_edge);
     }
 }
 
@@ -1808,6 +1836,8 @@ void Menu::StartStoreDownload() {
     const auto store_id = HashStore(StoreBaseUrl(source.url));
 
     m_entries.clear();
+    m_visible_icons.clear();
+    m_previous_visible_icons.clear();
     for (auto& index : m_entries_index) {
         index.clear();
     }
@@ -1914,6 +1944,26 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
 void Menu::Draw(NVGcontext* vg, Theme* theme) {
     MenuBase::Draw(vg, theme);
 
+    m_visible_icons.clear();
+    ON_SCOPE_EXIT({
+        bool graphics_idle = false;
+        for (const auto index : m_previous_visible_icons) {
+            if (std::ranges::find(m_visible_icons, index) == m_visible_icons.end()) {
+                auto& image = m_entries[index].image;
+                if (image.image) {
+                    if (!std::exchange(graphics_idle, true)) {
+                        // A queued frame may still be using the texture.
+                        App::WaitForGraphicsIdle();
+                    }
+                    nvgDeleteImage(vg, std::exchange(image.image, 0));
+                    image.tried_cache = false;
+                    image.cached = false;
+                }
+            }
+        }
+        m_previous_visible_icons.swap(m_visible_icons);
+    });
+
     if (m_entries.empty()) {
         const auto message = m_repo_download_state == ImageDownloadState::Failed
             ? "Failed to load store catalog"_i18n
@@ -1932,15 +1982,17 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
     int image_load_count = 0;
 
     m_list->Draw(vg, theme, m_entries_current.size(), [this, &image_load_count](auto* vg, auto* theme, auto v, auto pos) {
+        constexpr int icon_texture_edge = 256;
         const auto& [x, y, w, h] = v;
         const auto index = m_entries_current[pos];
         auto& e = m_entries[index];
         auto& image = e.image;
+        m_visible_icons.push_back(index);
 
         // try and load cached image.
         if (image_load_count < image_load_max && !image.image && !image.tried_cache) {
             image.tried_cache = true;
-            image.cached = EntryLoadImageFile(BuildIconCachePath(e), image);
+            image.cached = EntryLoadImageFile(BuildIconCachePath(e), image, icon_texture_edge);
             if (image.cached) {
                 image_load_count++;
             }
@@ -1977,6 +2029,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
                                 if (result.code == 304) {
                                     completed_image.cached = false;
                                 } else if (completed_image.image) {
+                                    App::WaitForGraphicsIdle();
                                     nvgDeleteImage(App::GetVg(), completed_image.image);
                                     completed_image.image = 0;
                                     completed_image.cached = false;
@@ -1995,9 +2048,9 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
 
                 }   break;
                 case ImageDownloadState::Done: {
-                    if (image_load_count < image_load_max) {
+                    if (!image.image && image_load_count < image_load_max) {
                         image.cached = false;
-                        if (!EntryLoadImageFile(BuildIconCachePath(e), e.image)) {
+                        if (!EntryLoadImageFile(BuildIconCachePath(e), image, icon_texture_edge)) {
                             image.state = ImageDownloadState::Failed;
                         } else {
                             image_load_count++;
@@ -2100,6 +2153,8 @@ void Menu::ScanHomebrew() {
     ON_SCOPE_EXIT(App::SetBoostMode(false));
 
     m_entries.clear();
+    m_visible_icons.clear();
+    m_previous_visible_icons.clear();
     for (auto& index : m_entries_index) {
         index.clear();
     }
