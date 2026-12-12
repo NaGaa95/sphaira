@@ -11,6 +11,7 @@
 
 #include "ui/menus/album_menu.hpp"
 #include "ui/menus/homebrew.hpp"
+#include "ui/menus/groups_menu.hpp"
 #include "ui/menus/filebrowser.hpp"
 #include "ui/menus/irs_menu.hpp"
 #include "ui/menus/themezer.hpp"
@@ -316,6 +317,9 @@ const MiscMenuEntry MISC_MENU_ENTRIES[] = {
         "Browse files on you SD Card. "
         "You can move, copy, delete, extract zip, create zip, upload and much more.\n\n"
         "A connected USB/HDD can be opened by mounting it in the advanced options." },
+
+    { .name = "Groups", .title = "Collections", .func = ui::menu::groups::CreateMenu, .flag = MiscMenuFlag_Shortcut, .info =
+        "Create and launch your own groups of applications." },
 
     { .name = "Saves", .title = "Saves", .func = MiscMenuFuncGenerator<ui::menu::save::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
         "View save data for each user. "
