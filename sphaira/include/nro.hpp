@@ -85,7 +85,7 @@ struct NroEntry {
     }
 
     // a 32-bit nro starts through hbl32 (a forwarder, or a restart of
-    // sphaira's own): its abi is libnx's, so the same check applies.
+    // sphaira's own or of a game): its abi is libnx's, so the same check applies.
     auto HasAbiWarning() const -> bool {
         return IsAbiOutdated() || !nro_target_is_native(target);
     }

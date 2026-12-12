@@ -93,6 +93,8 @@
   "Failed to install forwarder": "Échec de l'installation du forwarder",
   "Update Sphaira's forwarder?": "Mettre à jour le forwarder de Sphaira ?",
   "32-bit homebrew will start without temporary files on the SD card.": "Les homebrews 32 bits démarreront sans fichiers temporaires sur la carte SD.",
+  "32-bit homebrew needs Sphaira opened by holding R on a game, or from its own forwarder.": "Pour lancer un homebrew 32 bits, ouvrez Sphaira en maintenant R sur un jeu, ou depuis son propre forwarder.",
+  "The title Sphaira was opened from has an ExeFS mod. Open Sphaira from another one.": "Le titre depuis lequel Sphaira a été ouvert contient un mod ExeFS. Ouvrez Sphaira depuis un autre titre.",
   "Not now": "Pas maintenant",
   "Installed!": "Installé !",
   "Warning! Logs are enabled, Sphaira will run slowly!": "Attention ! Les journaux sont activés, Sphaira fonctionnera lentement !",
