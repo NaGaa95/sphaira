@@ -224,6 +224,8 @@ private:
     std::vector<EntryMini> m_entries_index_author{};
     std::vector<EntryMini> m_entries_index_search{};
     std::span<EntryMini> m_entries_current{};
+    std::vector<EntryMini> m_visible_icons{};
+    std::vector<EntryMini> m_previous_visible_icons{};
 
     option::OptionLong m_filter{INI_SECTION, "filter", Filter::Filter_All};
     option::OptionLong m_sort{INI_SECTION, "sort", SortType::SortType_Updated};
