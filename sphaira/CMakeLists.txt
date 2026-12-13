@@ -609,8 +609,8 @@ endif()
 
 if (ENABLE_AUDIO_MP3)
     FetchContent_Declare(id3v2lib
-        GIT_REPOSITORY https://github.com/R-YaTian/id3v2lib.git
-        GIT_TAG 43e4592
+        GIT_REPOSITORY https://github.com/larsbs/id3v2lib.git
+        GIT_TAG f266dd5
     )
 
     FetchContent_MakeAvailable(id3v2lib)
