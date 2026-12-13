@@ -1690,6 +1690,12 @@ auto App::IsScreenDisabled() -> bool {
         return false;
     }
 
+    // the console's own lcd is off while docked, so the backlight status says nothing about
+    // the tv. without this, nothing is drawn and input is swallowed while docked.
+    if (appletGetOperationMode() == AppletOperationMode_Console) {
+        return false;
+    }
+
     LblBacklightSwitchStatus status{};
     if (R_SUCCEEDED(lblGetBacklightSwitchStatus(&status))) {
         g_screen_disabled = status != LblBacklightSwitchStatus_Enabled;
