@@ -227,6 +227,12 @@ auto GetCodeHint(Result rc) -> std::string {
             }
             return "Not enough memory to decompress this NCZ. It may use a compression window that is too large."_i18n;
 
+        case Result_Nro32NeedsForwarder:
+            return "32-bit homebrew needs Sphaira opened by holding R on a game, or from its own forwarder."_i18n;
+
+        case Result_Nro32OverrideExists:
+            return "The title Sphaira was opened from has an ExeFS mod. Open Sphaira from another one."_i18n;
+
         case Result_GcEmptyGamecard:
             return "No game card was found. Make sure it is inserted correctly."_i18n;
 

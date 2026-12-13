@@ -1294,9 +1294,19 @@ auto prepare_core_launch(const std::string& nro_path, const std::string& args, C
 
 namespace {
 
+// what hbl32 does when the nro exits, the third line of its cfg: starts the
+// title again, or ends (any other line), back to the HOME Menu.
+constexpr std::string_view LAUNCH32_RESTART{"restart"};
+constexpr std::string_view LAUNCH32_HOME{"home"};
+
+// sphaira runs in a game's place, opened by holding R on it (title override)
+// and not from a forwarder.
+auto is_game_override(u64 program_id) -> bool {
+    return App::IsApplication() && (program_id >> 56) == 0x01 && program_id >= 0x0100000000010000;
+}
+
 // hbl32's one-start files for this title: its exefs override, and the cfg
-// naming the nro ("restart" on its third line: start the title again when
-// the nro exits).
+// naming the nro.
 struct Launch32Paths {
     fs::FsPath dir;
     fs::FsPath nsp;
@@ -1341,6 +1351,19 @@ void remove_launch32_files(fs::FsNativeSd& sd, const Launch32Paths& paths) {
     // only if empty: the title may have other mods.
     sd.DeleteDirectory(paths.dir);
     sd.Commit();
+}
+
+// true if the title has an exefs mod as loose files. atmosphere uses them over
+// those of an exefs.nsp too, so they would end up in hbl32. only a folder known
+// to be missing or empty has none.
+auto has_loose_exefs(fs::FsNativeSd& sd, const Launch32Paths& paths) -> bool {
+    const auto path = fs::AppendPath(paths.dir, "exefs");
+    FsDirEntryType type;
+    if (const auto rc = sd.GetEntryType(path, &type); R_FAILED(rc)) {
+        return rc != FsError_PathNotFound;
+    }
+    s64 files{}, dirs{};
+    return R_FAILED(sd.DirGetEntryCount(path, &files, &dirs)) || files;
 }
 
 auto forwarder_has_hbl32_programs() -> bool {
@@ -1485,8 +1508,11 @@ static std::string g_launch32_args{};
 //   card (atmosphere/contents/<id>/exefs.nsp) that hbl32 removes, with its cfg,
 //   before it loads the nro. (a location resolver redirect, as
 //   prepare_core_launch uses, can be cleared before the restart.)
+//
+// opened by holding R on a game instead, sphaira restarts that game once as
+// hbl32, the second way. the game is itself again at its next start, so when
+// the nro exits, hbl32 ends instead of starting it.
 auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
-    R_UNLESS(App::CanSetCpuCores(), Result_CoreUnavailable);
     R_UNLESS(!nro_path.empty() && !args.empty(), Result_OwoBadArgs);
     // hbl32's own limits (g_nextNroPath and g_nextArgv).
     R_UNLESS(nro_path.size() < FS_MAX_PATH && args.size() < 2048, Result_OwoBadArgs);
@@ -1495,16 +1521,21 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     R_TRY(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0));
     R_UNLESS(program_id, Result_CoreUnavailable);
 
-    // the title starts again when the nro exits, as whatever its forwarder
-    // starts: that has to be this sphaira (not, say, an hbmenu forwarder
-    // that sphaira was started from).
-    const auto next_nro_path = forwarder_next_nro_path();
-    if (next_nro_path.empty() || strcasecmp(next_nro_path.c_str(), App::GetExePath().s)) {
-        log_write("32-bit launch: the forwarder starts %s, not %s\n", next_nro_path.c_str(), App::GetExePath().s);
-        R_THROW(Result_Nro32NeedsForwarder);
+    const auto is_game = is_game_override(program_id);
+    if (!is_game) {
+        R_UNLESS(App::CanSetCpuCores(), Result_Nro32NeedsForwarder);
+
+        // the title starts again when the nro exits, as whatever its forwarder
+        // starts: that has to be this sphaira (not, say, an hbmenu forwarder
+        // that sphaira was started from).
+        const auto next_nro_path = forwarder_next_nro_path();
+        if (next_nro_path.empty() || strcasecmp(next_nro_path.c_str(), App::GetExePath().s)) {
+            log_write("32-bit launch: the forwarder starts %s, not %s\n", next_nro_path.c_str(), App::GetExePath().s);
+            R_THROW(Result_Nro32NeedsForwarder);
+        }
     }
 
-    g_launch32_program = find_hbl32_program(core_mode);
+    g_launch32_program = is_game ? 0 : find_hbl32_program(core_mode);
     if (g_launch32_program) {
         log_write("32-bit launch: %016lx program index %u\n", program_id, g_launch32_program);
         g_launch32_args = nro_path + '\n' + args + '\n';
@@ -1522,7 +1553,7 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     R_TRY(sd.GetFsOpenResult());
 
     // an override already there (a mod) is left as it is.
-    R_UNLESS(!sd.FileExists(paths.nsp), Result_Nro32OverrideExists);
+    R_UNLESS(!sd.FileExists(paths.nsp) && (!is_game || !has_loose_exefs(sd, paths)), Result_Nro32OverrideExists);
 
     // the override is written to a temporary file, and becomes exefs.nsp only
     // once it and the cfg are on the sd card: interrupted at any point before
@@ -1538,7 +1569,7 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     };
 
     const auto write_files = [&]() -> Result {
-        const auto cfg = nro_path + '\n' + args + "\nrestart\n";
+        const auto cfg = nro_path + '\n' + args + '\n' + std::string{is_game ? LAUNCH32_HOME : LAUNCH32_RESTART} + '\n';
         R_TRY(sd.CreateDirectoryRecursively("/switch/hbl32/next"));
         R_TRY(write_file(paths.tmp, build_pfs0(exefs)));
         R_TRY(write_file(paths.cfg, {reinterpret_cast<const u8*>(cfg.data()), cfg.size()}));
@@ -1614,6 +1645,11 @@ void cleanup_32bit_launch() {
     if (R_FAILED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) || !program_id) {
         return;
     }
+    // any other title is not one that launches go over.
+    const auto is_game = is_game_override(program_id);
+    if (!is_game && !App::CanSetCpuCores()) {
+        return;
+    }
 
     const auto paths = launch32_paths(program_id);
     fs::FsNativeSd sd;
@@ -1638,7 +1674,7 @@ void cleanup_32bit_launch() {
     }
 
     const std::string_view text{reinterpret_cast<const char*>(cfg.data()), cfg.size()};
-    if (!text.contains("\nrestart")) {
+    if (!text.contains('\n' + std::string{is_game ? LAUNCH32_HOME : LAUNCH32_RESTART} + '\n')) {
         return;
     }
 

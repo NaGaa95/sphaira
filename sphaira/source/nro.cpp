@@ -275,10 +275,9 @@ auto launch_internal(const std::string& path, const std::string& argv) -> Result
     R_SUCCEED();
 }
 
-// hbl cannot run a 32-bit nro: sphaira restarts its forwarder into hbl32 for
-// it (prepare_32bit_launch), which starts it again when the nro exits.
+// hbl cannot run a 32-bit nro: sphaira restarts its forwarder, or the game it
+// was opened over, into hbl32 for it (prepare_32bit_launch).
 auto launch_32bit(const std::string& path, const std::string& args, CpuCoreMode core_mode) -> Result {
-    R_UNLESS(platform::SupportsForwarders && App::CanSetCpuCores(), Result_Nro32NeedsForwarder);
     R_TRY(prepare_32bit_launch(path, args, core_mode));
     log_write("set 32-bit launch with path: %s argv: %s cores: %u\n", path.c_str(), args.c_str(), static_cast<u32>(core_mode));
     evman::push(evman::LaunchNroEventData{path, args});
