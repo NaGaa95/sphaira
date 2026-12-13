@@ -144,6 +144,7 @@ auto ProgressBox::Update(Controller* controller, TouchInfo* touch) -> void {
 }
 
 auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
+    App::RequestActiveFrame();
     mutexLock(&m_mutex);
     std::vector<u8> image_data{};
     std::swap(m_image_data, image_data);

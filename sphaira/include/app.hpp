@@ -51,6 +51,7 @@ public:
     static void Exit();
     static void ExitRestart();
     static auto GetVg() -> NVGcontext*;
+    static void RequestActiveFrame();
 
     static void Push(std::unique_ptr<ui::Widget>&&);
 
@@ -413,6 +414,12 @@ public:
 #endif
 
     double m_delta_time{};
+    bool m_active_frame{true};
+    u64 m_last_active_ns{};
+    bool m_idle_skip_next{};
+    u64 m_last_tex_mutations{};
+    bool m_bg_cleared{};
+    bool m_skip_base_bg{};
 
     static constexpr const char* INSTALL_DEPENDS_STR =
         "Installing is disabled.\n\n"
@@ -429,6 +436,9 @@ private: // from nanovg decko3d example by adubbz
     std::optional<CMemPool> pool_code;
     std::optional<CMemPool> pool_data;
     dk::UniqueCmdBuf cmdbuf;
+    CMemPool::Handle cmdmem;
+    dk::UniqueCmdBuf render_cmdbuf;
+    CMemPool::Handle render_cmdmem;
     CMemPool::Handle depthBuffer_mem;
     CMemPool::Handle framebuffers_mem[NumFramebuffers];
     dk::Image depthBuffer;

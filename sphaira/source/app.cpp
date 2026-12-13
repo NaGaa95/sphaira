@@ -615,8 +615,11 @@ void App::Loop() {
     constexpr double max_delta    = 1000.0 / 15.0;  // 15  fps
     constexpr double target_delta = 1000.0 / 60.0;  // 60  fps
 
+    constexpr u64 idle_grace_ns = 500'000'000; // 500ms at 60 FPS after last activity
+
     u64 start = armTicksToNs(armGetSystemTick());
     m_delta_time = 1.0;
+    m_last_active_ns = start;
 
     while (!m_quit && appletMainLoop()) {
         if (m_widgets.empty()) {
@@ -629,6 +632,7 @@ void App::Loop() {
         // fire all events in in a 3ms timeslice
         TimeStamp ts_event;
         const u64 event_timeout = 3;
+        bool had_events = false;
 
         // limit events to a max per frame in order to not block for too long.
         while (true) {
@@ -641,6 +645,7 @@ void App::Loop() {
             if (!event.has_value()) {
                 break;
             }
+            had_events = true;
 
             std::visit([this](auto&& arg){
                 using T = std::decay_t<decltype(arg)>;
@@ -694,6 +699,7 @@ void App::Loop() {
             }, event.value());
         }
 
+        bool fb_resized = false;
         const auto fb = GetFrameBufferSize();
         if (fb.size.x != s_width || fb.size.y != s_height) {
             s_width = fb.size.x;
@@ -702,11 +708,56 @@ void App::Loop() {
             this->destroyFramebufferResources();
             this->createFramebufferResources();
             renderer->UpdateViewSize(s_width, s_height);
+            fb_resized = true;
         }
 
         this->Poll();
         this->Update();
-        this->Draw();
+
+        if (App::IsScreenToggleEnabled() && App::IsScreenDisabled()) {
+            svcSleepThread(16'000'000);
+        } else {
+            bool is_active = had_events || fb_resized || m_active_frame
+                || m_controller.m_kdown || m_controller.m_kheld || m_controller.m_kup
+                || m_touch_info.is_touching || m_touch_info.is_clicked || m_touch_info.is_scroll || m_touch_info.is_end
+                || m_notif_manager.HasEntries();
+#ifdef ENABLE_OWNFOIL
+            if (!is_active && ui::InstallQueue::Get().IsBusy()) {
+                is_active = true;
+            }
+#endif
+#if defined(__SWITCH2__)
+            if (!is_active && IsJoyConMouseShown()) {
+                is_active = true;
+            }
+#endif
+
+            const u64 frame_now_ns = armTicksToNs(armGetSystemTick());
+            if (is_active) {
+                m_last_active_ns = frame_now_ns;
+                m_idle_skip_next = false;
+            }
+
+            const bool is_idle = !is_active && (frame_now_ns - m_last_active_ns >= idle_grace_ns);
+            if (is_idle && m_idle_skip_next) {
+                m_idle_skip_next = false;
+                svcSleepThread(16'000'000);
+            } else {
+                if (is_idle) {
+                    m_idle_skip_next = true;
+                }
+                m_active_frame = false;
+                this->Draw();
+
+                const auto tex_mutations = this->renderer->GetTextureMutations();
+                if (tex_mutations != m_last_tex_mutations) {
+                    m_last_tex_mutations = tex_mutations;
+                    m_active_frame = true;
+                    m_last_active_ns = armTicksToNs(armGetSystemTick());
+                    m_idle_skip_next = false;
+                }
+            }
+        }
 
         // check how long this frame took.
         const u64 now = armTicksToNs(armGetSystemTick());
@@ -741,6 +792,7 @@ auto App::Push(std::unique_ptr<ui::Widget>&& widget) -> void {
 
     log_write("doing focus gained\n");
     g_app->m_widgets.emplace_back(std::forward<decltype(widget)>(widget))->OnFocusGained();
+    g_app->m_active_frame = true;
     log_write("did it\n");
 }
 
@@ -763,6 +815,7 @@ auto App::Detach(const ui::Widget* widget) -> std::unique_ptr<ui::Widget> {
         widgets.back()->OnFocusGained();
     }
 
+    g_app->m_active_frame = true;
     return out;
 }
 
@@ -1477,6 +1530,7 @@ void App::Update() {
     const bool has_wake_input = m_controller.m_kdown || m_touch_info.is_touching || m_touch_info.is_clicked;
     if (has_wake_input && App::IsScreenToggleEnabled() && App::IsScreenDisabled()) {
         App::SetScreenDisabled(false);
+        m_active_frame = true;
 
         // The input which wakes the display must not activate the hidden UI.
         m_controller.Reset();
@@ -1508,6 +1562,7 @@ void App::Update() {
 
     if (!m_widgets.empty() && popped_at_least1) {
         m_widgets.back()->OnFocusGained();
+        m_active_frame = true;
     }
 
 #ifdef ENABLE_OWNFOIL
@@ -1539,7 +1594,9 @@ void App::Draw() {
 
             // draw everything not hidden on top of the menu.
             if (!p->IsHidden()) {
+                m_skip_base_bg = m_bg_cleared && (it == menu_it);
                 p->Draw(vg, &m_theme);
+                m_skip_base_bg = false;
             }
 
             if (it == m_widgets.rbegin()) {
@@ -1661,11 +1718,23 @@ auto App::GetVg() -> NVGcontext* {
     return g_app->vg;
 }
 
+void App::RequestActiveFrame() {
+    if (g_app) {
+        g_app->m_active_frame = true;
+    }
+}
+
 void DrawElement(float x, float y, float w, float h, ThemeEntryID id) {
     DrawElement({x, y, w, h}, id);
 }
 
 void DrawElement(const Vec4& v, ThemeEntryID id) {
+    if (id == ThemeEntryID_BACKGROUND && g_app->m_skip_base_bg
+        && v.x <= 0.f && v.y <= 0.f && v.w >= SCREEN_WIDTH && v.h >= SCREEN_HEIGHT) {
+        g_app->m_skip_base_bg = false;
+        return;
+    }
+
     const auto& e = g_app->m_theme.elements[id];
     // grid cards get the same rounded corners as the cursor.
     const float rounded = id == ThemeEntryID_GRID ? ui::gfx::CURSOR_RADIUS : 0.F;
@@ -1785,6 +1854,11 @@ void App::LoadTheme(const ThemeMeta& meta) {
         m_theme.music_path = theme_data.music_path;
         LoadAndPlayThemeMusic();
     }
+
+    if (this->render_cmdbuf) {
+        this->recordStaticCommands();
+    }
+    m_active_frame = true;
 }
 
 // todo: only use opendir on if romfs, otherwise use native fs
@@ -2254,15 +2328,13 @@ App::App(const char* argv0) {
                 if (loader_info_size >= 8 && !std::memcmp(envGetLoaderInfo(), "sphaira", 7)) {
                     log_write("launching from sphaira created forwarder\n");
                     m_is_launched_via_sphaira_forwader = true;
-                    if (platform::SupportsForwarders && IsApplication()) {
-                        cleanup_32bit_launch();
-                    }
                 } else {
                     log_write("launching from unknown forwader: %.*s size: %zu\n", (int)loader_info_size, envGetLoaderInfo(), loader_info_size);
                 }
             } else {
                 log_write("not launching from forwarder\n");
             }
+            cleanup_32bit_launch();
         }
     });
 
@@ -2312,16 +2384,18 @@ App::App(const char* argv0) {
         this->pool_code.emplace(device, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code, 128*1024);
         this->pool_data.emplace(device, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, 1*1024*1024);
 
-        // Create the static command buffer and feed it freshly allocated memory
+        // Create the static command buffers and allocate memory for them
         this->cmdbuf = dk::CmdBufMaker{this->device}.create();
-        const CMemPool::Handle cmdmem = this->pool_data->allocate(this->StaticCmdSize);
-        this->cmdbuf.addMemory(cmdmem.getMemBlock(), cmdmem.getOffset(), cmdmem.getSize());
+        this->cmdmem = this->pool_data->allocate(this->StaticCmdSize);
+
+        this->render_cmdbuf = dk::CmdBufMaker{this->device}.create();
+        this->render_cmdmem = this->pool_data->allocate(this->StaticCmdSize);
 
         // Create the framebuffer resources
         this->createFramebufferResources();
 
         this->renderer.emplace(s_width, s_height, this->device, this->queue, *this->pool_images, *this->pool_code, *this->pool_data);
-        this->vg = nvgCreateDk(&*this->renderer, NVG_ANTIALIAS | NVG_STENCIL_STROKES);
+        this->vg = nvgCreateDk(&*this->renderer, NVG_ANTIALIAS);
     }
 
     // not sure if these are meant to be deleted or not...
@@ -3399,6 +3473,8 @@ auto App::IsVersionNewer(const char* current, const char* new_version) -> u32 {
 
 void App::createFramebufferResources() {
     this->swapchain = nullptr;
+    this->cmdbuf.clear();
+    this->cmdbuf.addMemory(this->cmdmem.getMemBlock(), this->cmdmem.getOffset(), this->cmdmem.getSize());
 
     // Create layout for the depth buffer
     dk::ImageLayout layout_depthbuffer;
@@ -3465,26 +3541,39 @@ void App::destroyFramebufferResources() {
 }
 
 void App::recordStaticCommands() {
+    if (this->swapchain) {
+        this->queue.waitIdle();
+    }
+
+    this->render_cmdbuf.clear();
+    this->render_cmdbuf.addMemory(this->render_cmdmem.getMemBlock(), this->render_cmdmem.getOffset(), this->render_cmdmem.getSize());
+
     // Initialize state structs with deko3d defaults
     dk::RasterizerState rasterizerState;
     dk::ColorState colorState;
     dk::ColorWriteState colorWriteState;
-    dk::BlendState blendState;
 
     // Configure the viewport and scissor
-    this->cmdbuf.setViewports(0, { { 0.0f, 0.0f, (float)s_width, (float)s_height, 0.0f, 1.0f } });
-    this->cmdbuf.setScissors(0, { { 0, 0, (u32)s_width, (u32)s_height } });
+    this->render_cmdbuf.setViewports(0, { { 0.0f, 0.0f, (float)s_width, (float)s_height, 0.0f, 1.0f } });
+    this->render_cmdbuf.setScissors(0, { { 0, 0, (u32)s_width, (u32)s_height } });
 
-    // Clear the color and depth buffers
-    this->cmdbuf.clearColor(0, DkColorMask_RGBA, 0.2f, 0.3f, 0.3f, 1.0f);
-    this->cmdbuf.clearDepthStencil(true, 1.0f, 0xFF, 0);
+    // Clear directly to an opaque theme background color when available so the
+    // base menu can skip drawing a redundant full-screen NanoVG quad.
+    const auto& bg = m_theme.elements[ThemeEntryID_BACKGROUND];
+    m_bg_cleared = bg.type == ElementType::Colour && bg.colour.a >= 1.f;
+    if (m_bg_cleared) {
+        this->render_cmdbuf.clearColor(0, DkColorMask_RGBA, bg.colour.r, bg.colour.g, bg.colour.b, 1.0f);
+    } else {
+        this->render_cmdbuf.clearColor(0, DkColorMask_RGBA, 0.2f, 0.3f, 0.3f, 1.0f);
+    }
+    this->render_cmdbuf.clearDepthStencil(true, 1.0f, 0xFF, 0);
 
     // Bind required state
-    this->cmdbuf.bindRasterizerState(rasterizerState);
-    this->cmdbuf.bindColorState(colorState);
-    this->cmdbuf.bindColorWriteState(colorWriteState);
+    this->render_cmdbuf.bindRasterizerState(rasterizerState);
+    this->render_cmdbuf.bindColorState(colorState);
+    this->render_cmdbuf.bindColorWriteState(colorWriteState);
 
-    this->render_cmdlist = this->cmdbuf.finishList();
+    this->render_cmdlist = this->render_cmdbuf.finishList();
 }
 
 } // namespace sphaira

@@ -709,10 +709,10 @@ enum class SphairaResult : Result {
     Exefs32BadNpdm,
     // zstd ran out of memory or frame window exceeded limit while decompressing ncz.
     YatiNczZstdOutOfMemory,
-    // a 32-bit nro starts through a restart of sphaira's forwarder (see
-    // prepare_32bit_launch), which needs sphaira started from it.
+    // a 32-bit nro starts through a restart of sphaira's forwarder or of a game
+    // (see prepare_32bit_launch), which needs sphaira opened from one of them.
     Nro32NeedsForwarder,
-    // the forwarder's title already has an exefs override.
+    // the title already has an exefs override (or, a game, an exefs mod).
     Nro32OverrideExists,
 };
 
