@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/object.hpp"
+#include <optional>
 
 namespace sphaira::ui {
 
@@ -16,6 +17,7 @@ struct List final : Object {
     List(s64 row, s64 page, const Vec4& pos, const Vec4& v, const Vec2& pad = {});
 
     void OnUpdate(Controller* controller, TouchInfo* touch, s64 index, s64 count, const TouchCallback& callback);
+    auto GridIndexAt(const TouchInfo& touch, s64 count) const -> std::optional<s64>;
 
     void Draw(NVGcontext* vg, Theme* theme, s64 count, const Callback& callback) const;
 

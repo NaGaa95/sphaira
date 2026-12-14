@@ -1856,6 +1856,7 @@ void App::LoadTheme(const ThemeMeta& meta) {
     theme_data.music_path = m_default_music.Get();
     LoadThemeInternal(meta, theme_data);
     m_theme.meta = meta;
+    m_theme.default_folder = std::string_view(theme_data.elements[ThemeEntryID_ICON_FOLDER]) == "romfs:/theme/icon_folder.png";
     m_theme.cursor_style = !strcasecmp(theme_data.cursor_style.c_str(), "switch2") ? CursorStyle::Switch2 : CursorStyle::Default;
 
     if (R_SUCCEEDED(romfsInit())) {

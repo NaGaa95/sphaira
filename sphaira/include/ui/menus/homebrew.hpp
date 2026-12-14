@@ -34,7 +34,8 @@ using LayoutType = grid::LayoutType;
 
 auto GetNroEntries() -> std::span<const NroEntry>;
 void SignalChange();
-auto ScanCatalogForGroups() -> std::vector<NroEntry>;
+auto ScanCatalogForGroups(bool include_overrides) -> std::vector<NroEntry>;
+auto FormatVersion(const NroEntry& entry) -> std::string;
 auto IsSearchPath(const fs::FsPath& path) -> bool;
 auto AddSearchPath(const fs::FsPath& path) -> bool;
 auto RemoveSearchPath(const fs::FsPath& path) -> bool;

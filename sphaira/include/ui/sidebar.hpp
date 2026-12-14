@@ -245,7 +245,7 @@ public:
 
 public:
     explicit Sidebar(const std::string& title, Side side, float width = 450.f);
-    explicit Sidebar(const std::string& title, const std::string& sub, Side side, float width = 450.f);
+    explicit Sidebar(const std::string& title, const std::string& sub, Side side, float width = 450.f, float first_row_y = 170.f);
     ~Sidebar();
 
     auto Update(Controller* controller, TouchInfo* touch) -> void override;

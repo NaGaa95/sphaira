@@ -114,13 +114,25 @@ void AppendUniqueEntries(std::vector<NroEntry>& entries, std::vector<NroEntry>& 
     }
 }
 
-auto ScanNroCatalogInternal() -> std::vector<NroEntry> {
+auto ScanNroCatalogInternal(std::vector<exefs32::Override>* overrides) -> std::vector<NroEntry> {
     std::vector<NroEntry> entries;
     nro_scan("/switch", entries);
     for (const auto& path : LoadSearchPaths()) {
         std::vector<NroEntry> scanned;
         nro_scan_depth(path, scanned, 2);
         AppendUniqueEntries(entries, scanned);
+    }
+
+    if constexpr (platform::HasAtmosphere) {
+        if (overrides) {
+            SCOPED_TIMESTAMP("exefs32 scan");
+            if (R_FAILED(exefs32::Scan(*overrides))) {
+                overrides->clear();
+            }
+            for (auto& entry : entries) {
+                entry.exefs32_count = exefs32::OwnedBy(entry.path, *overrides).size();
+            }
+        }
     }
     return entries;
 }
@@ -139,8 +151,17 @@ void FreeEntry(NVGcontext* vg, NroEntry& e) {
 
 } // namespace
 
-auto ScanCatalogForGroups() -> std::vector<NroEntry> {
-    return ScanNroCatalogInternal();
+auto ScanCatalogForGroups(bool include_overrides) -> std::vector<NroEntry> {
+    std::vector<exefs32::Override> overrides;
+    return ScanNroCatalogInternal(include_overrides ? &overrides : nullptr);
+}
+
+auto FormatVersion(const NroEntry& entry) -> std::string {
+    std::string version = entry.GetDisplayVersion();
+    if (entry.Is32Bit()) {
+        version = version.empty() ? "32-bit"_i18n : version + " | " + "32-bit"_i18n;
+    }
+    return version;
 }
 
 void SignalChange() {
@@ -328,10 +349,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
         const auto selected = pos == m_index;
         const auto image = e.image > 0 || (e.icon_size && e.icon_offset)
             ? e.image : App::GetDefaultImage();
-        std::string version = e.GetDisplayVersion();
-        if (e.Is32Bit()) {
-            version = version.empty() ? "32-bit"_i18n : version + " | " + "32-bit"_i18n;
-        }
+        const auto version = FormatVersion(e);
         const auto image_v = DrawEntry(vg, theme, layout, v, selected, image, name.c_str(), e.GetAuthor(), version.c_str());
         if (show_abi_warning && e.HasAbiWarning()) {
             const auto size = std::clamp(image_v.w * 0.16f, 20.f, 28.f);
@@ -342,10 +360,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
 
     if (show_preview && !m_entries_current.empty()) {
         const auto& entry = GetEntry();
-        std::string version = entry.GetDisplayVersion();
-        if (entry.Is32Bit()) {
-            version = version.empty() ? "32-bit"_i18n : version + " | " + "32-bit"_i18n;
-        }
+        const auto version = FormatVersion(entry);
         RenderPreview(vg, theme, entry.image, entry.GetName(), entry.GetAuthor(), version.c_str());
     }
 }
@@ -443,21 +458,7 @@ void Menu::ScanHomebrew() {
 
     {
         SCOPED_TIMESTAMP("nro scan");
-        m_entries = ScanNroCatalogInternal();
-
-    }
-
-    // 32-bit programs, and the nros whose forwarder they are installed over.
-    m_exefs32.clear();
-    if constexpr (platform::HasAtmosphere) {
-        SCOPED_TIMESTAMP("exefs32 scan");
-        if (R_FAILED(exefs32::Scan(m_exefs32))) {
-            m_exefs32.clear();
-        }
-
-        for (auto& e : m_entries) {
-            e.exefs32_count = exefs32::OwnedBy(e.path, m_exefs32).size();
-        }
+        m_entries = ScanNroCatalogInternal(&m_exefs32);
     }
 
     struct IniUser {

@@ -157,6 +157,29 @@ void List::OnUpdateHome(Controller* controller, TouchInfo* touch, s64 index, s64
     }
 }
 
+auto List::GridIndexAt(const TouchInfo& touch, s64 count) const -> std::optional<s64> {
+    if (!touch.in_range(GetPos()) || !count) {
+        return std::nullopt;
+    }
+    auto v = m_v;
+    v.y -= ClampY(m_yoff + m_y_prog, count);
+    for (s64 i = 0; i < count && v.y <= GetY() + GetH(); i += m_row, v.y += GetMaxY()) {
+        if (v.y + v.h < GetY()) {
+            continue;
+        }
+        v.x = m_v.x;
+        for (s64 col = 0; col < m_row && i + col < count; ++col, v.x += GetMaxX()) {
+            if (v.x + v.w > GetX() + GetW()) {
+                break;
+            }
+            if (touch.in_range(v)) {
+                return i + col;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 void List::OnUpdateGrid(Controller* controller, TouchInfo* touch, s64 index, s64 count, const TouchCallback& callback) {
     const auto page_up_button = GetPageJump() ? (m_row == 1 ? Button::DPAD_LEFT : Button::L2) : (Button::NONE);
     const auto page_down_button = GetPageJump() ? (m_row == 1 ? Button::DPAD_RIGHT : Button::R2) : (Button::NONE);
@@ -189,40 +212,9 @@ void List::OnUpdateGrid(Controller* controller, TouchInfo* touch, s64 index, s64
         if (count && index != 0 && (index % m_row) != 0) {
             callback(false, index - 1);
         }
-    } else if (touch->is_clicked && touch->in_range(GetPos())) {
-        auto v = m_v;
-        v.y -= ClampY(m_yoff + m_y_prog, count);
-
-        for (s64 i = 0; i < count; v.y += v.h + m_pad.y) {
-            if (v.y > GetY() + GetH()) {
-                break;
-            }
-
-            const auto x = v.x;
-
-            for (; i < count; i++, v.x += v.w + m_pad.x) {
-                // only draw if full x is in bounds
-                if (v.x + v.w > GetX() + GetW()) {
-                    break;
-                }
-
-                // skip anything not visible
-                if (v.y + v.h < GetY()) {
-                    continue;
-                }
-
-                Vec4 vv = v;
-                // if not drawing, only return clipped v as its used for touch
-                vv.w = std::min(v.x + v.w, m_pos.x + m_pos.w) - v.x;
-                vv.h = std::min(v.y + v.h, m_pos.y + m_pos.h) - v.y;
-
-                if (touch->in_range(vv)) {
-                    callback(true, i);
-                    return;
-                }
-            }
-
-            v.x = x;
+    } else if (touch->is_clicked) {
+        if (const auto hit = GridIndexAt(*touch, count)) {
+            callback(true, *hit);
         }
     } else if (touch->is_scroll && touch->in_range(GetPos())) {
         m_y_prog = (float)touch->initial.y - (float)touch->cur.y;

@@ -387,7 +387,7 @@ Sidebar::Sidebar(const std::string& title, Side side, float width)
 : Sidebar{title, "", side, width} {
 }
 
-Sidebar::Sidebar(const std::string& title, const std::string& sub, Side side, float width)
+Sidebar::Sidebar(const std::string& title, const std::string& sub, Side side, float width, float first_row_y)
 : m_title{title}
 , m_sub{sub}
 , m_side{side} {
@@ -405,13 +405,14 @@ Sidebar::Sidebar(const std::string& title, const std::string& sub, Side side, fl
     m_top_bar = Vec4{m_pos.x + 15.f, 86.f, m_pos.w - 30.f, 1.f};
     m_bottom_bar = Vec4{m_pos.x + 15.f, 646.f, m_pos.w - 30.f, 1.f};
     m_title_pos = Vec2{m_pos.x + 30.f, m_pos.y + 40.f};
-    m_base_pos = Vec4{GetX() + 30.f, GetY() + 170.f, m_pos.w - (30.f * 2.f), 70.f};
+    m_base_pos = Vec4{GetX() + 30.f, GetY() + first_row_y, m_pos.w - (30.f * 2.f), 70.f};
 
     // set button positions
     SetUiButtonPos({m_pos.x + m_pos.w - 60.f, 675});
 
     const Vec4 pos = DistanceBetweenY(m_top_bar, m_bottom_bar);
-    m_list = std::make_unique<List>(1, 6, pos, m_base_pos);
+    const auto page = std::max<s64>(1, (m_bottom_bar.y - m_base_pos.y) / m_base_pos.h);
+    m_list = std::make_unique<List>(1, page, pos, m_base_pos);
     m_list->SetScrollBarPos(GetX() + GetW() - 20, m_base_pos.y - 10, pos.h - m_base_pos.y + 48);
 }
 

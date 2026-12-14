@@ -235,6 +235,7 @@ enum class CursorStyle {
 struct Theme {
     ThemeMeta meta;
     CursorStyle cursor_style{CursorStyle::Default};
+    bool default_folder{};
     ElementEntry elements[ThemeEntryID_MAX];
     fs::FsPath music_path;
 
