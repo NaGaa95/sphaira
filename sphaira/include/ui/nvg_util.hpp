@@ -58,6 +58,9 @@ void drawCloud(NVGcontext* vg, float cx, float cy, float w, const NVGcolor& c);
 void drawGameCard(NVGcontext* vg, float cx, float cy, float h, const NVGcolor& c);
 void drawWarning(NVGcontext* vg, float x, float y, float size);
 
+constexpr float TOGGLE_RADIUS = 13.f;
+void drawToggle(NVGcontext* vg, const Theme* theme, float cx, float cy, bool checked, bool enabled = true);
+
 // draws the code, and the quiet zone around it, as large as it can within
 // max_size. returns the size actually drawn, which is a whole number of
 // modules and thus usually smaller than max_size.

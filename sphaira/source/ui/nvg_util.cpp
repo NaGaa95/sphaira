@@ -571,6 +571,36 @@ void drawAppLable(NVGcontext* vg, const Theme* theme, ScrollingText& st, float x
     st.Draw(vg, true, text_x, text_y, box_w - text_pad * 2, font_size, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, theme->GetColour(ThemeEntryID_TEXT_SELECTED), name);
 }
 
+void drawToggle(NVGcontext* vg, const Theme* theme, float cx, float cy, bool checked, bool enabled) {
+    nvgSave(vg);
+    const auto colour = theme->GetColour(checked && enabled ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT_INFO);
+    if (!enabled) {
+        nvgGlobalAlpha(vg, 0.55f);
+    }
+
+    nvgBeginPath(vg);
+    nvgCircle(vg, cx, cy, TOGGLE_RADIUS);
+    if (checked) {
+        nvgFillColor(vg, colour);
+        nvgFill(vg);
+
+        const auto light = colour.r * 0.299f + colour.g * 0.587f + colour.b * 0.114f > 0.5f;
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, cx - 6.f, cy);
+        nvgLineTo(vg, cx - 2.f, cy + 4.f);
+        nvgLineTo(vg, cx + 6.f, cy - 4.f);
+        nvgLineCap(vg, NVG_ROUND);
+        nvgLineJoin(vg, NVG_ROUND);
+        nvgStrokeWidth(vg, 2.6f);
+        nvgStrokeColor(vg, light ? nvgRGB(20, 28, 36) : nvgRGB(255, 255, 255));
+    } else {
+        nvgStrokeWidth(vg, 1.6f);
+        nvgStrokeColor(vg, colour);
+    }
+    nvgStroke(vg);
+    nvgRestore(vg);
+}
+
 void drawWarning(NVGcontext* vg, float x, float y, float size) {
     nvgSave(vg);
     nvgBeginPath(vg);

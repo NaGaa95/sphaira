@@ -132,13 +132,6 @@ SidebarEntryBool::SidebarEntryBool(const std::string& title, bool option, const 
 , m_true_str{true_str}
 , m_false_str{false_str} {
 
-    if (m_true_str == "On") {
-        m_true_str = i18n::get(m_true_str);
-    }
-    if (m_false_str == "Off") {
-        m_false_str = i18n::get(m_false_str);
-    }
-
     SetAction(Button::A, Action{"OK"_i18n, [this](){
         if (!IsEnabled()) {
             DependsClick();
@@ -175,7 +168,20 @@ SidebarEntryBool::SidebarEntryBool(const std::string& title, option::OptionBool&
 
 void SidebarEntryBool::Draw(NVGcontext* vg, Theme* theme, const Vec4& root_pos, bool left) {
     SidebarEntryBase::Draw(vg, theme, root_pos, left);
-    SidebarEntryBase::DrawEntry(vg, theme, m_title, m_option ? m_true_str : m_false_str, m_option);
+    if (!m_true_str.empty() || !m_false_str.empty()) {
+        DrawEntry(vg, theme, m_title, m_option ? m_true_str : m_false_str, m_option);
+        return;
+    }
+
+    constexpr float padding = 15.f;
+    const auto cx = m_pos.x + m_pos.w - padding - gfx::TOGGLE_RADIUS;
+    DrawLabel(vg, theme, {m_pos.x + padding, m_pos.y, m_pos.w - padding * 3 - gfx::TOGGLE_RADIUS * 2, m_pos.h});
+    gfx::drawToggle(vg, theme, cx, m_pos.y + m_pos.h / 2, m_option, IsEnabled());
+}
+
+void SidebarEntryBool::DrawLabel(NVGcontext* vg, Theme* theme, const Vec4& bounds) {
+    m_scolling_title.Draw(vg, HasFocus(), bounds.x, bounds.y + bounds.h / 2, bounds.w, 20.f,
+        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, theme->GetColour(IsEnabled() ? ThemeEntryID_TEXT : ThemeEntryID_TEXT_INFO), m_title);
 }
 
 SidebarEntrySlider::SidebarEntrySlider(const std::string& title, float value, float min, float max, int steps, const Callback& cb, const std::string& info)

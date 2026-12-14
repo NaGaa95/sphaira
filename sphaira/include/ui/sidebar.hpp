@@ -75,13 +75,13 @@ protected:
 
 protected:
     std::string m_title;
+    ScrollingText m_scolling_title{};
 
 private:
     const std::string m_info;
     std::string m_depends_info{};
     DependsCallback m_depends_callback{};
     DependsClickCallback m_depends_click{};
-    ScrollingText m_scolling_title{};
     ScrollingText m_scolling_info_title{};
     ScrollingText m_scolling_value{};
     bool m_dirty{};
@@ -90,16 +90,19 @@ private:
 template<typename T>
 concept DerivedFromSidebarBase = std::is_base_of_v<SidebarEntryBase, T>;
 
-class SidebarEntryBool final : public SidebarEntryBase {
+class SidebarEntryBool : public SidebarEntryBase {
 public:
     using Callback = std::function<void(bool&)>;
 
 public:
-    explicit SidebarEntryBool(const std::string& title, bool option, const Callback& cb, const std::string& info = "", const std::string& true_str = "On", const std::string& false_str = "Off");
-    explicit SidebarEntryBool(const std::string& title, bool& option, const std::string& info = "", const std::string& true_str = "On", const std::string& false_str = "Off");
-    explicit SidebarEntryBool(const std::string& title, option::OptionBool& option, const Callback& cb, const std::string& info = "", const std::string& true_str = "On", const std::string& false_str = "Off");
-    explicit SidebarEntryBool(const std::string& title, option::OptionBool& option, const std::string& info = "", const std::string& true_str = "On", const std::string& false_str = "Off");
+    explicit SidebarEntryBool(const std::string& title, bool option, const Callback& cb, const std::string& info = "", const std::string& true_str = "", const std::string& false_str = "");
+    explicit SidebarEntryBool(const std::string& title, bool& option, const std::string& info = "", const std::string& true_str = "", const std::string& false_str = "");
+    explicit SidebarEntryBool(const std::string& title, option::OptionBool& option, const Callback& cb, const std::string& info = "", const std::string& true_str = "", const std::string& false_str = "");
+    explicit SidebarEntryBool(const std::string& title, option::OptionBool& option, const std::string& info = "", const std::string& true_str = "", const std::string& false_str = "");
     void Draw(NVGcontext* vg, Theme* theme, const Vec4& root_pos, bool left) override;
+
+protected:
+    virtual void DrawLabel(NVGcontext* vg, Theme* theme, const Vec4& bounds);
 
 private:
     bool m_option;

@@ -17,6 +17,7 @@
 #include <cstring>
 #include <memory>
 #include <utility>
+#include <variant>
 
 namespace sphaira::ui::forwarder {
 namespace {
@@ -218,13 +219,21 @@ public:
             }
 
             const auto label = GetRowLabel(row);
-            const auto value = GetRowValue(row);
             constexpr float row_padding = 20.f;
             constexpr float column_gap = 20.f;
             const auto label_x = pos.x + row_padding;
             const auto value_right = pos.x + pos.w - row_padding;
             const auto content_width = std::max(0.f, pos.w - row_padding * 2.f);
+            const auto state = GetRowValue(row);
+            if (const auto* checked = std::get_if<bool>(&state)) {
+                const auto width = content_width - column_gap - gfx::TOGGLE_RADIUS * 2;
+                m_scroll_row_label.Draw(vg, selected, label_x, pos.y + pos.h / 2.f, width, 19.f,
+                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, theme->GetColour(ThemeEntryID_TEXT_INFO), label);
+                gfx::drawToggle(vg, theme, value_right - gfx::TOGGLE_RADIUS, pos.y + pos.h / 2.f, *checked);
+                return;
+            }
 
+            const auto& value = std::get<std::string>(state);
             float value_bounds[4]{};
             nvgFontSize(vg, 20.f);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
@@ -428,11 +437,11 @@ private:
         return {};
     }
 
-    auto GetRowValue(Row row) const -> std::string {
+    auto GetRowValue(Row row) const -> std::variant<std::string, bool> {
         switch (row) {
             case Row::Author: return m_values.author;
             case Row::Version: return m_values.version;
-            case Row::ProfileSelection: return m_values.profile_selection ? "Enabled"_i18n : "Disabled"_i18n;
+            case Row::ProfileSelection: return m_values.profile_selection;
             case Row::AddressSpace:
                 switch (m_values.address_space) {
                     case ForwarderAddressSpace::Bit36: return "36-bit (Default)"_i18n;
@@ -442,13 +451,13 @@ private:
                 }
                 return {};
             case Row::CpuCores: return m_values.core_mode == CpuCoreMode::Three ? "3 (Default)"_i18n : "4 (Advanced)"_i18n;
-            case Row::Screenshot: return m_values.screenshot ? "Enabled"_i18n : "Disabled"_i18n;
-            case Row::VideoCapture: return m_values.video_capture ? "Enabled"_i18n : "Disabled"_i18n;
+            case Row::Screenshot: return m_values.screenshot;
+            case Row::VideoCapture: return m_values.video_capture;
             case Row::SvcDebug:
                 switch (m_values.svc_debug_mode) {
                     case ForwarderSvcDebugMode::Automatic: return "Automatic (Default)"_i18n;
-                    case ForwarderSvcDebugMode::Enabled: return "Enabled"_i18n;
-                    case ForwarderSvcDebugMode::Disabled: return "Disabled"_i18n;
+                    case ForwarderSvcDebugMode::Enabled: return true;
+                    case ForwarderSvcDebugMode::Disabled: return false;
                 }
                 break;
             case Row::Create: return {};
