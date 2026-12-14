@@ -261,31 +261,6 @@ void LoadContentState(Entry& e, std::span<const u64> gc_app_ids) {
     e.content_loaded = true;
 }
 
-void LaunchEntry(const Entry& e) {
-    // asked again rather than trusting the scan, the game may have been
-    // reinstalled or its card inserted since.
-    auto state = e;
-    LoadContentState(state, GetGameCardAppIds());
-
-    const char* reason{};
-    if (state.IsArchived()) {
-        reason = "This game is archived, it must be reinstalled before it can be played.";
-    } else if (state.IsGameCard() && !state.gc_inserted) {
-        reason = "Insert the game card to play this game.";
-    }
-
-    if (reason) {
-        App::Push<OptionBox>(
-            std::string(e.GetName()) + "\n\n" + i18n::get(reason),
-            "OK"_i18n, [](auto){}, e.image
-        );
-        return;
-    }
-
-    const auto rc = appletRequestLaunchApplication(e.app_id, nullptr);
-    Notify(rc, "Failed to launch application"_i18n);
-}
-
 Result CreateSave(u64 app_id, AccountUid uid) {
     u64 actual_size;
     auto data = std::make_unique<NsApplicationControlData>();
@@ -314,6 +289,32 @@ Result CreateSave(u64 app_id, AccountUid uid) {
 }
 
 } // namespace
+
+void LaunchEntry(const Entry& e) {
+    // asked again rather than trusting the scan, the game may have been
+    // reinstalled or its card inserted since.
+    auto state = e;
+    LoadContentState(state, GetGameCardAppIds());
+
+    const char* reason{};
+    if (state.IsArchived()) {
+        reason = "This game is archived, it must be reinstalled before it can be played.";
+    } else if (state.IsGameCard() && !state.gc_inserted) {
+        reason = "Insert the game card to play this game.";
+    }
+
+    if (reason) {
+        App::Push<OptionBox>(
+            std::string(e.GetName()) + "\n\n" + i18n::get(reason),
+            "OK"_i18n, [](auto){}, e.image
+        );
+        return;
+    }
+
+    const auto rc = appletRequestLaunchApplication(e.app_id, nullptr);
+    Notify(rc, "Failed to launch application"_i18n);
+}
+
 
 struct PlaytimeWorker {
     struct Job {

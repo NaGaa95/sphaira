@@ -85,6 +85,7 @@ enum OrderType {
 using LayoutType = grid::LayoutType;
 
 void SignalChange();
+void LaunchEntry(const Entry& entry);
 
 struct Menu final : grid::Menu {
     Menu(u32 flags);
