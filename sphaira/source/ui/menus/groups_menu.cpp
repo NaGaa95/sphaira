@@ -12,6 +12,7 @@
 #include "ui/nvg_util.hpp"
 
 #include "utils/core.hpp"
+#include "owo.hpp"
 
 #include "defines.hpp"
 #include "i18n.hpp"
@@ -436,6 +437,7 @@ public:
         const auto count = static_cast<s64>(m_entries.size());
         auto index = m_index;
         if (StepGridHorizontally(*m_list, *controller, index, count)) {
+            App::PlaySoundEffect(SoundEffect::Focus);
             Select(index);
             return;
         }
@@ -625,9 +627,16 @@ private:
         }
         if (entry.nro) {
             const auto& nro = *entry.nro;
-            const auto rc = App::CanSetCpuCores()
-                ? nro_launch(nro.path, {}, nro.hbini.core_mode) : nro_launch(nro.path);
-            App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+            const auto launch = [path = nro.path, core_mode = nro.hbini.core_mode, is_32bit = nro.is_32bit] {
+                const auto rc = App::CanSetCpuCores() || is_32bit
+                    ? nro_launch(path, {}, core_mode) : nro_launch(path);
+                App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
+            };
+            if (nro.is_32bit) {
+                offer_forwarder_update(launch);
+            } else {
+                launch();
+            }
         } else {
             game::Entry target{.app_id = *entry.application_id, .image = entry.image};
             std::snprintf(target.lang.name, sizeof(target.lang.name), "%s", entry.name.c_str());
@@ -653,7 +662,7 @@ public:
         if (!(flags & MenuFlag_Tab)) {
             SetAction(Button::B, Action{"Back"_i18n, [this] { SetPop(); }});
         }
-        SetAction(Button::X, Action{"Manage groups"_i18n, [this] { Manage(); }});
+        SetAction(Button::X, Action{"Manage collections"_i18n, [this] { Manage(); }});
     }
 
     ~GroupsMenu() override {
@@ -686,7 +695,7 @@ public:
         }
         RefreshActions();
         if (auto action = m_actions.find(Button::X); action != m_actions.end()) {
-            action->second.m_hint = m_read_error ? std::string{} : "Manage groups"_i18n;
+            action->second.m_hint = m_read_error ? std::string{} : "Manage collections"_i18n;
         }
     }
 
@@ -698,6 +707,17 @@ public:
     }
 
     void Update(Controller* controller, TouchInfo* touch) override {
+        if (m_pending_icon_eviction) {
+            const auto icon = m_icons.find(*m_pending_icon_eviction);
+            if (icon != m_icons.end()) {
+                if (icon->second.image > 0) {
+                    nvgDeleteImage(App::GetVg(), icon->second.image);
+                }
+                m_icons.erase(icon);
+            }
+            m_pending_icon_eviction.reset();
+        }
+
         if (m_begin_reorder) {
             BeginReorder();
         }
@@ -721,6 +741,7 @@ public:
 
         const auto count = static_cast<s64>(m_groups.size());
         if (StepGridHorizontally(*m_list, *controller, m_index, count)) {
+            App::PlaySoundEffect(SoundEffect::Focus);
             return;
         }
         m_list->OnUpdate(controller, touch, m_index, count, [this](bool touched, s64 index) {
@@ -737,8 +758,8 @@ public:
         MenuBase::Draw(vg, theme);
         if (m_groups.empty()) {
             const auto message = m_read_error
-                ? "Could not read the group file."_i18n
-                : "Press X to create a group."_i18n;
+                ? "Could not read the collections file."_i18n
+                : "Press X to create a collection."_i18n;
             gfx::drawText(vg, 90.f, 133.f, 23.f, theme->GetColour(ThemeEntryID_TEXT_INFO), message.c_str());
             return;
         }
@@ -764,6 +785,7 @@ private:
         int image{};
         int width{};
         int height{};
+        u64 last_used{};
     };
 
     void ClearGroupIcons() {
@@ -784,7 +806,15 @@ private:
         auto found = m_icons.find(group.icon_name);
         if (found == m_icons.end()) {
             if (m_icons.size() >= GROUP_ICON_CACHE_LIMIT) {
-                ClearGroupIcons();
+                if (!m_pending_icon_eviction) {
+                    const auto least_recently_used = std::ranges::min_element(m_icons, {},
+                        [](const auto& item) { return item.second.last_used; });
+                    if (least_recently_used != m_icons.end()) {
+                        m_pending_icon_eviction = least_recently_used->first;
+                    }
+                }
+                DrawElement(bounds, ThemeEntryID_ICON_FOLDER);
+                return;
             }
 
             fs::FsNativeSd sd;
@@ -792,11 +822,12 @@ private:
             const auto decoded = LoadGroupIcon(bytes);
             GroupIconTexture icon{};
             if (!decoded.data.empty()) {
-                icon = {nvgCreateImageRGBA(vg, decoded.w, decoded.h, 0, decoded.data.data()), decoded.w, decoded.h};
+                icon = {nvgCreateImageRGBA(vg, decoded.w, decoded.h, 0, decoded.data.data()), decoded.w, decoded.h, 0};
             }
             found = m_icons.emplace(group.icon_name, icon).first;
         }
 
+        found->second.last_used = ++m_icon_use_counter;
         const auto& icon = found->second;
         if (icon.image <= 0) {
             DrawElement(bounds, ThemeEntryID_ICON_FOLDER);
@@ -836,14 +867,14 @@ private:
         if (m_read_error) {
             return;
         }
-        auto sidebar = std::make_unique<Sidebar>("Manage groups"_i18n, Sidebar::Side::LEFT);
-        sidebar->Add<SidebarEntryCallback>("New group"_i18n, [this] { Edit(std::nullopt); }, true);
+        auto sidebar = std::make_unique<Sidebar>("Manage collections"_i18n, Sidebar::Side::RIGHT);
+        sidebar->Add<SidebarEntryCallback>("New collection"_i18n, [this] { Edit(std::nullopt); }, true);
         if (!m_groups.empty()) {
-            sidebar->Add<SidebarEntryCallback>("Edit group"_i18n, [this] { Edit(m_index); }, true);
+            sidebar->Add<SidebarEntryCallback>("Edit collection"_i18n, [this] { Edit(m_index); }, true);
             if (m_groups.size() > 1) {
-                sidebar->Add<SidebarEntryCallback>("Reorder groups"_i18n, [this] { m_begin_reorder = true; }, true);
+                sidebar->Add<SidebarEntryCallback>("Reorder collections"_i18n, [this] { m_begin_reorder = true; }, true);
             }
-            sidebar->Add<SidebarEntryCallback>("Delete group"_i18n, [this] { Delete(); }, true);
+            sidebar->Add<SidebarEntryCallback>("Delete collection"_i18n, [this] { Delete(); }, true);
         }
         App::Push(std::move(sidebar));
     }
@@ -851,14 +882,14 @@ private:
     void Edit(std::optional<size_t> index) {
         auto draft = std::make_shared<Group>(index ? m_groups[*index] : Group{});
         auto editor = std::make_unique<FormSidebar>(index
-            ? "Edit group"_i18n : "New group"_i18n);
+            ? "Edit collection"_i18n : "New collection"_i18n);
         auto* editor_view = editor.get();
-        const auto name_label = "Group name"_i18n;
+        const auto name_label = "Collection name"_i18n;
         editor->Add<SidebarEntryTextInput>(name_label, draft->name, name_label, name_label,
             1, 48, "", [draft](auto* input) { draft->name = input->GetValue(); });
         auto pending_icon = std::make_shared<std::vector<u8>>();
         const auto default_icon = "Default"_i18n;
-        auto* icon_field = editor->Add<SidebarEntryTextBase>("Group icon"_i18n,
+        auto* icon_field = editor->Add<SidebarEntryTextBase>("Collection icon"_i18n,
             draft->icon_name.empty() ? default_icon : "Custom"_i18n,
             SidebarEntryTextBase::Callback{},
             "PNG or JPEG, up to 1024 × 1024 and 4 MiB."_i18n);
@@ -878,15 +909,15 @@ private:
                     return true;
                 }, std::vector<std::string>{"png", "jpg", "jpeg"});
         });
-        editor->Add<SidebarEntryCallback>("Restore default group icon"_i18n,
+        editor->Add<SidebarEntryCallback>("Restore default collection icon"_i18n,
             [draft, pending_icon, icon_field, default_icon] {
                 draft->icon_name.clear();
                 pending_icon->clear();
                 icon_field->SetValue(default_icon);
             });
-        editor->Add<SidebarEntryCallback>("Save group"_i18n, [this, draft, index, editor_view, pending_icon] {
+        editor->Add<SidebarEntryCallback>("Save collection"_i18n, [this, draft, index, editor_view, pending_icon] {
             if (draft->name.find_first_not_of(" \t\r\n") == std::string::npos) {
-                App::Notify("Enter a group name."_i18n);
+                App::Notify("Enter a collection name."_i18n);
                 return;
             }
             const auto removed = [&draft](const std::string& key) {
@@ -900,7 +931,7 @@ private:
             std::erase_if(draft->display.order, removed);
             std::erase_if(draft->display.favorites, removed);
             if (!pending_icon->empty() && !StoreGroupIcon(draft->icon_name, *pending_icon)) {
-                App::Notify("Could not save group icon."_i18n);
+                App::Notify("Could not save collection icon."_i18n);
                 return;
             }
 
@@ -933,7 +964,7 @@ private:
                 } else {
                     std::erase(draft->paths, path);
                 }
-            }, path, "In group"_i18n, "Outside"_i18n);
+            }, path, "In collection"_i18n, "Outside"_i18n);
         };
         for (const auto& entry : catalog) {
             add_membership(entry.GetName(), entry.path.toString());
@@ -984,7 +1015,7 @@ private:
                 } else {
                     std::erase(draft->application_ids, id);
                 }
-            }, detail + " · " + FormatTitleId(id), "In group"_i18n, "Outside"_i18n);
+            }, detail + " · " + FormatTitleId(id), "In collection"_i18n, "Outside"_i18n);
         };
         for (const auto& row : rows) {
             add_membership(row.id, row.name, InstalledLabel(row.id));
@@ -1008,7 +1039,7 @@ private:
         m_before_reorder_index = m_index;
         m_normal_actions = GetActions();
         RemoveActions();
-        SetTitle("Choose a group to move"_i18n);
+        SetTitle("Choose a collection to move"_i18n);
         SetAction(Button::A, Action{"Select"_i18n, [this] {
             m_pick_reorder_item = true;
         }});
@@ -1020,7 +1051,7 @@ private:
     void ConfirmReorderItem() {
         m_pick_reorder_item = false;
         m_reorder_item_confirmed = true;
-        SetTitle("Move group with arrows"_i18n);
+        SetTitle("Move collection with arrows"_i18n);
         SetAction(Button::A, Action{"Save order"_i18n, [this] {
             m_finish_reorder = true;
         }});
@@ -1041,7 +1072,7 @@ private:
         const auto save = *m_finish_reorder;
         m_finish_reorder.reset();
         if (save && !WriteGroups(m_groups)) {
-            App::Notify("Could not save groups."_i18n);
+            App::Notify("Could not save collections."_i18n);
             return;
         }
         if (!save) {
@@ -1062,7 +1093,7 @@ private:
 
     void Delete() {
         const auto index = m_index;
-        App::Push<OptionBox>("Delete group?"_i18n + "\n" + m_groups[index].name,
+        App::Push<OptionBox>("Delete collection?"_i18n + "\n" + m_groups[index].name,
             "Cancel"_i18n, "Delete"_i18n, 0, [this, index](auto option) {
                 if (option && *option == 1) {
                     auto candidate = m_groups;
@@ -1074,7 +1105,7 @@ private:
 
     auto Commit(Groups candidate) -> bool {
         if (!WriteGroups(candidate)) {
-            App::Notify("Could not save groups."_i18n);
+            App::Notify("Could not save collections."_i18n);
             return false;
         }
         m_groups = std::move(candidate);
@@ -1084,6 +1115,8 @@ private:
 
     Groups m_groups;
     std::unordered_map<std::string, GroupIconTexture> m_icons;
+    std::optional<std::string> m_pending_icon_eviction;
+    u64 m_icon_use_counter{};
     std::unique_ptr<List> m_list;
     s64 m_index{};
     bool m_read_error{};

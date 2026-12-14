@@ -256,6 +256,7 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     auto index = m_index;
     if (layout == grid::LayoutType_GridPreview &&
         StepGridHorizontally(*m_list, *controller, index, m_entries_current.size())) {
+        App::PlaySoundEffect(SoundEffect::Focus);
         SetIndex(index);
         return;
     }
@@ -341,7 +342,11 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
 
     if (show_preview && !m_entries_current.empty()) {
         const auto& entry = GetEntry();
-        RenderPreview(vg, theme, entry.image, entry.GetName(), entry.GetAuthor(), entry.GetDisplayVersion());
+        std::string version = entry.GetDisplayVersion();
+        if (entry.Is32Bit()) {
+            version = version.empty() ? "32-bit"_i18n : version + " | " + "32-bit"_i18n;
+        }
+        RenderPreview(vg, theme, entry.image, entry.GetName(), entry.GetAuthor(), version.c_str());
     }
 }
 

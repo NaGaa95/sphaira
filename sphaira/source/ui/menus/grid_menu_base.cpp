@@ -30,7 +30,7 @@ void FitTileName(NVGcontext* vg, std::string& name, float width, float font_size
 }
 
 auto PreviewList() -> std::unique_ptr<List> {
-    constexpr Vec4 list_bounds{63.f, 107.f, 685.f, 508.f};
+    constexpr Vec4 list_bounds{63.f, 107.f, 685.f, 496.f};
     constexpr Vec4 first_tile{72.f, 115.f, 124.f, 154.f};
     constexpr Vec2 spacing{10.f, 10.f};
     auto list = std::make_unique<List>(5, 15, list_bounds, first_tile, spacing);
