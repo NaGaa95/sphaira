@@ -42,15 +42,23 @@ auto PreviewTileIcon(const Vec4& v) -> Vec4 {
     return {v.x + 6.f, v.y + 6.f, v.w - 12.f, v.w - 12.f};
 }
 
-void DrawPreviewTileLabel(NVGcontext* vg, Theme* theme, const Vec4& v, bool selected, std::string name) {
+void DrawPreviewTileLabel(NVGcontext* vg, Theme* theme, ScrollingText& scroll, const Vec4& v, bool selected, std::string name) {
     const auto icon = PreviewTileIcon(v);
     const auto text_id = selected ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT;
     nvgSave(vg);
     nvgIntersectScissor(vg, v.x + 5.f, v.y, v.w - 10.f, v.h);
     constexpr float name_size = 16.f;
-    FitTileName(vg, name, v.w - 14.f, name_size);
-    gfx::drawText(vg, v.x + v.w / 2.f, icon.y + icon.h + 8.f, name_size,
-        theme->GetColour(text_id), name.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+    const auto name_y = icon.y + icon.h + 8.f;
+    const auto name_width = v.w - 14.f;
+    nvgFontSize(vg, name_size);
+    if (selected && nvgTextBounds(vg, 0.f, 0.f, name.c_str(), nullptr, nullptr) > name_width) {
+        scroll.Draw(vg, true, v.x + 7.f, name_y, name_width, name_size,
+            NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(text_id), name);
+    } else {
+        FitTileName(vg, name, name_width, name_size);
+        gfx::drawText(vg, v.x + v.w / 2.f, name_y, name_size,
+            theme->GetColour(text_id), name.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+    }
     nvgRestore(vg);
 }
 
@@ -139,7 +147,7 @@ Vec4 Menu::DrawEntry(NVGcontext* vg, Theme* theme, bool draw_image, int layout, 
         if (draw_image) {
             gfx::drawImage(vg, image_v, image > 0 ? image : App::GetDefaultImage(), 5);
         }
-        DrawPreviewTileLabel(vg, theme, v, selected, name);
+        DrawPreviewTileLabel(vg, theme, m_scroll_name, v, selected, name);
         return image_v;
     }
 
