@@ -1,4 +1,5 @@
 #include "ui/menus/main_menu.hpp"
+#include "utils/devoptab.hpp"
 
 #include "ui/sidebar.hpp"
 #include "ui/popup_list.hpp"
@@ -642,7 +643,7 @@ MainMenu::MainMenu() {
 
                 menus_info += "- " + i18n::get(e.title) + "\n";
             }
-            menus_info += "\nYou can change the left/right menu in the Advanced Options."_i18n;
+            menus_info += "\nYou can change the left/right menu in the Theme Options."_i18n;
 
             options->Add<SidebarEntryCallback>("Menus"_i18n, [](){
                 App::DisplayMenuOptions();
@@ -673,6 +674,13 @@ MainMenu::MainMenu() {
                     App::DisplayHddOptions();
                 },  "Enable / modify the HDD mount options."_i18n);
 #endif // ENABLE_LIBUSBHSFS
+
+                options->Add<SidebarEntryCallback>("Mounts"_i18n, [](){
+                    devoptab::DisplayDevoptabSideBar();
+                },  i18n::get("mount_options_info",
+                        "Create, modify, delete network mounts (HTTP, FTP, SFTP, SMB, NFS).\n"
+                        "Mount options only require a URL and Name be set, with other fields being optional, such as port, user, pass etc.\n\n"
+                        "Any changes made will require restarting Sphaira to take effect."));
 
                 options->Add<SidebarEntryBool>("NXlink"_i18n, App::GetNxlinkEnable(), [](bool& enable){
                     App::SetNxlinkEnable(enable);

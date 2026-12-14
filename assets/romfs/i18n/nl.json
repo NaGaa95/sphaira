@@ -131,7 +131,7 @@
     "Indien ingeschakeld, vervangt het /hbmenu.nro door Sphaira, waardoor een back-up van hbmenu naar /switch/hbmenu.nro wordt gemaakt\n",
     "Als u dit uitschakelt, krijgt u de mogelijkheid om hbmenu te herstellen."
   ],
-  "Add / modify mounts": "Koppelingen toevoegen/wijzigen",
+  "Mounts": "Koppelingen",
   "mount_options_info": [
     "Netwerkkoppelingen maken, wijzigen en verwijderen (HTTP, FTP, SFTP, SMB, NFS).",
     "Mount-opties vereisen alleen dat een URL en naam worden ingesteld, terwijl andere velden optioneel zijn, zoals poort, gebruiker, pas etc.\n",
@@ -1005,7 +1005,7 @@
   "Menu Options": "Menu-opties",
   "Auto": "Automatisch",
   "Launch one of Sphaira's menus:\n": "Start een van de menu's van Sphaira:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nU kunt het links/rechts-menu wijzigen in de Geavanceerde opties.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nU kunt het links/rechts-menu wijzigen in de Thema-opties.",
   "Network": "Netwerk",
   "Network Options": "Netwerkopties",
   "Download update: ": "Update downloaden: ",
@@ -1177,7 +1177,7 @@
     "OPMERKING: U moet Sphaira opnieuw opstarten om de wijzigingen door te voeren!"
   ],
   "Name and URL must be set!": "Naam en URL moeten worden ingesteld!",
-  "Devoptab Options": "Devoptab-opties",
+  "Mount Options": "Koppelingsopties",
   "Create New Entry": "Nieuwe invoer maken",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Creëert een nieuwe mount-optie.\n",

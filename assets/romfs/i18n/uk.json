@@ -131,7 +131,7 @@
     "Якщо ввімкнено, /hbmenu.nro замінюється на Sphaira, створюючи резервну копію hbmenu до /switch/hbmenu.nro\n",
     "Вимкнення дасть вам можливість відновити hbmenu."
   ],
-  "Add / modify mounts": "Додати / змінити кріплення",
+  "Mounts": "Монтування",
   "mount_options_info": [
     "Створення, зміна, видалення мережевих монтувань (HTTP, FTP, SFTP, SMB, NFS).",
     "Параметри підключення вимагають лише встановлення URL-адреси та назви, а інші поля є необов’язковими, як-от порт, користувач, пароль тощо.\n",
@@ -1007,7 +1007,7 @@
   "Menu Options": "Опції меню",
   "Auto": "Автоматично",
   "Launch one of Sphaira's menus:\n": "Запустіть одне з меню Sphaira:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nВи можете змінити меню ліворуч/праворуч у Додаткових параметрах.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nВи можете змінити меню ліворуч/праворуч в опціях теми.",
   "Network": "Мережа",
   "Network Options": "Опції мережі",
   "Download update: ": "Завантажити оновлення: ",
@@ -1179,7 +1179,7 @@
     "ПРИМІТКА. Ви повинні перезапустити Sphaira, щоб зміни набули чинності!"
   ],
   "Name and URL must be set!": "Необхідно вказати назву та URL!",
-  "Devoptab Options": "Параметри Devoptab",
+  "Mount Options": "Параметри монтування",
   "Create New Entry": "Створити новий запис",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Створює нову опцію монтування.\n",

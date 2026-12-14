@@ -133,7 +133,7 @@
     "비활성화: hbmenu 복원 옵션 제공\n",
     "원본 hbmenu는 sdmc:/switch 경로에 백업됩니다."
   ],
-  "Add / modify mounts": "Devoptab 마운트 관리",
+  "Mounts": "마운트",
   "mount_options_info": [
     "HTTP・FTP・SFTP・SMB・NFS 등의",
     "네트워크 마운트 옵션을 관리합니다.\n",
@@ -1025,7 +1025,7 @@
   "Menu Options": "메뉴",
   "Auto": "자동",
   "Launch one of Sphaira's menus:\n": "Sphaira 실행 메뉴:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\n고급 옵션에서 메인 및 좌・우측 메뉴를 교체 가능합니다.",
+  "\nYou can change the left/right menu in the Theme Options.": "\n테마 옵션에서 메인 및 좌・우측 메뉴를 교체 가능합니다.",
   "Network": "네트워크",
   "Network Options": "네트워크 옵션",
   "Download update: ": "업데이트 다운로드: ",
@@ -1189,7 +1189,7 @@
     "주의: 변경 사항을 적용하려면 Sphaira를 재시작해야 합니다!"
   ],
   "Name and URL must be set!": "이름과 URL을 반드시 설정해야 합니다!",
-  "Devoptab Options": "Devoptab 옵션",
+  "Mount Options": "마운트 옵션",
   "Create New Entry": "새 항목 생성",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "새 마운트 옵션을 생성합니다.\n",

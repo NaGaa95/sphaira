@@ -168,7 +168,7 @@
     "Bekapcsolva a /hbmenu.nro fájlt Sphairára cseréli, a hbmenu biztonsági másolatát pedig a /switch/hbmenu.nro helyre menti.\n",
     "Kikapcsoláskor lehetőséged lesz visszaállítani a hbmenu-t."
   ],
-  "Add / modify mounts": "Csatolások hozzáadása/módosítása",
+  "Mounts": "Csatolások",
   "mount_options_info": [
     "Hálózati csatolások létrehozása, módosítása és törlése (HTTP, FTP, SFTP, SMB, NFS).",
     "A csatoláshoz csak az URL-t és a nevet kell megadni; a többi mező, például a port, a felhasználónév és a jelszó opcionális.\n",
@@ -1081,7 +1081,7 @@
   "Menu Options": "Menübeállítások",
   "Auto": "Automatikus",
   "Launch one of Sphaira's menus:\n": "A Sphaira egyik menüjének megnyitása:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nA bal/jobb menüt a Speciális beállításokban módosíthatod.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nA bal/jobb menüt a Téma beállításaiban módosíthatod.",
   "Network": "Hálózat",
   "Network Options": "Hálózati beállítások",
   "Download update: ": "Frissítés letöltése: ",
@@ -1256,7 +1256,7 @@
     "MEGJEGYZÉS: A módosítások érvényesítéséhez újra kell indítani a Sphairát!"
   ],
   "Name and URL must be set!": "A nevet és az URL-t is meg kell adni!",
-  "Devoptab Options": "Devoptab-beállítások",
+  "Mount Options": "Csatolási beállítások",
   "Create New Entry": "Új bejegyzés létrehozása",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Új csatolási lehetőség létrehozása.\n",

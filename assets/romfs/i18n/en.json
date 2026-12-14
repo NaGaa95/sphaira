@@ -171,7 +171,7 @@
     "When enabled, it replaces /hbmenu.nro with Sphaira, creating a backup of hbmenu to /switch/hbmenu.nro\n",
     "Disabling will give you the option to restore hbmenu."
   ],
-  "Add / modify mounts": "Add / modify mounts",
+  "Mounts": "Mounts",
   "mount_options_info": [
     "Create, modify, delete network mounts (HTTP, FTP, SFTP, SMB, NFS).",
     "Mount options only require a URL and Name be set, with other fields being optional, such as port, user, pass etc.\n",
@@ -1085,7 +1085,7 @@
   "Menu Options": "Menu Options",
   "Auto": "Auto",
   "Launch one of Sphaira's menus:\n": "Launch one of Sphaira's menus:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nYou can change the left/right menu in the Advanced Options.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nYou can change the left/right menu in the Theme Options.",
   "Network": "Network",
   "Network Options": "Network Options",
   "Download update: ": "Download update: ",
@@ -1260,7 +1260,7 @@
     "NOTE: You must restart Sphaira for changes to take effect!"
   ],
   "Name and URL must be set!": "Name and URL must be set!",
-  "Devoptab Options": "Devoptab Options",
+  "Mount Options": "Mount Options",
   "Create New Entry": "Create New Entry",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Creates a new mount option.\n",

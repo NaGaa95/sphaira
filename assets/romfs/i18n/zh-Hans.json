@@ -171,7 +171,7 @@
     "启用后，将用 Sphaira 替换 /hbmenu.nro，并将 hbmenu 备份到 /switch/hbmenu.nro \n",
     "禁用后将为您提供还原 hbmenu 的选项。"
   ],
-  "Add / modify mounts": "添加/修改挂载点",
+  "Mounts": "挂载点",
   "mount_options_info": [
     "创建、修改、删除网络挂载 (HTTP, FTP, SFTP, SMB, NFS)\n",
     "挂载选项只需要设置 URL 和名称，其他字段（如端口、用户、密码等）为可选\n",
@@ -1016,7 +1016,7 @@
   "Menu Options": "菜单选项",
   "Auto": "自动",
   "Launch one of Sphaira's menus:\n": "启动Sphaira的一个菜单：\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\n您可以在高级选项中更改左/右菜单。",
+  "\nYou can change the left/right menu in the Theme Options.": "\n您可以在主题选项中更改左/右菜单。",
   "Network": "网络",
   "Network Options": "网络选项",
   "Download update: ": "下载更新：",
@@ -1174,7 +1174,7 @@
   "Mount entry saved. Restart Sphaira to apply changes.": "挂载条目已保存。重启 Sphaira 以应用更改。",
   "Saves the mount entry.\n\nNOTE: You must restart Sphaira for changes to take effect!": "保存挂载条目。\n\n注意：您必须重启Sphaira才能使更改生效！",
   "Name and URL must be set!": "必须设置名称和URL！",
-  "Devoptab Options": "Devoptab选项",
+  "Mount Options": "挂载选项",
   "Create New Entry": "创建新条目",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": "创建新的挂载选项。\n\n注意：您必须重启Sphaira才能使更改生效！",
   "Modify Existing Entry": "修改现有条目",

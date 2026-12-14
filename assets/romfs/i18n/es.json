@@ -130,7 +130,7 @@
     "Cuando está activado, reemplaza /hbmenu.nro con Sphaira, creando una copia de seguridad en /switch/hbmenu.nro\n",
     "Al desactivarlo podrás restaurar hbmenu."
   ],
-  "Add / modify mounts": "Agregar / modificar montajes",
+  "Mounts": "Montajes",
   "mount_options_info": [
     "Crear, modificar o borrar montajes de red (HTTP, FTP, SFTP, SMB, NFS).",
     "Solo es obligatorio indicar una URL y un Nombre; el resto (puerto, usuario, contraseña, etc.) es opcional.\n",
@@ -1007,7 +1007,7 @@
   "Menu Options": "Opciones del menú",
   "Auto": "Automático",
   "Launch one of Sphaira's menus:\n": "Lanza uno de los menús de Sphaira:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nPuedes cambiar el menú izquierdo/derecho en las Opciones Avanzadas.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nPuedes cambiar el menú izquierdo/derecho en las Opciones de tema.",
   "Network": "Red",
   "Network Options": "Opciones de Red",
   "Download update: ": "Descargar actualización: ",
@@ -1179,7 +1179,7 @@
     "NOTA: ¡Debes reiniciar Sphaira para que los cambios tengan efecto!"
   ],
   "Name and URL must be set!": "¡El nombre y la URL deben ser establecidos!",
-  "Devoptab Options": "Opciones Devoptab",
+  "Mount Options": "Opciones de montaje",
   "Create New Entry": "Crear nueva entrada",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Crea una nueva opción de montaje.\n",

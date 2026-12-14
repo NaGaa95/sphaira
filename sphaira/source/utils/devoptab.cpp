@@ -307,7 +307,7 @@ void DisplayDevoptabSideBar() {
         return;
     }
 
-    auto options = std::make_unique<Sidebar>("Devoptab Options"_i18n, Sidebar::Side::LEFT);
+    auto options = std::make_unique<Sidebar>("Mount Options"_i18n, Sidebar::Side::LEFT);
     ON_SCOPE_EXIT(App::Push(std::move(options)));
 
     options->Add<SidebarEntryCallback>("Create New Entry"_i18n, [](){

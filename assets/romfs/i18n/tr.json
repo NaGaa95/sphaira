@@ -130,7 +130,7 @@
     "Etkinleştirildiğinde /hbmenu.nro dosyasını Sphaira ile değiştirir ve hbmenu yedeğini /switch/hbmenu.nro olarak oluşturur\n",
     "Devre dışı bırakırsanız hbmenu geri yükleme seçeneği sunulur."
   ],
-  "Add / modify mounts": "Bağlama noktası ekle / düzenle",
+  "Mounts": "Bağlama noktaları",
   "mount_options_info": [
     "Ağ bağlama noktalarını oluşturun, düzenleyin, silin (HTTP, FTP, SFTP, SMB, NFS).",
     "Bağlama seçenekleri yalnızca URL ve Ad alanlarının doldurulmasını gerektirir; port, kullanıcı, parola gibi diğer alanlar isteğe bağlıdır.\n",
@@ -1045,7 +1045,7 @@
   "Menu Options": "Menü Seçenekleri",
   "Auto": "Otomatik",
   "Launch one of Sphaira's menus:\n": "Sphaira menülerinden birini başlatın:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nSol/sağ menüyü Gelişmiş Seçenekler'den değiştirebilirsiniz.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nSol/sağ menüyü Tema Seçenekleri'nden değiştirebilirsiniz.",
   "Network": "Ağ",
   "Network Options": "Ağ Seçenekleri",
   "Download update: ": "Güncellemeyi indir: ",
@@ -1220,7 +1220,7 @@
     "NOT: Değişikliklerin etkili olması için Sphaira'yı yeniden başlatmalısınız!"
   ],
   "Name and URL must be set!": "Ad ve URL ayarlanmalıdır!",
-  "Devoptab Options": "Devoptab Seçenekleri",
+  "Mount Options": "Bağlama Seçenekleri",
   "Create New Entry": "Yeni Girdi Oluştur",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Yeni bir bağlama seçeneği oluşturur.\n",

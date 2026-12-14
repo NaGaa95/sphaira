@@ -131,7 +131,7 @@
     "När den är aktiverad ersätter den /hbmenu.nro med Sphaira, vilket skapar en säkerhetskopia av hbmenu till /switch/hbmenu.nro\n",
     "Inaktivering ger dig möjlighet att återställa hbmenu."
   ],
-  "Add / modify mounts": "Lägg till/ändra fästen",
+  "Mounts": "Monteringar",
   "mount_options_info": [
     "Skapa, ändra, ta bort nätverksfästen (HTTP, FTP, SFTP, SMB, NFS).",
     "Monteringsalternativ kräver bara att en URL och ett namn ställs in, med andra fält som är valfria, såsom port, användare, pass etc.\n",
@@ -1007,7 +1007,7 @@
   "Menu Options": "Menyalternativ",
   "Auto": "Auto",
   "Launch one of Sphaira's menus:\n": "Starta en av Sphairas menyer:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nDu kan ändra vänster/höger meny i de avancerade alternativen.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nDu kan ändra vänster/höger meny i temaalternativen.",
   "Network": "Nätverk",
   "Network Options": "Nätverksalternativ",
   "Download update: ": "Ladda ner uppdatering: ",
@@ -1179,7 +1179,7 @@
     "OBS: Du måste starta om Sphaira för att ändringar ska träda i kraft!"
   ],
   "Name and URL must be set!": "Namn och URL måste anges!",
-  "Devoptab Options": "Devoptab-alternativ",
+  "Mount Options": "Monteringsalternativ",
   "Create New Entry": "Skapa ny post",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Skapar ett nytt monteringsalternativ.\n",

@@ -131,7 +131,7 @@
     "Khi được bật, nó sẽ thay thế /hbmenu.nro bằng Sphaira, tạo bản sao lưu hbmenu thành /switch/hbmenu.nro\n",
     "Việc tắt sẽ cung cấp cho bạn tùy chọn khôi phục hbmenu."
   ],
-  "Add / modify mounts": "Thêm/sửa đổi gắn kết",
+  "Mounts": "Gắn kết",
   "mount_options_info": [
     "Tạo, sửa đổi, xóa các mount mạng (HTTP, FTP, SFTP, SMB, NFS).",
     "Tùy chọn gắn kết chỉ yêu cầu đặt URL và Tên, với các trường khác là tùy chọn, chẳng hạn như cổng, người dùng, mật khẩu, v.v.\n",
@@ -1007,7 +1007,7 @@
   "Menu Options": "Menu tuỳ chọn",
   "Auto": "Tự động",
   "Launch one of Sphaira's menus:\n": "Khởi chạy một trong các menu của Sphaira:\n",
-  "\nYou can change the left/right menu in the Advanced Options.": "\nBạn có thể thay đổi menu trái/phải trong Tùy chọn nâng cao.",
+  "\nYou can change the left/right menu in the Theme Options.": "\nBạn có thể thay đổi menu trái/phải trong Theme tuỳ chọn.",
   "Network": "Mạng",
   "Network Options": "Tuỳ chọn mạng",
   "Download update: ": "Tải cập nhật: ",
@@ -1179,7 +1179,7 @@
     "LƯU Ý: Bạn phải khởi động lại Sphaira để các thay đổi có hiệu lực!"
   ],
   "Name and URL must be set!": "Tên và URL phải được đặt!",
-  "Devoptab Options": "Tùy chọn Devoptab",
+  "Mount Options": "Tùy chọn gắn kết",
   "Create New Entry": "Tạo mục mới",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": [
     "Tạo một tùy chọn gắn kết mới.\n",

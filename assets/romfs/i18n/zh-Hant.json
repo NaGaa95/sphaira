@@ -171,7 +171,7 @@
     "啟用後，會將 /hbmenu.nro 替換為 Sphaira，並將 hbmenu 備份至 /switch/hbmenu.nro\n",
     "停用此選項將可選擇還原 hbmenu。"
   ],
-  "Add / modify mounts": "新增 / 修改掛載點",
+  "Mounts": "掛載點",
   "mount_options_info": [
     "建立、修改、刪除網路掛載 (HTTP, FTP, SFTP, SMB, NFS)。",
     "掛載選項僅需設定網址和名稱，其他欄位 (如連接埠、使用者、密碼等) 為選填。\n",
@@ -1016,7 +1016,7 @@
   "Menu Options": "選單選項",
   "Auto": "自動",
   "Launch one of Sphaira's menus:\n": "啟動 Sphaira 的其中一個選單：\n",
-  "\nYou can change the left/right menu in the Advanced Options.": " \n您可以在進階選項中更改左側/右側選單。",
+  "\nYou can change the left/right menu in the Theme Options.": "\n您可以在佈景主題選項中更改左側/右側選單。",
   "Network": "網路",
   "Network Options": "網路選項",
   "Download update: ": "下載更新：",
@@ -1175,7 +1175,7 @@
   "Mount entry saved. Restart Sphaira to apply changes.": "掛載項目已儲存。請重新啟動 Sphaira 以套用變更。",
   "Saves the mount entry.\n\nNOTE: You must restart Sphaira for changes to take effect!": "儲存掛載項目。\n\n注意：您必須重新啟動 Sphaira 才能使變更生效！",
   "Name and URL must be set!": "名稱和網址必須設定！",
-  "Devoptab Options": "Devoptab 選項",
+  "Mount Options": "掛載選項",
   "Create New Entry": "建立新項目",
   "Creates a new mount option.\n\nNOTE: You must restart Sphaira for changes to take effect!": "建立新的掛載選項。\n\n注意：您必須重新啟動 Sphaira 才能使變更生效！",
   "Modify Existing Entry": "修改現有項目",
