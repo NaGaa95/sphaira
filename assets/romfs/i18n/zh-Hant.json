@@ -1373,7 +1373,7 @@
   "OK: %zu  |  Failed: %zu": "成功：%zu  |  失敗：%zu",
   "Transfer stopped, press B to exit...": "傳輸已停止，按 B 離開...",
   "Finished! Press B to exit...": "已完成！按 B 離開...",
-  "Forwarder of ": "其前導程式為 ",
+  "Forwarder of ": "此前導程式指向：",
   "Installed by ": "由以下項目安裝：",
   "Starts ": "啟動目標 ",
   "(not found)": "（找不到）",

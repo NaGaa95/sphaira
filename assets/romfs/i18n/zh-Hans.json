@@ -1372,7 +1372,7 @@
   "OK: %zu  |  Failed: %zu": "成功：%zu  |  失败：%zu",
   "Transfer stopped, press B to exit...": "传输已停止，按 B 退出...",
   "Finished! Press B to exit...": "已完成！按 B 退出...",
-  "Forwarder of ": "其前端应用为 ",
+  "Forwarder of ": "此前端指向：",
   "Installed by ": "由以下项安装：",
   "Starts ": "启动目标 ",
   "(not found)": "（未找到）",
