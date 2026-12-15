@@ -895,15 +895,18 @@ Result App::PushErrorBox(Result rc, const std::string& message, const std::strin
 }
 
 auto App::GetThemeMetaList() -> std::span<ThemeMeta> {
+    g_app->ScanThemeEntries();
     return g_app->m_theme_meta_entries;
 }
 
 void App::SetTheme(s64 theme_index) {
+    g_app->ScanThemeEntries();
     g_app->LoadTheme(g_app->m_theme_meta_entries[theme_index]);
     g_app->m_theme_index = theme_index;
 }
 
 auto App::GetThemeIndex() -> s64 {
+    g_app->ScanThemeEntries();
     return g_app->m_theme_index;
 }
 
@@ -1924,7 +1927,14 @@ void App::ScanThemes(const std::string& path) {
     }
 }
 
+// only the theme in use is needed to start, the others are read when they are
+// listed.
 void App::ScanThemeEntries() {
+    if (m_theme_entries_scanned) {
+        return;
+    }
+    m_theme_entries_scanned = true;
+
     // load from romfs first
     if (R_SUCCEEDED(romfsInit())) {
         ScanThemes("romfs:/themes/");
@@ -1933,6 +1943,14 @@ void App::ScanThemeEntries() {
 
     // then load custom entries
     ScanThemes("/config/sphaira/themes/");
+
+    // find theme index using the path of the theme.ini
+    for (u64 i = 0; i < m_theme_meta_entries.size(); i++) {
+        if (m_theme.meta.ini_path == m_theme_meta_entries[i].ini_path) {
+            m_theme_index = i;
+            break;
+        }
+    }
 }
 
 void App::LoadAndPlayThemeMusic() {
@@ -2505,8 +2523,6 @@ App::App(const char* argv0) {
 
     {
         SCOPED_TIMESTAMP("theme init");
-        ScanThemeEntries();
-
         // try and load previous theme, default to previous version otherwise.
         fs::FsPath theme_path = m_theme_path.Get();
         ThemeMeta theme_meta;
@@ -2520,14 +2536,6 @@ App::App(const char* argv0) {
         }
         log_write("loading theme from: %s\n", theme_meta.ini_path.s);
         LoadTheme(theme_meta);
-
-        // find theme index using the path of the theme.ini
-        for (u64 i = 0; i < m_theme_meta_entries.size(); i++) {
-            if (m_theme.meta.ini_path == m_theme_meta_entries[i].ini_path) {
-                m_theme_index = i;
-                break;
-            }
-        }
     }
 }
 

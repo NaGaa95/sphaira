@@ -316,6 +316,7 @@ public:
     Theme m_theme{};
     fs::FsPath theme_path{};
     s64 m_theme_index{};
+    bool m_theme_entries_scanned{};
 
     AmsEmummcPaths m_emummc_paths{};
     bool m_quit{};
