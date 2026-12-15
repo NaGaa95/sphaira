@@ -3,7 +3,9 @@
 #include "app.hpp"
 #include "defines.hpp"
 #include "log.hpp"
-#include "ui/nvg_util.hpp"
+#ifdef ENABLE_LIBHAZE
+#include "haze_helper.hpp"
+#endif
 #include "i18n.hpp"
 
 #include "utils/thread.hpp"
@@ -18,28 +20,27 @@ constexpr u64 TRANSFER_TIMEOUT = 3e+9;
 constexpr u64 FINISHED_TIMEOUT = 3e+9; // 3 seconds.
 
 void thread_func(void* user) {
-    auto app = static_cast<Menu*>(user);
-    app->ThreadFunction();
+    static_cast<Transport*>(user)->ThreadFunction();
 }
 
 } // namespace
 
-Menu::Menu(u32 flags) : install::Menu{"USB"_i18n, flags} {
-    SetIdleText("Waiting for connection..."_i18n);
+Transport::Transport(install::Menu& menu) : install::Transport{menu} {
+    m_menu.SetStatus("USB");
+    m_menu.SetIdleText("Waiting for connection..."_i18n);
 
-    // if mtp is enabled, disable it for now.
-    m_was_mtp_enabled = App::GetMtpEnable();
+#ifdef ENABLE_LIBHAZE
+    m_was_mtp_enabled = libhaze::IsInit();
     if (m_was_mtp_enabled) {
-        App::Notify("Disable MTP for usb install"_i18n);
-        App::SetMtpEnable(false);
+        libhaze::Exit();
     }
+#endif
 
     // 3 second timeout for transfers.
     m_usb_source = std::make_unique<yati::source::Usb>(TRANSFER_TIMEOUT);
     if (R_FAILED(m_usb_source->GetOpenResult())) {
         log_write("usb init open\n");
         m_state = State::Failed;
-        SetIdleText("Failed to init usb, press B to exit..."_i18n);
     }
 
     if (m_state != State::Failed) {
@@ -60,7 +61,7 @@ Menu::Menu(u32 flags) : install::Menu{"USB"_i18n, flags} {
     }
 }
 
-Menu::~Menu() {
+Transport::~Transport() {
     m_batch_cancelled = true;
     if (m_usb_source) {
         m_usb_source->SignalCancel();
@@ -68,21 +69,26 @@ Menu::~Menu() {
     m_stop_source.request_stop();
 
     // join any running install job before shutting down the usb thread/source.
-    CancelActiveJob();
+    m_menu.CancelActiveJob();
 
     JoinWorker();
 
     // free usb source before re-enabling mtp.
-    log_write("closing data!!!!\n");
     m_usb_source.reset();
 
+#ifdef ENABLE_LIBHAZE
     if (m_was_mtp_enabled) {
-        App::Notify("Re-enabled MTP"_i18n);
-        App::SetMtpEnable(true);
+        libhaze::Init();
     }
+#endif
 }
 
-void Menu::JoinWorker() {
+bool Transport::TryLeave() {
+    const auto state = m_state.load();
+    return state != State::Connected_StartingTransfer && state != State::Progress && state != State::Finishing;
+}
+
+void Transport::JoinWorker() {
     if (m_thread_started) {
         ueventSignal(&m_finish_event);
         threadWaitForExit(&m_thread);
@@ -91,28 +97,28 @@ void Menu::JoinWorker() {
     }
 }
 
-void Menu::OnCancelActiveJob() {
+void Transport::OnCancelActiveJob() {
     m_batch_cancelled = true;
     if (m_usb_source) {
         m_usb_source->SignalCancel();
     }
-    CancelActiveJob();
+    m_menu.CancelActiveJob();
 }
 
-void Menu::StartNextFile() {
+void Transport::StartNextFile() {
     if (m_file_index >= m_names.size()) {
-        ClearBatchProgress();
+        m_menu.ClearBatchProgress();
         m_state = State::Finishing;
         ueventSignal(&m_finish_event);
         return;
     }
 
-    SetBatchProgress(m_file_index + 1, m_names.size());
+    m_menu.SetBatchProgress(m_file_index + 1, m_names.size());
     const auto index = static_cast<u32>(m_file_index);
     const auto file_name = m_names[m_file_index];
     auto config_override = yati::ConfigOverride{.defaults = yati::CaptureConfig()};
 
-    StartJob(file_name, [this, index, file_name, config_override = std::move(config_override)](auto pbox) mutable -> Result {
+    m_menu.StartJob(file_name, [this, index, file_name, config_override = std::move(config_override)](auto pbox) mutable -> Result {
         pbox->AddCancelEvent(m_usb_source->GetCancelEvent());
         ON_SCOPE_EXIT(pbox->RemoveCancelEvent(m_usb_source->GetCancelEvent()));
 
@@ -142,7 +148,7 @@ void Menu::StartNextFile() {
     }, [this](Result rc) {
         if (m_batch_cancelled || rc == Result_TransferCancelled || R_FAILED(m_usb_source->GetTransportResult())) {
             m_usb_source->SignalCancel();
-            ClearBatchProgress();
+            m_menu.ClearBatchProgress();
             m_state = State::Stopped;
             ueventSignal(&m_finish_event);
             return;
@@ -153,51 +159,49 @@ void Menu::StartNextFile() {
     });
 }
 
-void Menu::UpdateBackground() {
-    install::Menu::UpdateBackground();
-
-    if (m_usb_source && m_poll_ts.GetSeconds() >= 1) {
-        m_poll_ts.Update();
-
-        UsbState state{UsbState_Detached};
-        usbDsGetState(&state);
-
-        UsbDeviceSpeed speed{(UsbDeviceSpeed)UsbDeviceSpeed_None};
-        usbDsGetSpeed(&speed);
-
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "State: %s | Speed: %s"_i18n.c_str(), i18n::get(GetUsbDsStateStr(state)).c_str(), i18n::get(GetUsbDsSpeedStr(speed)).c_str());
-        SetSubHeading(buf);
+void Transport::UpdateConnection() {
+    if (m_usb_source && m_state != State::Failed) {
+        UpdateUsbStatus();
     }
+}
 
-    switch (m_state.load()) {
+void Transport::Update() {
+    const auto state = m_state.load();
+    if (m_last_state == state) {
+        return;
+    }
+    m_last_state = state;
+
+    switch (state) {
         case State::None:
-            SetIdleText("Waiting for connection..."_i18n);
-            break;
-
         case State::Connected_WaitForFileList:
-            SetIdleText("Connected, waiting for file list..."_i18n);
+            m_menu.SetStatus("USB  ·  " + (state == State::None
+                ? "Waiting for connection..."_i18n : "Connected, waiting for file list..."_i18n));
+            m_menu.SetIdleText("Select files in a USB installer on your computer and send them to the console."_i18n);
             break;
 
         case State::Failed:
-            SetIdleText("Failed to init usb, press B to exit..."_i18n);
+            m_menu.SetIdleText("Failed to init usb, press B to exit..."_i18n);
             break;
 
         case State::Connected_StartingTransfer:
-            log_write("set to progress\n");
             m_state = State::Progress;
             m_file_index = 0;
             m_batch_cancelled = false;
-            SetIdleText("Waiting for files..."_i18n);
+            m_menu.SetIdleText("Waiting for files..."_i18n);
             StartNextFile();
             break;
 
         case State::Progress:
+            break;
+
         case State::Finishing:
+            m_menu.SetStatus("USB");
             break;
 
         case State::Done:
-            SetIdleText("Finished! Press B to exit..."_i18n);
+            m_menu.SetStatus("USB");
+            m_menu.SetIdleText("Finished! Press B to exit..."_i18n);
             break;
 
         case State::Stopped:
@@ -207,14 +211,15 @@ void Menu::UpdateBackground() {
             if (m_usb_source) {
                 JoinWorker();
                 m_usb_source.reset();
-                SetSubHeading("");
+                m_menu.SetSubHeading("");
             }
-            SetIdleText("Transfer stopped, press B to exit..."_i18n);
+            m_menu.SetStatus("USB");
+            m_menu.SetIdleText("Transfer stopped, press B to exit..."_i18n);
             break;
     }
 }
 
-void Menu::ThreadFunction() {
+void Transport::ThreadFunction() {
     for (;;) {
         if (GetToken().stop_requested()) {
             break;

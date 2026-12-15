@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Visar installationsmappen.\n",
     "Den här mappen används för att installera spel via FTP.\n",
-    "OBS: Du måste öppna menyn \"FTP Install\" när du försöker installera ett spel!"
+    "Öppna ”Installera” och välj FTP för att ta emot filer."
   ],
   "Show mounts": "Visa fästen",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Visar installationsmappen.\n",
     "Den här mappen används för att installera spel via MTP.\n",
-    "OBS: Du måste öppna menyn \"MTP Install\" när du försöker installera ett spel!"
+    "Öppna ”Installera” och välj MTP för att ta emot filer."
   ],
   "mounts_mtp_info": [
     "Visar monteringsmappen.\n",
@@ -766,7 +766,6 @@
   "Close FileBrowser?": "Stäng FileBrowser?",
   "Split": "Split",
   "Close": "Stäng",
-  "FTP Install": "FTP Installera",
   "Connection Type: WiFi | Strength: ": "Anslutningstyp: WiFi | Styrka: ",
   "Connection Type: Ethernet": "Anslutningstyp: Ethernet",
   "Connection Type: None": "Anslutningstyp: Ingen",
@@ -988,11 +987,14 @@
     "Ladda ner versioner direkt från GitHub. Anpassade poster kan vara ",
     "läggs till /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Installera appar via FTP.",
-  "MTP Install": "MTP Installera",
-  "Install apps via MTP.": "Installera appar via MTP.",
-  "USB Install": "USB Installera",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Installera appar via USB.\n\nEn USB-klient krävs på PC.",
+  "Install apps via FTP, MTP or USB.": "Installera appar via FTP, MTP eller USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Välj filerna i USB-installationsprogrammet på datorn och skicka dem till konsolen.",
+  "Session Log": "Sessionslogg",
+  "Waiting for files...": "Väntar på filer…",
+  "Installed: %zu  |  Failed: %zu": "Installerade: %zu  |  Misslyckade: %zu",
+  "Transfer stopped, press B to exit...": "Överföringen avbröts. Tryck på B för att avsluta.",
+  "Finished! Press B to exit...": "Klart! Tryck på B för att avsluta.",
+  "Clear finished": "Rensa slutförda",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Se information om det isatta spelkortet (GC). Du kan säkerhetskopiera och installera den insatta GC. För att byta GC, helt enkelt",
     "ta bort den gamla GC och sätt i den nya. Du behöver inte lämna menyn."

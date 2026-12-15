@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Mostra la cartella di installazione.\n",
     "Questa cartella viene utilizzata per installare giochi tramite FTP.\n",
-    "NOTA: è necessario aprire il menù \"FTP Install\" quando si vuole installare un gioco!"
+    "Apri «Installa» e seleziona FTP per ricevere i file."
   ],
   "Show mounts": "Mostra mount",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Mostra la cartella di installazione.\n",
     "Questa cartella viene utilizzata per installare i giochi tramite MTP.\n",
-    "NOTA: è necessario aprire il menù \"MTP Install\" quando si vuole installare un gioco!"
+    "Apri «Installa» e seleziona MTP per ricevere i file."
   ],
   "mounts_mtp_info": [
     "Mostra la cartella dei mount.\n",
@@ -778,7 +778,6 @@
   "Close FileBrowser?": "Chiudere l'Esplora File?",
   "Split": "Dividi",
   "Close": "Chiudi",
-  "FTP Install": "Installazione FTP",
   "Connection Type: WiFi | Strength: ": "Tipo di connessione: Wi-Fi | Potenza: ",
   "Connection Type: Ethernet": "Tipo di connessione: Ethernet",
   "Connection Type: None": "Tipo di connessione: nessuno",
@@ -1013,11 +1012,13 @@
     "Scarica le release direttamente da GitHub. Le voci personalizzate possono essere ",
     "aggiunte su /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Installa le app tramite FTP.",
-  "MTP Install": "Installazione MTP",
-  "Install apps via MTP.": "Installa le app tramite MTP.",
-  "USB Install": "Installazione USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Installa le app tramite USB.\n\nÈ richiesto un client USB sul PC.",
+  "Install apps via FTP, MTP or USB.": "Installa app tramite FTP, MTP o USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Seleziona i file nel programma di installazione USB sul computer e inviali alla console.",
+  "Session Log": "Registro della sessione",
+  "Waiting for files...": "In attesa di file…",
+  "Installed: %zu  |  Failed: %zu": "Installati: %zu  |  Non riusciti: %zu",
+  "Transfer stopped, press B to exit...": "Trasferimento interrotto. Premi B per uscire.",
+  "Finished! Press B to exit...": "Operazione completata! Premi B per uscire.",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Visualizza le informazioni sulla cartuccia inserita. È possibile eseguire il backup e installare la cartuccia inserita. Per cambiare cartuccia, rimuovi",
     "quella vecchia e inserisci quella nuova. Non è necessario uscire dal menù."

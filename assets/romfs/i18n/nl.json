@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Toont de installatiemap.\n",
     "Deze map wordt gebruikt voor het installeren van games via FTP.\n",
-    "OPMERKING: U moet het menu \"FTP Installeren\" openen wanneer u een game probeert te installeren!"
+    "Open ‘Installeren’ en kies FTP om bestanden te ontvangen."
   ],
   "Show mounts": "Toon monturen",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Toont de installatiemap.\n",
     "Deze map wordt gebruikt voor het installeren van games via MTP.\n",
-    "OPMERKING: U moet het menu \"MTP Installeren\" openen wanneer u een game probeert te installeren!"
+    "Open ‘Installeren’ en kies MTP om bestanden te ontvangen."
   ],
   "mounts_mtp_info": [
     "Toont de map mounts.\n",
@@ -766,7 +766,6 @@
   "Close FileBrowser?": "Bestandsbrowser sluiten?",
   "Split": "Splitsen",
   "Close": "Sluiten",
-  "FTP Install": "FTP Installeren",
   "Connection Type: WiFi | Strength: ": "Verbindingstype: WiFi | Sterkte: ",
   "Connection Type: Ethernet": "Verbindingstype: Ethernet",
   "Connection Type: None": "Verbindingstype: Geen",
@@ -986,11 +985,14 @@
     "Download releases rechtstreeks vanuit GitHub. Aangepaste vermeldingen kunnen zijn ",
     "toegevoegd aan /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Installeer apps via FTP.",
-  "MTP Install": "MTP Installeren",
-  "Install apps via MTP.": "Installeer apps via MTP.",
-  "USB Install": "USB Installeren",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Installeer apps via USB.\n\nOp de pc is een USB-client vereist.",
+  "Install apps via FTP, MTP or USB.": "Installeer apps via FTP, MTP of USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Selecteer de bestanden in het USB-installatieprogramma op uw computer en stuur ze naar de console.",
+  "Session Log": "Sessielogboek",
+  "Waiting for files...": "Wachten op bestanden…",
+  "Installed: %zu  |  Failed: %zu": "Geïnstalleerd: %zu  |  Mislukt: %zu",
+  "Transfer stopped, press B to exit...": "Overdracht gestopt. Druk op B om af te sluiten.",
+  "Finished! Press B to exit...": "Klaar! Druk op B om af te sluiten.",
+  "Clear finished": "Voltooide items wissen",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Bekijk informatie over de geplaatste Game Card (GC). U kunt een back-up maken van de ingevoegde GC en deze installeren. Om eenvoudigweg GC's te wisselen",
     "verwijder de oude GC en plaats de nieuwe. U hoeft het menu niet te verlaten."

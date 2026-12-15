@@ -16,9 +16,7 @@
 #include "ui/menus/irs_menu.hpp"
 #include "ui/menus/themezer.hpp"
 #include "ui/menus/ghdl.hpp"
-#include "ui/menus/usb_menu.hpp"
-#include "ui/menus/ftp_menu.hpp"
-#include "ui/menus/mtp_menu.hpp"
+#include "ui/menus/install_dashboard_base.hpp"
 #include "ui/menus/gc_menu.hpp"
 #include "ui/menus/game_menu.hpp"
 #include "ui/menus/save_menu.hpp"
@@ -345,19 +343,8 @@ const MiscMenuEntry MISC_MENU_ENTRIES[] = {
         "Internet connection required." },
 #endif // ENABLE_OWNFOIL
 
-#ifdef ENABLE_FTPSRV
-    { .name = "FTP", .title = "FTP Install", .func = MiscMenuFuncGenerator<ui::menu::ftp::Menu>, .flag = MiscMenuFlag_Install, .info =
-        "Install apps via FTP." },
-#endif // ENABLE_FTPSRV
-
-#ifdef ENABLE_LIBHAZE
-    { .name = "MTP", .title = "MTP Install", .func = MiscMenuFuncGenerator<ui::menu::mtp::Menu>, .flag = MiscMenuFlag_Install, .info =
-        "Install apps via MTP." },
-#endif // ENABLE_LIBHAZE
-
-    { .name = "USB", .title = "USB Install", .func = MiscMenuFuncGenerator<ui::menu::usb::Menu>, .flag = MiscMenuFlag_Install, .info =
-        "Install apps via USB.\n\n"
-        "A USB client is required on PC." },
+    { .name = "Install", .title = "Install", .func = MiscMenuFuncGenerator<ui::menu::install::Menu>, .flag = MiscMenuFlag_Install, .info =
+        "Install apps via FTP, MTP or USB." },
 
     { .name = "GameCard", .title = "GameCard", .func = MiscMenuFuncGenerator<ui::menu::gc::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
         "View info on the inserted Game Card (GC). "
@@ -376,8 +363,6 @@ auto IsMenuSupported(const MiscMenuEntry& e) -> bool {
         return false;
     } else if (name == "Themezer") {
         return platform::SupportsThemezer;
-    } else if (name == "USB") {
-        return platform::SupportsUsbInstall;
     } else if (name == "GameCard") {
         return platform::SupportsGameCard;
     } else if (name == "IRS") {

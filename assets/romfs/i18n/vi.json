@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Hiển thị thư mục cài đặt.\n",
     "Thư mục này dùng để cài game qua FTP.\n",
-    "LƯU Ý: Bạn phải mở menu \"FTP Install\" khi cố gắng cài đặt trò chơi!"
+    "Mở mục “Cài đặt” rồi chọn FTP để nhận tệp."
   ],
   "Show mounts": "Hiển thị thú cưỡi",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Hiển thị thư mục cài đặt.\n",
     "Thư mục này dùng để cài game qua MTP.\n",
-    "LƯU Ý: Bạn phải mở menu \"MTP Install\" khi cố gắng cài đặt trò chơi!"
+    "Mở mục “Cài đặt” rồi chọn MTP để nhận tệp."
   ],
   "mounts_mtp_info": [
     "Hiển thị thư mục gắn kết.\n",
@@ -766,7 +766,6 @@
   "Close FileBrowser?": "Đóng Trình duyệt tệp?",
   "Split": "Tách",
   "Close": "Đóng",
-  "FTP Install": "Cài đặt FTP",
   "Connection Type: WiFi | Strength: ": "Kiểu kết nối: WiFi | Sức mạnh: ",
   "Connection Type: Ethernet": "Kiểu kết nối: Ethernet",
   "Connection Type: None": "Kiểu kết nối: Không có",
@@ -988,11 +987,14 @@
     "Tải xuống các bản phát hành trực tiếp từ GitHub. Các mục tùy chỉnh có thể được ",
     "đã thêm vào /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Cài đặt ứng dụng qua FTP.",
-  "MTP Install": "Cài đặt MTP",
-  "Install apps via MTP.": "Cài đặt ứng dụng qua MTP.",
-  "USB Install": "Cài đặt USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Cài đặt ứng dụng qua USB.\n\nCần có máy khách USB trên PC.",
+  "Install apps via FTP, MTP or USB.": "Cài đặt ứng dụng qua FTP, MTP hoặc USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Chọn tệp trong trình cài đặt USB trên máy tính rồi gửi đến máy chơi game.",
+  "Session Log": "Nhật ký phiên",
+  "Waiting for files...": "Đang chờ tệp…",
+  "Installed: %zu  |  Failed: %zu": "Đã cài đặt: %zu  |  Thất bại: %zu",
+  "Transfer stopped, press B to exit...": "Đã dừng truyền tệp. Nhấn B để thoát.",
+  "Finished! Press B to exit...": "Hoàn tất! Nhấn B để thoát.",
+  "Clear finished": "Xóa mục đã hoàn tất",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Xem thông tin trên Thẻ trò chơi (GC) đã lắp vào. Bạn có thể sao lưu và cài đặt GC đã chèn. Để trao đổi GC, chỉ cần",
     "loại bỏ GC cũ và chèn cái mới. Bạn không cần phải thoát khỏi menu."

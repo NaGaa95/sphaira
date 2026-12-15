@@ -419,7 +419,7 @@
   "install_ftp_info": [
     "Shows the install folder.\n",
     "This folder is used for installing games via FTP.\n",
-    "NOTE: You must open the \"FTP Install\" menu when trying to install a game!"
+    "Open Install and select FTP to receive files."
   ],
   "Show mounts": "Show mounts",
   "mounts_ftp_info": [
@@ -454,7 +454,7 @@
   "install_mtp_info": [
     "Shows the install folder.\n",
     "This folder is used for installing games via MTP.\n",
-    "NOTE: You must open the \"MTP Install\" menu when trying to install a game!"
+    "Open Install and select MTP to receive files."
   ],
   "mounts_mtp_info": [
     "Shows the mounts folder.\n",
@@ -848,7 +848,6 @@
   "Close FileBrowser?": "Close FileBrowser?",
   "Split": "Split",
   "Close": "Close",
-  "FTP Install": "FTP Install",
   "Connection Type: WiFi | Strength: ": "Connection Type: WiFi | Strength: ",
   "Connection Type: Ethernet": "Connection Type: Ethernet",
   "Connection Type: None": "Connection Type: None",
@@ -1070,11 +1069,12 @@
     "Download releases directly from GitHub. Custom entries can be ",
     "added to /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Install apps via FTP.",
-  "MTP Install": "MTP Install",
-  "Install apps via MTP.": "Install apps via MTP.",
-  "USB Install": "USB Install",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Install apps via USB.\n\nA USB client is required on PC.",
+  "Install apps via FTP, MTP or USB.": "Install apps via FTP, MTP or USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Select files in a USB installer on your computer and send them to the console.",
+  "Session Log": "Session Log",
+  "Waiting for files...": "Waiting for files...",
+  "Transfer stopped, press B to exit...": "Transfer stopped, press B to exit...",
+  "Finished! Press B to exit...": "Finished! Press B to exit...",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply",
     "remove the old GC and insert the new one. You do not need to exit the menu."
@@ -1438,10 +1438,5 @@
   "Forwarders without NROs": "Forwarders without NROs",
   "No forwarders without NROs": "No forwarders without NROs",
   "hb_orphan_forwarders_info": "Forwarders (32 and 64-bit) whose NRO is no longer on the SD card.",
-  "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).": "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).",
-  "Session Log": "Session Log",
-  "Waiting for files...": "Waiting for files...",
-  "OK: %zu  |  Failed: %zu": "OK: %zu  |  Failed: %zu",
-  "Transfer stopped, press B to exit...": "Transfer stopped, press B to exit...",
-  "Finished! Press B to exit...": "Finished! Press B to exit..."
+  "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).": "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore)."
 }

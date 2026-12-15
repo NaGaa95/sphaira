@@ -7,25 +7,44 @@
 
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
 namespace sphaira::ui::menu::install {
 
-// Reusable two-panel non-modal install dashboard (live status card +
-// scrollable session log backed by an off-stack ui::ProgressBox worker).
-struct Menu : MenuBase {
-    Menu(const std::string& title, u32 flags);
-    virtual ~Menu();
+struct Menu;
 
+struct Transport {
+    explicit Transport(Menu& menu) : m_menu{menu} {}
+    virtual ~Transport() = default;
+
+    virtual void Update() = 0;
+    virtual void UpdateConnection() = 0;
+    virtual void OnCancelActiveJob() = 0;
+    virtual bool TryLeave() = 0;
+    virtual bool CanDismiss() const { return true; }
+
+protected:
+    auto GetToken() const { return m_stop_source.get_token(); }
+
+    auto UpdateUsbStatus() -> std::string;
+
+    Menu& m_menu;
+    std::stop_source m_stop_source{};
+};
+
+struct Menu final : MenuBase {
+    explicit Menu(u32 flags);
+    ~Menu() override;
+
+    auto GetShortTitle() const -> const char* override { return "Install"; }
     void Update(Controller* controller, TouchInfo* touch) override;
     void UpdateBackground() override;
     void Draw(NVGcontext* vg, Theme* theme) override;
 
-protected:
-    void SetContentRect(const Vec4& rect);
+    void SetStatus(std::string text);
     void SetIdleText(std::string text);
-    void SetEmptyLogText(std::string text);
     void SetBatchProgress(size_t current, size_t total);
     void ClearBatchProgress();
 
@@ -33,31 +52,30 @@ protected:
     // Must only be called when no job is currently active.
     void StartJob(const std::string& name, ProgressBoxCallback callback, std::function<void(Result)> on_done = nullptr);
     void CancelActiveJob();
-    auto IsJobActive() const -> bool { return m_active_box != nullptr; }
-
-    // Called on the UI thread when the user confirms cancellation via B.
-    virtual void OnCancelActiveJob() { CancelActiveJob(); }
-    virtual bool CanDismiss() const { return true; }
 
 private:
     struct LogEntry {
+        const char* method{};
         std::string name{};
         std::string detail{};
         Result rc{};
     };
 
-    void RebuildLayout();
+    bool IsJobActive() const { return m_active_box != nullptr; }
+    void SelectTab(size_t index);
+    void DrawTabs(NVGcontext* vg, Theme* theme);
     void PollActiveJob();
     void DrawStatusCard(NVGcontext* vg, Theme* theme, const Vec4& panel);
     void DrawLogPanel(NVGcontext* vg, Theme* theme, const Vec4& panel);
     void SetIndex(s64 index);
     void RefreshActions();
-    void UpdateSummaryHeading();
 
 private:
-    Vec4 m_content_rect{40.f, 100.f, 1200.f, 530.f};
+    std::unique_ptr<Transport> m_transport{};
+    size_t m_tab{};
+    TimeStamp m_poll_ts{};
+    std::string m_status{};
     std::string m_idle_text{};
-    std::string m_empty_log_text{};
     bool m_screen_toggle_enabled{};
 
     std::unique_ptr<ProgressBox> m_active_box{};

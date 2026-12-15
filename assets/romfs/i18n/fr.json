@@ -380,7 +380,7 @@
   "install_ftp_info": [
     "Affiche le dossier d'installation.\n",
     "Ce dossier est utilisé pour installer des jeux via FTP.\n",
-    "REMARQUE : Vous devez ouvrir le menu \"FTP Install\" lorsque vous essayez d'installer un jeu !"
+    "Ouvrez « Installer » et sélectionnez FTP pour recevoir les fichiers."
   ],
   "Show mounts": "Afficher les montages",
   "mounts_ftp_info": [
@@ -415,7 +415,7 @@
   "install_mtp_info": [
     "Affiche le dossier d'installation.\n",
     "Ce dossier est utilisé pour installer des jeux via MTP.\n",
-    "REMARQUE : Vous devez ouvrir le menu \"MTP Install\" lorsque vous essayez d'installer un jeu !"
+    "Ouvrez « Installer » et sélectionnez MTP pour recevoir les fichiers."
   ],
   "mounts_mtp_info": [
     "Affiche le dossier des montages.\n",
@@ -782,7 +782,6 @@
   "Close FileBrowser?": "Fermer le navigateur de fichiers ?",
   "Split": "Découper",
   "Close": "Fermer",
-  "FTP Install": "Installer contenu via FTP",
   "Connection Type: WiFi | Strength: ": "Type de connexion : Wi-Fi | Puissance du signal : ",
   "Connection Type: Ethernet": "Type de connexion : Ethernet",
   "Connection Type: None": "Type de connexion : Aucune",
@@ -1004,11 +1003,14 @@
     "Télécharge les versions directement depuis GitHub. Des entrées personnalisées peuvent être ajoutées à ",
     "/config/sphaira/github"
   ],
-  "Install apps via FTP.": "Installez des applications via FTP.",
-  "MTP Install": "Installation de MTP",
-  "Install apps via MTP.": "Installez des applications via MTP.",
-  "USB Install": "Installer contenu via USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Installez des applications via USB.\n\nUn client USB est requis sur PC.",
+  "Install apps via FTP, MTP or USB.": "Installer des applications via FTP, MTP ou USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Sur votre ordinateur, sélectionnez les fichiers dans l’outil d’installation USB et envoyez-les à la console.",
+  "Session Log": "Journal de session",
+  "Waiting for files...": "En attente de fichiers…",
+  "Installed: %zu  |  Failed: %zu": "Installations réussies : %zu  |  Échecs : %zu",
+  "Transfer stopped, press B to exit...": "Transfert interrompu. Appuyez sur B pour quitter.",
+  "Finished! Press B to exit...": "Terminé ! Appuyez sur B pour quitter.",
+  "Clear finished": "Effacer les transferts terminés",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Afficher les informations sur la carte de jeu insérée (GC). Vous pouvez sauvegarder et installer le GC inséré. Pour échanger les GC, simplement",
     "retirez l'ancien GC et insérez le nouveau. Vous n'avez pas besoin de quitter le menu."

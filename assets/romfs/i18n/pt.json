@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Mostra a pasta de instalação.\n",
     "Esta pasta é usada para instalar jogos via FTP.\n",
-    "NOTA: Você deve abrir o menu \"FTP Install\" ao tentar instalar um jogo!"
+    "Abra “Instalar” e selecione FTP para receber os arquivos."
   ],
   "Show mounts": "Mostrar montarias",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Mostra a pasta de instalação.\n",
     "Esta pasta é usada para instalar jogos via MTP.\n",
-    "NOTA: Você deve abrir o menu \"MTP Install\" ao tentar instalar um jogo!"
+    "Abra “Instalar” e selecione MTP para receber os arquivos."
   ],
   "mounts_mtp_info": [
     "Mostra a pasta de montagens.\n",
@@ -766,7 +766,6 @@
   "Close FileBrowser?": "Fechar gerenciador de arquivos?",
   "Split": "Dividir",
   "Close": "Fechar",
-  "FTP Install": "Instalação via FTP",
   "Connection Type: WiFi | Strength: ": "Conexão por rede Wi-Fi | Intensidade do sinal: ",
   "Connection Type: Ethernet": "Conexão por cabo Ethernet",
   "Connection Type: None": "Sem conexão",
@@ -986,11 +985,14 @@
     "Baixe lançamentos diretamente de GitHub. Entradas personalizadas podem ser ",
     "adicionado a /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Instale aplicativos via FTP.",
-  "MTP Install": "Instalação via MTP",
-  "Install apps via MTP.": "Instale aplicativos via MTP.",
-  "USB Install": "Instalação via USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Instale aplicativos via USB.\n\nUm cliente USB é necessário no PC.",
+  "Install apps via FTP, MTP or USB.": "Instale aplicativos via FTP, MTP ou USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Selecione os arquivos no instalador USB do computador e envie-os para o console.",
+  "Session Log": "Registro da sessão",
+  "Waiting for files...": "Aguardando arquivos…",
+  "Installed: %zu  |  Failed: %zu": "Instalados: %zu  |  Falhas: %zu",
+  "Transfer stopped, press B to exit...": "Transferência interrompida. Pressione B para sair.",
+  "Finished! Press B to exit...": "Concluído! Pressione B para sair.",
+  "Clear finished": "Limpar concluídos",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Veja informações sobre o cartão de jogo inserido. Você pode fazer backup e instalar o cartão de jogo inserido. Para trocar cartões de jogo, basta",
     "remover o antigo e inserir o novo. Você não precisa sair do menu."

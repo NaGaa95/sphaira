@@ -573,13 +573,8 @@ FtpVfs g_vfs_stdio = {
 void loop(void* arg) {
     log_write("[FTP] loop entered\n");
 
-    {
-        SCOPED_MUTEX(&g_mutex);
-        g_should_exit = false;
-
-        fsdev_wrapMountSdmc();
-        vfs_nx_init(g_custom_vfs.data(), std::size(g_custom_vfs), g_ftpsrv_mount_flags, false);
-    }
+    fsdev_wrapMountSdmc();
+    vfs_nx_init(g_custom_vfs.data(), std::size(g_custom_vfs), g_ftpsrv_mount_flags, false);
 
     ON_SCOPE_EXIT(
         vfs_nx_exit();
@@ -601,6 +596,11 @@ void loop(void* arg) {
 }
 
 } // namespace
+
+bool IsInit() {
+    SCOPED_MUTEX(&g_mutex);
+    return g_is_running;
+}
 
 bool Init() {
     SCOPED_MUTEX(&g_mutex);
@@ -697,6 +697,7 @@ bool Init() {
         log_write("[FTP] no user pass, defaulting to anon\n");
     }
 
+    g_should_exit = false;
     Result rc;
     if (R_FAILED(rc = utils::CreateThread(&g_thread, loop, nullptr))) {
         log_write("[FTP] failed to create nxlink thread: 0x%X\n", rc);

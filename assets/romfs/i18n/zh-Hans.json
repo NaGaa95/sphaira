@@ -401,7 +401,7 @@
   "install_ftp_info": [
     "显示install文件夹。\n",
     "此文件夹用于通过FTP安装游戏。\n",
-    "注意：尝试安装游戏时必须打开\"FTP安装\"菜单！"
+    "打开“安装”并选择 FTP 以接收文件。"
   ],
   "Show mounts": "显示挂载点",
   "mounts_ftp_info": [
@@ -435,7 +435,7 @@
   "install_mtp_info": [
     "显示install文件夹。\n",
     "此文件夹用于通过MTP安装游戏。\n",
-    "注意：尝试安装游戏时必须打开\"MTP安装\"菜单！"
+    "打开“安装”并选择 MTP 以接收文件。"
   ],
   "mounts_mtp_info": [
     "显示mounts文件夹。\n",
@@ -802,7 +802,6 @@
   "Close FileBrowser?": "是否关闭文件浏览器？",
   "Split": "拆分",
   "Close": "关闭",
-  "FTP Install": "通过 FTP 安装",
   "Connection Type: WiFi | Strength: ": "连接类型：WiFi |强度：",
   "Connection Type: Ethernet": "连接类型：以太网",
   "Connection Type: None": "连接类型：无",
@@ -1006,11 +1005,8 @@
   "Browse files on you SD Card. You can move, copy, delete, extract zip, create zip, upload and much more.\n\nA connected USB/HDD can be opened by mounting it in the advanced options.": "浏览您的SD卡文件。您可以移动、复制、删除、解压zip、创建zip、上传等更多操作。\n\n连接的USB/HDD可以通过在高级选项中挂载来打开。",
   "View save data for each user. You can backup and restore saves.\n\nExperimental support for backing up system saves is possible.": "查看每个用户的存档数据。您可以备份和还原存档。\n\n可能支持备份系统存档（实验性功能）。",
   "Download releases directly from GitHub. Custom entries can be added to /config/sphaira/github": "直接从GitHub下载发布版本。自定义条目可以添加到 /config/sphaira/github",
-  "Install apps via FTP.": "通过FTP安装应用。",
-  "MTP Install": "通过 MTP 安装",
-  "Install apps via MTP.": "通过MTP安装应用。",
-  "USB Install": "通过 USB 安装",
-  "Install apps via USB.\n\nA USB client is required on PC.": "通过USB安装应用。\n\n需要在PC上安装USB客户端。",
+  "Install apps via FTP, MTP or USB.": "通过 FTP、MTP 或 USB 安装应用。",
+  "Select files in a USB installer on your computer and send them to the console.": "在电脑上的 USB 安装工具中选择文件，然后发送到主机。",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": "查看已插入游戏卡（GC）的信息。您可以备份和安装已插入的游戏卡。要更换游戏卡，只需取出旧游戏卡并插入新的。无需退出菜单。",
   "IRS (Infrared Joycon Camera)": "IRS(Joycon红外摄像头)",
   "InfraRed Sensor (IRS) is the small camera found on right JoyCon.": "红外传感器（IRS）是右侧JoyCon上的小型摄像头。",

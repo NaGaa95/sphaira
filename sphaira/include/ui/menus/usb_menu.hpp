@@ -2,6 +2,7 @@
 
 #include "ui/menus/install_dashboard_base.hpp"
 #include "yati/source/usb.hpp"
+#include <optional>
 
 namespace sphaira::ui::menu::usb {
 
@@ -23,12 +24,13 @@ enum class State {
     Failed,
 };
 
-struct Menu final : install::Menu {
-    Menu(u32 flags);
-    ~Menu();
+struct Transport final : install::Transport {
+    explicit Transport(install::Menu& menu);
+    ~Transport() override;
 
-    auto GetShortTitle() const -> const char* override { return "USB"; };
-    void UpdateBackground() override;
+    void Update() override;
+    void UpdateConnection() override;
+    bool TryLeave() override;
 
     void ThreadFunction();
 
@@ -47,7 +49,7 @@ private:
     Thread m_thread{};
     UEvent m_finish_event{};
     bool m_thread_started{};
-    TimeStamp m_poll_ts{};
+    std::optional<State> m_last_state{};
     std::atomic<State> m_state{State::None};
     std::vector<std::string> m_names{};
     size_t m_file_index{};

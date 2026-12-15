@@ -3084,7 +3084,7 @@ void App::DisplayFtpOptions(bool left_side) {
             i18n::get("install_ftp_info",
                 "Shows the install folder.\n\n"
                 "This folder is used for installing games via FTP.\n\n"
-                "NOTE: You must open the \"FTP Install\" menu when trying to install a game!"
+                "Open Install and select FTP to receive files."
             )
         );
     }
@@ -3181,7 +3181,7 @@ void App::DisplayMtpOptions(bool left_side) {
             i18n::get("install_mtp_info",
                 "Shows the install folder.\n\n"
                 "This folder is used for installing games via MTP.\n\n"
-                "NOTE: You must open the \"MTP Install\" menu when trying to install a game!"
+                "Open Install and select MTP to receive files."
             )
         );
     }

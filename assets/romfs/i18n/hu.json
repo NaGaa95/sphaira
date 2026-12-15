@@ -416,7 +416,7 @@
   "install_ftp_info": [
     "Megjeleníti a telepítési mappát.\n",
     "Ez a mappa FTP-n keresztüli játéktelepítésre szolgál.\n",
-    "MEGJEGYZÉS: Játék telepítésekor meg kell nyitnod az „FTP Install” menüt!"
+    "Fájlok fogadásához nyisd meg a „Telepítés” menüt, és válaszd az FTP fület."
   ],
   "Show mounts": "Csatolások megjelenítése",
   "mounts_ftp_info": [
@@ -451,7 +451,7 @@
   "install_mtp_info": [
     "Megjeleníti a telepítési mappát.\n",
     "Ez a mappa MTP-n keresztüli játéktelepítésre szolgál.\n",
-    "MEGJEGYZÉS: Játék telepítésekor meg kell nyitnod az „MTP Install” menüt!"
+    "Fájlok fogadásához nyisd meg a „Telepítés” menüt, és válaszd az MTP fület."
   ],
   "mounts_mtp_info": [
     "Megjeleníti a csatolások mappáját.\n",
@@ -843,7 +843,6 @@
   "Close FileBrowser?": "Bezárod a Fájlkezelőt?",
   "Split": "Felosztás",
   "Close": "Bezárás",
-  "FTP Install": "FTP-telepítés",
   "Connection Type: WiFi | Strength: ": "Kapcsolat típusa: Wi-Fi | Jelerősség: ",
   "Connection Type: Ethernet": "Kapcsolat típusa: Ethernet",
   "Connection Type: None": "Kapcsolat típusa: nincs",
@@ -1065,11 +1064,13 @@
     "Kiadások közvetlen letöltése a GitHubról. Egyéni bejegyzéseket itt adhatsz hozzá: ",
     "/config/sphaira/github"
   ],
-  "Install apps via FTP.": "Alkalmazások telepítése FTP-n keresztül.",
-  "MTP Install": "MTP-s telepítés",
-  "Install apps via MTP.": "Alkalmazások telepítése MTP-n keresztül.",
-  "USB Install": "USB-s telepítés",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Alkalmazások telepítése USB-n keresztül.\n\nEhhez USB-kliens szükséges a számítógépen.",
+  "Install apps via FTP, MTP or USB.": "Alkalmazások telepítése FTP-n, MTP-n vagy USB-n keresztül.",
+  "Select files in a USB installer on your computer and send them to the console.": "Válaszd ki a fájlokat a számítógépen az USB-s telepítőben, majd küldd el őket a konzolra.",
+  "Session Log": "Munkamenetnapló",
+  "Waiting for files...": "Várakozás fájlokra…",
+  "Installed: %zu  |  Failed: %zu": "Telepítve: %zu  |  Sikertelen: %zu",
+  "Transfer stopped, press B to exit...": "Az átvitel leállt. A kilépéshez nyomd meg a B gombot.",
+  "Finished! Press B to exit...": "Kész! A kilépéshez nyomd meg a B gombot.",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "A behelyezett játékkártya (GC) adatainak megtekintése. Biztonsági másolatot készíthetsz róla, illetve telepítheted. A kártya cseréjéhez egyszerűen",
     "vedd ki a régit, és helyezd be az újat. Nem kell kilépned a menüből."

@@ -377,7 +377,7 @@
   "install_ftp_info": [
     "Показывает папку установки.\n",
     "Эта папка используется для установки игр через FTP.\n",
-    "ПРИМЕЧАНИЕ. При попытке установить игру необходимо открыть меню «FTP Install»!"
+    "Чтобы получить файлы, откройте «Установить» и выберите вкладку FTP."
   ],
   "Show mounts": "Показать точки монтирования",
   "mounts_ftp_info": [
@@ -412,7 +412,7 @@
   "install_mtp_info": [
     "Показывает папку установки.\n",
     "Эта папка используется для установки игр через MTP.\n",
-    "ПРИМЕЧАНИЕ. При попытке установить игру необходимо открыть меню «MTP Install»!"
+    "Чтобы получить файлы, откройте «Установить» и выберите вкладку MTP."
   ],
   "mounts_mtp_info": [
     "Показывает папку монтирования.\n",
@@ -770,7 +770,6 @@
   "Close FileBrowser?": "Закрыть Файлы?",
   "Split": "Разделить",
   "Close": "Закрыть",
-  "FTP Install": "Установка по FTP",
   "Connection Type: WiFi | Strength: ": "Тип подключения: WiFi | Сигнал: ",
   "Connection Type: Ethernet": "Тип подключения: Ethernet",
   "Connection Type: None": "Нет подключения",
@@ -989,11 +988,14 @@
   "Download releases directly from GitHub. Custom entries can be added to /config/sphaira/github": [
     "Загружает релизы напрямую с GitHub. Пользовательские записи можно добавить в каталог /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Установка приложений через FTP.",
-  "MTP Install": "Установка по MTP",
-  "Install apps via MTP.": "Установка приложений через MTP.",
-  "USB Install": "Установка по USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Устанавливайте приложения через USB.\n\nНа ПК требуется клиент USB.",
+  "Install apps via FTP, MTP or USB.": "Установка приложений по FTP, MTP или USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Выберите файлы в программе для установки по USB на компьютере и отправьте их на консоль.",
+  "Session Log": "Журнал сеанса",
+  "Waiting for files...": "Ожидание файлов…",
+  "Installed: %zu  |  Failed: %zu": "Установлено: %zu  |  Ошибок: %zu",
+  "Transfer stopped, press B to exit...": "Передача остановлена. Нажмите B для выхода.",
+  "Finished! Press B to exit...": "Готово! Нажмите B для выхода.",
+  "Clear finished": "Очистить завершённые",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Просмотрите информацию о вставленной игровой карте (GC). Вы можете сделать резервную копию и установить вставленный GC. Чтобы поменять местами GC, просто",
     "удалите старый GC и вставьте новый. Вам не нужно выходить из меню."

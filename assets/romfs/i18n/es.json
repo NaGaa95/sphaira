@@ -377,7 +377,7 @@
   "install_ftp_info": [
     "Muestra la carpeta de instalación.\n",
     "Esta carpeta se usa para instalar juegos vía FTP.\n",
-    "NOTA: Debes abrir el menú \"FTP Install\" al instalar un juego."
+    "Abre «Instalar» y selecciona FTP para recibir archivos."
   ],
   "Show mounts": "Mostrar montajes",
   "mounts_ftp_info": [
@@ -412,7 +412,7 @@
   "install_mtp_info": [
     "Muestra la carpeta install.\n",
     "Esta carpeta se usa para instalar juegos vía MTP.\n",
-    "NOTA: Debes abrir el menú \"MTP Install\" al intentar instalar un juego!"
+    "Abre «Instalar» y selecciona MTP para recibir archivos."
   ],
   "mounts_mtp_info": [
     "Muestra la carpeta mounts.\n",
@@ -767,7 +767,6 @@
   "Close FileBrowser?": "¿Cerrar FileBrowser?",
   "Split": "Dividir",
   "Close": "Cerrar",
-  "FTP Install": "Instalar por FTP",
   "Connection Type: WiFi | Strength: ": "Tipo de conexión: WiFi | Intensidad: ",
   "Connection Type: Ethernet": "Tipo de conexión: Ethernet",
   "Connection Type: None": "Tipo de conexión: Ninguna",
@@ -989,11 +988,13 @@
     "Descargar lanzamientos directamente desde GitHub. Entradas personalizadas pueden ",
     "agregarse en /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Instalar apps vía FTP.",
-  "MTP Install": "Instalación MTP",
-  "Install apps via MTP.": "Instalar apps vía MTP.",
-  "USB Install": "Instalación USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Instalar apps vía USB.\n\nSe requiere un cliente USB en el PC.",
+  "Install apps via FTP, MTP or USB.": "Instala aplicaciones por FTP, MTP o USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Selecciona los archivos en el instalador USB de tu ordenador y envíalos a la consola.",
+  "Session Log": "Registro de la sesión",
+  "Waiting for files...": "Esperando archivos…",
+  "Installed: %zu  |  Failed: %zu": "Instalados: %zu  |  Fallidos: %zu",
+  "Transfer stopped, press B to exit...": "Transferencia detenida. Pulsa B para salir.",
+  "Finished! Press B to exit...": "¡Listo! Pulsa B para salir.",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Ver información de la GameCard insertada. Puedes respaldar e instalar la GC insertada. Para intercambiar GC, simplemente ",
     "quita la anterior e inserta la nueva. No necesitas salir del menú."

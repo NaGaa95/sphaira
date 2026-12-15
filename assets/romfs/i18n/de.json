@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Zeigt den Installationsordner an.\n",
     "Dieser Ordner wird für die Installation von Spielen über FTP verwendet.\n",
-    "HINWEIS: Sie müssen das Menü „FTP Install“ öffnen, wenn Sie versuchen, ein Spiel zu installieren!"
+    "Öffne „Installieren“ und wähle FTP aus, um Dateien zu empfangen."
   ],
   "Show mounts": "Reittiere anzeigen",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Zeigt den Installationsordner an.\n",
     "Dieser Ordner wird für die Installation von Spielen über MTP verwendet.\n",
-    "HINWEIS: Sie müssen das Menü „MTP Install“ öffnen, wenn Sie versuchen, ein Spiel zu installieren!"
+    "Öffne „Installieren“ und wähle MTP aus, um Dateien zu empfangen."
   ],
   "mounts_mtp_info": [
     "Zeigt den Mount-Ordner an.\n",
@@ -776,7 +776,6 @@
   "Close FileBrowser?": "Datei-Manager schließen?",
   "Split": "Teilen",
   "Close": "Schließe",
-  "FTP Install": "FTP Installation",
   "Connection Type: WiFi | Strength: ": "Verbindungstyp: WIFI | Signalstärke: ",
   "Connection Type: Ethernet": "Verbindungstyp: Ethernet",
   "Connection Type: None": "Verbindungstyp: Keine",
@@ -996,11 +995,14 @@
     "Laden Sie Veröffentlichungen direkt von GitHub herunter. Benutzerdefinierte Einträge können sein ",
     "zu /config/sphaira/github hinzugefügt"
   ],
-  "Install apps via FTP.": "Installieren Sie Apps über FTP.",
-  "MTP Install": "MTP Installieren",
-  "Install apps via MTP.": "Installieren Sie Apps über MTP.",
-  "USB Install": "USB Installation",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Installieren Sie Apps über USB.\n\nAuf dem PC ist ein USB-Client erforderlich.",
+  "Install apps via FTP, MTP or USB.": "Apps über FTP, MTP oder USB installieren.",
+  "Select files in a USB installer on your computer and send them to the console.": "Wähle die Dateien im USB-Installer auf deinem Computer aus und sende sie an die Konsole.",
+  "Session Log": "Sitzungsprotokoll",
+  "Waiting for files...": "Warte auf Dateien…",
+  "Installed: %zu  |  Failed: %zu": "Installiert: %zu  |  Fehlgeschlagen: %zu",
+  "Transfer stopped, press B to exit...": "Übertragung gestoppt. Drücke B zum Beenden.",
+  "Finished! Press B to exit...": "Fertig! Drücke B zum Beenden.",
+  "Clear finished": "Abgeschlossene löschen",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Informationen zur eingelegten Game Card (GC) anzeigen. Sie können den eingefügten GC sichern und installieren. Einfach die GCs austauschen",
     "Entfernen Sie den alten GC und setzen Sie den neuen ein. Sie müssen das Menü nicht verlassen."

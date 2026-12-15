@@ -372,7 +372,7 @@
   "Show install": "インストール",
   "install_ftp_info": [
     "名前: install\n\nインストールフォルダーを表示します。\n\nこのフォルダーはFTP経由でゲームをインストールする際に使用されます。\n",
-    "参考: 「FTPインストール」を通し、ファイルをフォルダーへドラッグ&ドロップしてください。"
+    "ファイルを受信するには、「インストール」を開いて「FTP」を選択してください。"
   ],
   "Show mounts": "マウント",
   "mounts_ftp_info": [
@@ -403,7 +403,7 @@
   "install_mtp_info": [
     "名前: Install (NSP, XCI, NSZ, XCZ, MSP)\n\nインストールフォルダーを表示します。\n",
     "このフォルダーはMTP経由でゲームをインストールする際に使われます。\n",
-    "参考: 「MTPインストール」を通し、ファイルをフォルダーへドラッグ&ドロップしてください。"
+    "ファイルを受信するには、「インストール」を開いて「MTP」を選択してください。"
   ],
   "mounts_mtp_info": [
     "名前: Mounts\n\nマウントフォルダーを表示します。\n",
@@ -758,7 +758,6 @@
   "Close FileBrowser?": "ファイルブラウザを閉じますか?",
   "Split": "スクリーン分割",
   "Close": "閉じる",
-  "FTP Install": "FTPインストール",
   "Connection Type: WiFi | Strength: ": "接続: WiFi | 強度: ",
   "Connection Type: Ethernet": "接続: イーサネット",
   "Connection Type: None": "接続: なし",
@@ -968,11 +967,14 @@
     "参考: システムセーブのバックアップは実験的機能です。"
   ],
   "Download releases directly from GitHub. Custom entries can be added to /config/sphaira/github": "GitHubから直接リリースをダウンロードします。\n\nカスタム項目は sdmc:/config/sphaira/github に追加できます。",
-  "Install apps via FTP.": "ゲームのインストールができます。",
-  "MTP Install": "MTPインストール",
-  "Install apps via MTP.": "ゲームのインストールができます。",
-  "USB Install": "USBインストール",
-  "Install apps via USB.\n\nA USB client is required on PC.": "ゲームのインストールができます。\n\nPC側にUSBクライアントが必要です。",
+  "Install apps via FTP, MTP or USB.": "FTP、MTP、USB 経由でアプリをインストールします。",
+  "Select files in a USB installer on your computer and send them to the console.": "パソコンの USB インストーラーでファイルを選択し、本体に送信してください。",
+  "Session Log": "セッションログ",
+  "Waiting for files...": "ファイルを待っています…",
+  "Installed: %zu  |  Failed: %zu": "インストール済み: %zu  |  失敗: %zu",
+  "Transfer stopped, press B to exit...": "転送を中断しました。Bボタンで終了します。",
+  "Finished! Press B to exit...": "完了しました。Bボタンで終了します。",
+  "Clear finished": "完了分を消去",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "挿入されているゲームカードの情報を確認し、抽出およびインストールなどの機能が利用できます。\n",
     "メニューを終了せずにゲームカードを取り出してそのまま新しいカードに入れ替えることができます。"

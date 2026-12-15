@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Kurulum klasörünü gösterir.\n",
     "Bu klasör FTP ile oyun kurmak için kullanılır.\n",
-    "NOT: Bir oyun kurmaya çalışırken \"FTP Kurulum\" menüsünü açmalısınız!"
+    "Dosya almak için “Kur” menüsünü açıp FTP sekmesini seçin."
   ],
   "Show mounts": "Bağlama noktalarını göster",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Kurulum klasörünü gösterir.\n",
     "Bu klasör MTP ile oyun kurmak için kullanılır.\n",
-    "NOT: Bir oyun kurmaya çalışırken \"MTP Kurulum\" menüsünü açmalısınız!"
+    "Dosya almak için “Kur” menüsünü açıp MTP sekmesini seçin."
   ],
   "mounts_mtp_info": [
     "Bağlama noktaları klasörünü gösterir.\n",
@@ -803,7 +803,6 @@
   "Close FileBrowser?": "Dosya Gezgini kapatılsın mı?",
   "Split": "Böl",
   "Close": "Kapat",
-  "FTP Install": "FTP Kurulum",
   "Connection Type: WiFi | Strength: ": "Bağlantı Türü: WiFi | Sinyal: ",
   "Connection Type: Ethernet": "Bağlantı Türü: Ethernet",
   "Connection Type: None": "Bağlantı Türü: Yok",
@@ -1026,11 +1025,14 @@
     "Sürümleri doğrudan GitHub'dan indirin. Özel girdiler ",
     "/config/sphaira/github konumuna eklenebilir"
   ],
-  "Install apps via FTP.": "Uygulamaları FTP ile kurun.",
-  "MTP Install": "MTP Kurulum",
-  "Install apps via MTP.": "Uygulamaları MTP ile kurun.",
-  "USB Install": "USB Kurulum",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Uygulamaları USB ile kurun.\n\nPC'de bir USB istemcisi gerekir.",
+  "Install apps via FTP, MTP or USB.": "Uygulamaları FTP, MTP veya USB üzerinden kurun.",
+  "Select files in a USB installer on your computer and send them to the console.": "Bilgisayarınızdaki USB kurulum programında dosyaları seçip konsola gönderin.",
+  "Session Log": "Oturum günlüğü",
+  "Waiting for files...": "Dosyalar bekleniyor…",
+  "Installed: %zu  |  Failed: %zu": "Kurulan: %zu  |  Başarısız: %zu",
+  "Transfer stopped, press B to exit...": "Aktarım durduruldu. Çıkmak için B’ye basın.",
+  "Finished! Press B to exit...": "Tamamlandı! Çıkmak için B’ye basın.",
+  "Clear finished": "Tamamlananları temizle",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Takılı Oyun Kartı (GC) hakkında bilgi görüntüleyin. Takılı GC'yi yedekleyebilir ve kurabilirsiniz. GC değiştirmek için",
     "eski GC'yi çıkarıp yenisini takmanız yeterli. Menüden çıkmanız gerekmez."

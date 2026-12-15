@@ -64,11 +64,12 @@ private:
     std::atomic_bool m_install_done{};
 };
 
-struct Menu : install::Menu {
-    Menu(const std::string& title, u32 flags);
-    virtual ~Menu();
+struct Transport : install::Transport {
+    explicit Transport(install::Menu& menu);
+    ~Transport() override;
 
-    void UpdateBackground() override;
+    void Update() override;
+    bool TryLeave() override;
 
     // tells the transport to stop accepting new installs.
     virtual void OnDisableInstallMode() = 0;

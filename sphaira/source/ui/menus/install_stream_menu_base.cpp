@@ -3,7 +3,6 @@
 #include "app.hpp"
 #include "defines.hpp"
 #include "log.hpp"
-#include "i18n.hpp"
 #include <cstring>
 
 namespace sphaira::ui::menu::stream {
@@ -149,14 +148,12 @@ void Stream::SetInstallFinished() {
     condvarWakeAll(std::addressof(m_can_write));
 }
 
-Menu::Menu(const std::string& title, u32 flags) : install::Menu{title, flags} {
-    SetIdleText("Drag'n'Drop (NSP, XCI, NSZ, XCZ, MSP) to the install folder"_i18n);
-
+Transport::Transport(install::Menu& menu) : install::Transport{menu} {
     mutexInit(&m_mutex);
     condvarInit(&m_idle_cv);
 }
 
-Menu::~Menu() {
+Transport::~Transport() {
     // derived destructors already called CancelInstallMode(), this is only a
     // safety net in case one of them forgot to.
     m_stop_source.request_stop();
@@ -173,10 +170,10 @@ Menu::~Menu() {
         source->SetInstallFinished();
     }
 
-    CancelActiveJob();
+    m_menu.CancelActiveJob();
 }
 
-bool Menu::IsCancelled() const {
+bool Transport::IsCancelled() const {
     // check the cheap, non-virtual condition first, the transport may already
     // be halfway through tearing us down.
     if (GetToken().stop_requested()) {
@@ -186,7 +183,7 @@ bool Menu::IsCancelled() const {
     return !IsInstallModeActive();
 }
 
-void Menu::OnCancelActiveJob() {
+void Transport::OnCancelActiveJob() {
     std::shared_ptr<Stream> source;
     {
         SCOPED_MUTEX(&m_mutex);
@@ -198,7 +195,7 @@ void Menu::OnCancelActiveJob() {
         source->SetInstallFinished();
     }
 
-    CancelActiveJob();
+    m_menu.CancelActiveJob();
 
     SCOPED_MUTEX(&m_mutex);
     m_last_rc = Result_TransferCancelled;
@@ -206,7 +203,7 @@ void Menu::OnCancelActiveJob() {
     condvarWakeAll(&m_idle_cv);
 }
 
-void Menu::CancelInstallMode() {
+void Transport::CancelInstallMode() {
     // 1. unblock the transport callbacks that poll this.
     m_stop_source.request_stop();
 
@@ -226,14 +223,14 @@ void Menu::CancelInstallMode() {
     }
 
     // 3. join any running install job before tearing down the transport.
-    CancelActiveJob();
+    m_menu.CancelActiveJob();
 
     // 4. tell the transport to stop accepting installs, this waits for any
     //    in-flight callback to return, which steps 1-3 just guaranteed.
     OnDisableInstallMode();
 }
 
-bool Menu::WaitForIdle() {
+bool Transport::WaitForIdle() {
     for (;;) {
         if (IsCancelled()) {
             return false;
@@ -255,9 +252,17 @@ bool Menu::WaitForIdle() {
     }
 }
 
-void Menu::UpdateBackground() {
-    install::Menu::UpdateBackground();
+bool Transport::TryLeave() {
+    SCOPED_MUTEX(&m_mutex);
+    if (m_state == State::Connected || m_state == State::Progress) {
+        return false;
+    }
 
+    m_stop_source.request_stop();
+    return true;
+}
+
+void Transport::Update() {
     std::shared_ptr<Stream> source;
     {
         SCOPED_MUTEX(&m_mutex);
@@ -272,7 +277,7 @@ void Menu::UpdateBackground() {
     // started outside the lock; the transport thread waits on m_state via m_idle_cv.
     const std::string name = source->GetPath().s;
     auto config = yati::ConfigOverride{.defaults = yati::CaptureConfig()};
-    StartJob(name, [source, config = std::move(config)](auto pbox) -> Result {
+    m_menu.StartJob(name, [source, config = std::move(config)](auto pbox) -> Result {
         // whatever happens, atomically mark finished so transport never blocks or errors in Push().
         ON_SCOPE_EXIT(source->SetInstallFinished());
 
@@ -286,34 +291,34 @@ void Menu::UpdateBackground() {
     });
 }
 
-bool Menu::OnInstallStart(const char* path) {
-    log_write("[Menu::OnInstallStart] inside: %s\n", path);
+bool Transport::OnInstallStart(const char* path) {
+    log_write("[Transport::OnInstallStart] inside: %s\n", path);
 
     // wait for the previous transfer to fully complete. the state only leaves
     // Progress once the progress box has been destroyed, and that joins the
     // installer thread first, so by this point nothing can still be using the
     // old stream.
     if (!WaitForIdle()) {
-        log_write("[Menu::OnInstallStart] cancelled whilst waiting\n");
+        log_write("[Transport::OnInstallStart] cancelled whilst waiting\n");
         return false;
     }
 
     SCOPED_MUTEX(&m_mutex);
 
     if (GetToken().stop_requested()) {
-        log_write("[Menu::OnInstallStart] rejecting, cancelled\n");
+        log_write("[Transport::OnInstallStart] rejecting, cancelled\n");
         return false;
     }
 
     m_source = std::make_shared<Stream>(path, GetToken());
     m_last_rc = 0;
     m_state = State::Connected;
-    log_write("[Menu::OnInstallStart] exiting\n");
+    log_write("[Transport::OnInstallStart] exiting\n");
 
     return true;
 }
 
-bool Menu::OnInstallWrite(const void* buf, size_t size) {
+bool Transport::OnInstallWrite(const void* buf, size_t size) {
     std::shared_ptr<Stream> source;
     {
         SCOPED_MUTEX(&m_mutex);
@@ -321,15 +326,15 @@ bool Menu::OnInstallWrite(const void* buf, size_t size) {
     }
 
     if (!source) {
-        log_write("[Menu::OnInstallWrite] no source\n");
+        log_write("[Transport::OnInstallWrite] no source\n");
         return false;
     }
 
     return source->Push(buf, size);
 }
 
-Result Menu::OnInstallClose() {
-    log_write("[Menu::OnInstallClose] inside\n");
+Result Transport::OnInstallClose() {
+    log_write("[Transport::OnInstallClose] inside\n");
 
     std::shared_ptr<Stream> source;
     {

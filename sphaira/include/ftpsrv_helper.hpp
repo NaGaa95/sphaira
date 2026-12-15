@@ -5,6 +5,7 @@
 namespace sphaira::ftpsrv {
 
 bool Init();
+bool IsInit();
 void Exit();
 void ExitSignal();
 

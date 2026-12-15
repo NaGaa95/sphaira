@@ -376,7 +376,7 @@
   "install_ftp_info": [
     "Показує папку встановлення.\n",
     "Ця папка використовується для встановлення ігор через FTP.\n",
-    "ПРИМІТКА. Ви повинні відкрити меню «FTP Install» під час спроби встановити гру!"
+    "Щоб отримати файли, відкрийте «Встановити» й виберіть вкладку FTP."
   ],
   "Show mounts": "Показати кріплення",
   "mounts_ftp_info": [
@@ -411,7 +411,7 @@
   "install_mtp_info": [
     "Показує папку встановлення.\n",
     "Ця папка використовується для встановлення ігор через MTP.\n",
-    "ПРИМІТКА. Ви повинні відкрити меню «MTP Install» під час спроби встановити гру!"
+    "Щоб отримати файли, відкрийте «Встановити» й виберіть вкладку MTP."
   ],
   "mounts_mtp_info": [
     "Показує папку монтування.\n",
@@ -766,7 +766,6 @@
   "Close FileBrowser?": "Закрити файловий менеджер?",
   "Split": "Розділити",
   "Close": "Закрити",
-  "FTP Install": "Встановлення через FTP",
   "Connection Type: WiFi | Strength: ": "Тип підключення: WiFi | Сила сигналу: ",
   "Connection Type: Ethernet": "Тип підключення: Ethernet",
   "Connection Type: None": "Тип підключення: Немає",
@@ -988,11 +987,14 @@
     "Завантажуйте випуски безпосередньо з GitHub. Користувацькі записи можуть бути ",
     "додано до /config/sphaira/github"
   ],
-  "Install apps via FTP.": "Встановлюйте програми через FTP.",
-  "MTP Install": "MTP Встановити",
-  "Install apps via MTP.": "Встановлюйте програми через MTP.",
-  "USB Install": "Встановлення через USB",
-  "Install apps via USB.\n\nA USB client is required on PC.": "Встановлюйте програми через USB.\n\nНа ПК потрібен клієнт USB.",
+  "Install apps via FTP, MTP or USB.": "Встановлення застосунків через FTP, MTP або USB.",
+  "Select files in a USB installer on your computer and send them to the console.": "Виберіть файли в програмі для встановлення через USB на комп’ютері й надішліть їх на консоль.",
+  "Session Log": "Журнал сеансу",
+  "Waiting for files...": "Очікування файлів…",
+  "Installed: %zu  |  Failed: %zu": "Встановлено: %zu  |  Помилок: %zu",
+  "Transfer stopped, press B to exit...": "Передавання зупинено. Натисніть B для виходу.",
+  "Finished! Press B to exit...": "Готово! Натисніть B для виходу.",
+  "Clear finished": "Очистити завершені",
   "View info on the inserted Game Card (GC). You can backup and install the inserted GC. To swap GC's, simply remove the old GC and insert the new one. You do not need to exit the menu.": [
     "Переглянути інформацію про вставлену ігрову картку (GC). Ви можете створити резервну копію та встановити вставлений GC. Щоб поміняти GC, просто",
     "видаліть старий GC і вставте новий. Вам не потрібно виходити з меню."

@@ -1,4 +1,8 @@
 #include "ui/menus/install_dashboard_base.hpp"
+#include "ui/menus/ftp_menu.hpp"
+#include "ui/menus/mtp_menu.hpp"
+#include "ui/menus/usb_menu.hpp"
+#include "usb/usbds.hpp"
 #include "app.hpp"
 #include "defines.hpp"
 #include "i18n.hpp"
@@ -16,6 +20,35 @@ constexpr s64 MAX_LOG_ENTRIES = 500;
 constexpr float STATUS_PANEL_H = 140.f;
 constexpr float PANEL_GAP = 15.f;
 constexpr float LOG_ROW_H = 38.f;
+
+struct Tab {
+    const char* label;
+    std::unique_ptr<Transport> (*create)(Menu&);
+};
+
+template<typename T>
+auto CreateTransport(Menu& menu) -> std::unique_ptr<Transport> {
+    return std::make_unique<T>(menu);
+}
+
+constexpr Tab TABS[] = {
+#ifdef ENABLE_FTPSRV
+    {"FTP", CreateTransport<ftp::Transport>},
+#endif
+#ifdef ENABLE_LIBHAZE
+    {"MTP", CreateTransport<mtp::Transport>},
+#endif
+    {"USB", CreateTransport<usb::Transport>},
+};
+
+constexpr auto TAB_COUNT = std::size(TABS);
+constexpr float CONTENT_Y = TAB_COUNT > 1 ? 170.f : 100.f;
+constexpr Vec4 CONTENT{40.f, CONTENT_Y, 1200.f, 630.f - CONTENT_Y};
+
+auto TabRect(size_t index) -> Vec4 {
+    constexpr float width = 280.f;
+    return {(SCREEN_WIDTH - width * TAB_COUNT) / 2.f + index * width, 100.f, width, 55.f};
+}
 
 auto MakeLogPanelRect(const Vec4& content) -> Vec4 {
     return {
@@ -61,24 +94,51 @@ void DrawCenteredMessage(NVGcontext* vg, const Vec4& area, float font_size, cons
 
 } // namespace
 
-Menu::Menu(const std::string& title, u32 flags) : MenuBase{title, flags} {
-    m_empty_log_text = "Waiting for files..."_i18n;
+auto Transport::UpdateUsbStatus() -> std::string {
+    UsbState state{UsbState_Detached};
+    usbDsGetState(&state);
+    UsbDeviceSpeed speed{(UsbDeviceSpeed)UsbDeviceSpeed_None};
+    usbDsGetSpeed(&speed);
 
+    const auto status = i18n::get(GetUsbDsStateStr(state));
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "State: %s | Speed: %s"_i18n.c_str(),
+        status.c_str(), i18n::get(GetUsbDsSpeedStr(speed)).c_str());
+    m_menu.SetSubHeading(buf);
+    return status;
+}
+
+Menu::Menu(u32 flags) : MenuBase{"Install"_i18n, flags} {
     if (App::AcquireScreenToggle()) {
         m_screen_toggle_enabled = true;
     }
     App::SetAutoSleepDisabled(true);
 
-    RebuildLayout();
+    const Vec4 log_panel = MakeLogPanelRect(CONTENT);
+    const s64 page = std::max<s64>(1, static_cast<s64>((log_panel.h - 60.f) / LOG_ROW_H));
+    const float list_h = LOG_ROW_H * static_cast<float>(page);
+    const Vec4 list_pos{log_panel.x + 12.f, log_panel.y + 50.f, log_panel.w - 38.f, list_h + 4.f};
+    const Vec4 first_row{log_panel.x + 16.f, log_panel.y + 52.f, log_panel.w - 46.f, LOG_ROW_H};
+
+    m_list = std::make_unique<ui::List>(1, page, list_pos, first_row);
+    m_list->SetScrollBarPos(log_panel.x + log_panel.w - 18.f, log_panel.y + 52.f, list_h);
+
+#ifdef ENABLE_LIBHAZE
+    SelectTab(TAB_COUNT - 2);
+#else
+    SelectTab(TAB_COUNT - 1);
+#endif
 
     SetAction(Button::B, Action{"Back"_i18n, [this](){
-        if (!CanDismiss()) {
+        if (!m_transport->CanDismiss()) {
             return;
         }
         if (IsJobActive()) {
             App::Push<OptionBox>("Are you sure you wish to cancel?"_i18n, "No"_i18n, "Yes"_i18n, 1, [this](auto op_index){
-                if (op_index && *op_index) {
-                    OnCancelActiveJob();
+                if (op_index && *op_index && m_transport->CanDismiss()) {
+                    if (IsJobActive()) {
+                        m_transport->OnCancelActiveJob();
+                    }
                     SetPop();
                 }
             });
@@ -95,6 +155,7 @@ Menu::Menu(const std::string& title, u32 flags) : MenuBase{title, flags} {
 }
 
 Menu::~Menu() {
+    m_transport.reset();
     CancelActiveJob();
 
     if (m_screen_toggle_enabled) {
@@ -105,21 +166,36 @@ Menu::~Menu() {
     App::SetAutoSleepDisabled(false);
 }
 
-void Menu::SetContentRect(const Vec4& rect) {
-    m_content_rect = rect;
-    RebuildLayout();
+void Menu::SelectTab(size_t index) {
+    if (m_transport) {
+        if (index == m_tab || IsJobActive() || !m_transport->TryLeave()) {
+            return;
+        }
+        m_transport.reset();
+        App::PlaySoundEffect(SoundEffect::Focus);
+    }
+
+    m_tab = index;
+    ClearBatchProgress();
+    SetSubHeading("");
+    m_status.clear();
+    m_idle_text.clear();
+    m_transport = TABS[index].create(*this);
+    m_transport->UpdateConnection();
+    m_poll_ts.Update();
+    App::RequestActiveFrame();
+}
+
+void Menu::SetStatus(std::string text) {
+    if (m_status != text) {
+        m_status = std::move(text);
+        App::RequestActiveFrame();
+    }
 }
 
 void Menu::SetIdleText(std::string text) {
     if (m_idle_text != text) {
         m_idle_text = std::move(text);
-        App::RequestActiveFrame();
-    }
-}
-
-void Menu::SetEmptyLogText(std::string text) {
-    if (m_empty_log_text != text) {
-        m_empty_log_text = std::move(text);
         App::RequestActiveFrame();
     }
 }
@@ -137,20 +213,10 @@ void Menu::ClearBatchProgress() {
     m_batch_total = 0;
 }
 
-void Menu::RebuildLayout() {
-    const Vec4 log_panel = MakeLogPanelRect(m_content_rect);
-    const s64 page = std::max<s64>(1, static_cast<s64>((log_panel.h - 60.f) / LOG_ROW_H));
-    const float list_h = LOG_ROW_H * static_cast<float>(page);
-    const Vec4 list_pos{log_panel.x + 12.f, log_panel.y + 50.f, log_panel.w - 38.f, list_h + 4.f};
-    const Vec4 first_row{log_panel.x + 16.f, log_panel.y + 52.f, log_panel.w - 46.f, LOG_ROW_H};
-
-    m_list = std::make_unique<ui::List>(1, page, list_pos, first_row);
-    m_list->SetScrollBarPos(log_panel.x + log_panel.w - 18.f, log_panel.y + 52.f, list_h);
-}
-
 void Menu::StartJob(const std::string& name, ProgressBoxCallback callback, std::function<void(Result)> on_done) {
     CancelActiveJob();
 
+    SetTitleSubHeading(App::GetInstallSdEnable() ? "microSD card"_i18n : "System memory"_i18n);
     m_active_name = name;
     m_active_done = std::move(on_done);
     m_active_result = 0;
@@ -210,12 +276,11 @@ void Menu::PollActiveJob() {
     if (static_cast<s64>(m_log.size()) >= MAX_LOG_ENTRIES) {
         m_log.erase(m_log.begin());
     }
-    m_log.push_back(LogEntry{name, FormatDetail(rc, elapsed), rc});
+    m_log.push_back(LogEntry{TABS[m_tab].label, name, FormatDetail(rc, elapsed), rc});
 
     const auto count = static_cast<s64>(m_log.size());
     const auto page = m_list->GetPage();
     m_list->SetYoff(count > page ? (count - page) * m_list->GetMaxY() : 0.f);
-    UpdateSummaryHeading();
     SetIndex(count - 1);
     App::RequestActiveFrame();
 
@@ -226,10 +291,30 @@ void Menu::PollActiveJob() {
 
 void Menu::UpdateBackground() {
     PollActiveJob();
+    m_transport->Update();
+    if (m_poll_ts.GetSeconds() >= 1) {
+        m_transport->UpdateConnection();
+        m_poll_ts.Update();
+    }
 }
 
 void Menu::Update(Controller* controller, TouchInfo* touch) {
     MenuBase::Update(controller, touch);
+
+    if (TAB_COUNT > 1 && !IsJobActive()) {
+        if (controller->GotDown(Button::L)) {
+            SelectTab((m_tab + TAB_COUNT - 1) % TAB_COUNT);
+        } else if (controller->GotDown(Button::R)) {
+            SelectTab((m_tab + 1) % TAB_COUNT);
+        } else if (touch->is_clicked) {
+            for (size_t i = 0; i < TAB_COUNT; ++i) {
+                if (touch->in_range(TabRect(i))) {
+                    SelectTab(i);
+                    return;
+                }
+            }
+        }
+    }
 
     if (!m_log.empty()) {
         m_list->OnUpdate(controller, touch, m_index, m_log.size(), [this](bool touch_click, auto i) {
@@ -243,18 +328,26 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     }
 }
 
+void Menu::DrawTabs(NVGcontext* vg, Theme* theme) {
+    for (size_t i = 0; i < TAB_COUNT; ++i) {
+        const auto rect = TabRect(i);
+        const bool selected = i == m_tab;
+        const auto colour = theme->GetColour(selected ? ThemeEntryID_TEXT_SELECTED :
+            IsJobActive() ? ThemeEntryID_TEXT_INFO : ThemeEntryID_TEXT);
+        gfx::drawRect(vg, rect, theme->GetColour(selected ? ThemeEntryID_SELECTED_BACKGROUND : ThemeEntryID_POPUP));
+        if (selected) {
+            gfx::drawRect(vg, rect.x, rect.y + rect.h - 4.f, rect.w, 4.f, colour);
+        }
+        gfx::drawText(vg, rect.x + rect.w / 2.f, rect.y + rect.h / 2.f, 21.f, colour,
+            TABS[i].label, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    }
+}
+
 void Menu::DrawStatusCard(NVGcontext* vg, Theme* theme, const Vec4& panel) {
     gfx::drawRect(vg, panel, theme->GetColour(ThemeEntryID_POPUP), 5.f);
 
     if (!m_active_box) {
-        if (m_log.empty()) {
-            DrawCenteredMessage(vg, panel, 22.f, theme->GetColour(ThemeEntryID_TEXT_INFO), m_idle_text);
-            return;
-        }
-
-        char summary[64];
-        std::snprintf(summary, sizeof(summary), "Installed: %zu  |  Failed: %zu"_i18n.c_str(), m_ok_count, m_fail_count);
-        DrawCenteredMessage(vg, {panel.x, panel.y + 12.f, panel.w, 60.f}, 23.f, theme->GetColour(ThemeEntryID_TEXT), summary);
+        DrawCenteredMessage(vg, {panel.x, panel.y + 12.f, panel.w, 60.f}, 23.f, theme->GetColour(ThemeEntryID_TEXT), m_status);
         DrawCenteredMessage(vg, {panel.x, panel.y + 68.f, panel.w, 62.f}, 18.f, theme->GetColour(ThemeEntryID_TEXT_INFO), m_idle_text);
         return;
     }
@@ -330,11 +423,11 @@ void Menu::DrawLogPanel(NVGcontext* vg, Theme* theme, const Vec4& panel) {
     gfx::drawText(vg, panel.x + 22.f, panel.y + 14.f, 20.f, theme->GetColour(ThemeEntryID_TEXT), "Session Log"_i18n.c_str());
     gfx::drawTextArgs(vg, panel.x + panel.w - 22.f, panel.y + 16.f, 18.f,
         NVG_ALIGN_RIGHT | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT_INFO),
-        "OK: %zu  |  Failed: %zu"_i18n.c_str(), m_ok_count, m_fail_count);
+        "Installed: %zu  |  Failed: %zu"_i18n.c_str(), m_ok_count, m_fail_count);
     gfx::drawRect(vg, panel.x + 15.f, panel.y + 44.f, panel.w - 30.f, 1.f, theme->GetColour(ThemeEntryID_LINE_SEPARATOR));
 
     if (m_log.empty()) {
-        DrawCenteredMessage(vg, {panel.x, panel.y + 48.f, panel.w, panel.h - 48.f}, 20.f, theme->GetColour(ThemeEntryID_TEXT_INFO), m_empty_log_text);
+        DrawCenteredMessage(vg, {panel.x, panel.y + 48.f, panel.w, panel.h - 48.f}, 20.f, theme->GetColour(ThemeEntryID_TEXT_INFO), "Waiting for files..."_i18n);
         return;
     }
 
@@ -356,14 +449,13 @@ void Menu::DrawLogPanel(NVGcontext* vg, Theme* theme, const Vec4& panel) {
         const auto status_colour = theme->GetColour(ok ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_ERROR);
         gfx::drawText(vg, x + row_pad, y + h * 0.5f, 21.f, icon, nullptr, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, status_colour);
 
-        float bounds[4]{};
-        nvgFontSize(vg, 17.f);
-        gfx::textBounds(vg, 0.f, 0.f, bounds, entry.detail.c_str());
-        const float max_detail_w = std::min(260.f, w * 0.38f);
-        const float detail_w = std::min(std::max(0.f, bounds[2] - bounds[0]), max_detail_w);
+        constexpr float detail_w = 240.f;
+        const float method_x = x + w - row_pad - detail_w - 48.f;
+        gfx::drawText(vg, method_x, y + h * 0.5f, 17.f, theme->GetColour(ThemeEntryID_TEXT_INFO),
+            entry.method, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 
         const float name_x = x + row_pad + 32.f;
-        const float name_w = std::max(40.f, w - row_pad * 2.f - 32.f - detail_w - 18.f);
+        const float name_w = method_x - name_x - 52.f;
         m_scroll_row_name.Draw(vg, m_index == i, name_x, y + h * 0.5f, name_w, 19.f,
             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, theme->GetColour(text_id), entry.name);
 
@@ -377,10 +469,16 @@ void Menu::DrawLogPanel(NVGcontext* vg, Theme* theme, const Vec4& panel) {
 }
 
 void Menu::Draw(NVGcontext* vg, Theme* theme) {
+    if (!IsJobActive()) {
+        SetTitleSubHeading(App::GetInstallSdEnable() ? "microSD card"_i18n : "System memory"_i18n);
+    }
     MenuBase::Draw(vg, theme);
+    if (TAB_COUNT > 1) {
+        DrawTabs(vg, theme);
+    }
 
-    const Vec4 status_panel{m_content_rect.x, m_content_rect.y, m_content_rect.w, STATUS_PANEL_H};
-    const Vec4 log_panel = MakeLogPanelRect(m_content_rect);
+    const Vec4 status_panel{CONTENT.x, CONTENT.y, CONTENT.w, STATUS_PANEL_H};
+    const Vec4 log_panel = MakeLogPanelRect(CONTENT);
 
     DrawStatusCard(vg, theme, status_panel);
     DrawLogPanel(vg, theme, log_panel);
@@ -414,7 +512,6 @@ void Menu::RefreshActions() {
             m_log.clear();
             m_ok_count = 0;
             m_fail_count = 0;
-            UpdateSummaryHeading();
             SetIndex(0);
         }});
     } else {
@@ -428,16 +525,6 @@ void Menu::RefreshActions() {
         }});
     } else {
         RemoveAction(Button::A);
-    }
-}
-
-void Menu::UpdateSummaryHeading() {
-    if (m_ok_count || m_fail_count) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "Installed: %zu  |  Failed: %zu"_i18n.c_str(), m_ok_count, m_fail_count);
-        SetTitleSubHeading(buf);
-    } else {
-        SetTitleSubHeading("");
     }
 }
 
