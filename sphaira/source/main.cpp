@@ -92,15 +92,17 @@ void userAppExit(void) {
     nifmExit();
     plExit();
     socketExit();
-    // NOTE (DMC): prevents exfat corruption.
-    if (auto fs = fsdevGetDeviceFileSystem("sdmc:")) {
-        fsFsCommit(fs);
-    }
 
     sphaira::App::SetBoostMode(false);
     // a 32-bit launch ends here (when it was set up).
     sphaira::finish_32bit_launch();
+    // its last lines, before the commit below.
     log_file_exit();
+
+    // NOTE (DMC): prevents exfat corruption.
+    if (auto fs = fsdevGetDeviceFileSystem("sdmc:")) {
+        fsFsCommit(fs);
+    }
     appletUnlockExit();
 
     if (sphaira::core_launch_pending()) {
