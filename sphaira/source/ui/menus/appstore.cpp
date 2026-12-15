@@ -34,6 +34,9 @@
 #include <cctype>
 #include <ranges>
 #include <utility>
+#include <unordered_map>
+#include <strings.h>
+#include <cstdlib>
 
 namespace sphaira::ui::menu::appstore {
 namespace {
@@ -1704,35 +1707,74 @@ Menu::Menu(u32 flags) : grid::Menu{"AppStore"_i18n, flags} {
 }
 
 void Menu::LoadStoreSources() {
+    // the file is read once: minIni reads all of it again for every value, and
+    // this was over a hundred reads, then as many writes, at every start.
+    struct Values {
+        std::unordered_map<std::string, std::string> store;
+        std::unordered_map<std::string, std::string> legacy;
+    } values;
+    ini_browse([](const mTCHAR* section, const mTCHAR* key, const mTCHAR* value, void* user_data) -> int {
+        auto& values = *static_cast<Values*>(user_data);
+        std::string lower{key};
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (!strcasecmp(section, STORE_CONFIG_SECTION)) {
+            values.store[lower] = value;
+        } else if (!strcasecmp(section, STORE_CONFIG_SECTION_LEGACY)) {
+            values.legacy[lower] = value;
+        }
+        return 1;
+    }, &values, STORE_CONFIG_PATH);
+
+    const auto get = [](const auto& map, const char* key) -> std::string {
+        const auto it = map.find(key);
+        return it == map.end() ? std::string{} : it->second;
+    };
+
     m_store_sources.clear();
     m_store_sources.push_back({BUILTIN_STORE_NAME, BUILTIN_STORE_URL});
 
     for (std::size_t i = 1; i < MAX_STORE_SOURCES; ++i) {
         char name_key[32]{};
         char url_key[32]{};
-        char name[128]{};
-        char url[PATH_MAX]{};
         std::snprintf(name_key, sizeof(name_key), "store_%zu_name", i);
         std::snprintf(url_key, sizeof(url_key), "store_%zu_url", i);
-        ini_gets(STORE_CONFIG_SECTION, name_key, "", name, sizeof(name), STORE_CONFIG_PATH);
-        ini_gets(STORE_CONFIG_SECTION, url_key, "", url, sizeof(url), STORE_CONFIG_PATH);
-        if (!name[0] || !url[0]) {
-            ini_gets(STORE_CONFIG_SECTION_LEGACY, name_key, "", name, sizeof(name), STORE_CONFIG_PATH);
-            ini_gets(STORE_CONFIG_SECTION_LEGACY, url_key, "", url, sizeof(url), STORE_CONFIG_PATH);
+        auto name = get(values.store, name_key);
+        auto url = get(values.store, url_key);
+        if (name.empty() || url.empty()) {
+            name = get(values.legacy, name_key);
+            url = get(values.legacy, url_key);
         }
 
         auto normalized_url = TrimStoreUrl(url);
-        if (name[0] && IsRemoteUrl(normalized_url)) {
-            m_store_sources.push_back({name, std::move(normalized_url)});
+        if (!name.empty() && IsRemoteUrl(normalized_url)) {
+            m_store_sources.push_back({std::move(name), std::move(normalized_url)});
         }
     }
 
-    auto saved = ini_getl(STORE_CONFIG_SECTION, "store_active", -1, STORE_CONFIG_PATH);
+    const auto parse = [](const std::string& value, long fallback) {
+        return value.empty() ? fallback : std::strtol(value.c_str(), nullptr, 0);
+    };
+    auto saved = parse(get(values.store, "store_active"), -1);
     if (saved < 0) {
-        saved = ini_getl(STORE_CONFIG_SECTION_LEGACY, "store_active", 0, STORE_CONFIG_PATH);
+        saved = parse(get(values.legacy, "store_active"), 0);
     }
     m_active_store = std::clamp<s64>(saved, 0, m_store_sources.size() - 1);
-    SaveStoreSources();
+
+    // written only when it is not already as SaveStoreSources() would write it,
+    // when it comes from the old section, for one.
+    bool changed = get(values.store, "store_active") != std::to_string(m_active_store);
+    for (std::size_t i = 0; i < MAX_STORE_SOURCES && !changed; ++i) {
+        char name_key[32]{};
+        char url_key[32]{};
+        std::snprintf(name_key, sizeof(name_key), "store_%zu_name", i);
+        std::snprintf(url_key, sizeof(url_key), "store_%zu_url", i);
+        const auto* source = i < m_store_sources.size() ? &m_store_sources[i] : nullptr;
+        changed = get(values.store, name_key) != (source ? source->name : std::string{}) ||
+                  get(values.store, url_key) != (source ? source->url : std::string{});
+    }
+    if (changed) {
+        SaveStoreSources();
+    }
 }
 
 void Menu::SaveStoreSources() {
@@ -1874,12 +1916,11 @@ void Menu::StartStoreDownload() {
 
             const auto has_cache = fs::FsNativeSd().FileExists(m_repo_path);
             if (result.success || has_cache) {
-                // a brewstore catalog lists its manifests, they come next.
-                std::vector<std::string> includes;
-                if (ReadCatalogIncludes(m_repo_path, repo_url, includes)) {
-                    DownloadCatalogIncludes(generation, store_cache, includes);
-                } else {
-                    OnCatalogReady();
+                // reading the catalog takes a while, it waits until the store
+                // is opened: sphaira often starts with it in a tab not shown.
+                m_catalog_pending = CatalogPending{generation, repo_url, store_cache};
+                if (HasFocus()) {
+                    ReadCatalog();
                 }
             } else {
                 m_repo_download_state = ImageDownloadState::Failed;
@@ -1918,6 +1959,22 @@ void Menu::DownloadCatalogIncludes(u64 generation, const fs::FsPath& store_cache
     if (!*remaining) {
         OnCatalogReady();
     }
+}
+
+auto Menu::ReadCatalog() -> bool {
+    const auto pending = std::exchange(m_catalog_pending, std::nullopt);
+    if (!pending || pending->generation != m_store_generation) {
+        return false;
+    }
+
+    // a brewstore catalog lists its manifests, they come next.
+    std::vector<std::string> includes;
+    if (ReadCatalogIncludes(m_repo_path, pending->repo_url, includes)) {
+        DownloadCatalogIncludes(pending->generation, pending->store_cache, includes);
+    } else {
+        OnCatalogReady();
+    }
+    return true;
 }
 
 void Menu::OnCatalogReady() {
@@ -2101,10 +2158,13 @@ void Menu::OnFocusGained() {
         EntryLoadImageData(INSTALLED_S2_IMAGE_DATA, m_installed_s2);
     }
 
+    // it scans what it read, an empty store is not scanned again below.
+    const auto read = ReadCatalog();
+
     if (m_entries.empty()) {
         // log_write("got focus with empty size: size: %zu count: %zu\n", repo_json.size(), m_entries.size());
 
-        if (m_repo_download_state == ImageDownloadState::Done) {
+        if (!read && m_repo_download_state == ImageDownloadState::Done) {
             // log_write("is done: size: %zu count: %zu\n", repo_json.size(), m_entries.size());
             ScanHomebrew();
         }

@@ -7,6 +7,8 @@
 #include "fs.hpp"
 #include "option.hpp"
 #include <span>
+#include <optional>
+#include <string>
 
 namespace sphaira::ui::menu::appstore {
 
@@ -214,6 +216,8 @@ private:
     void SwitchStore(s64 index);
     void StartStoreDownload();
     void DownloadCatalogIncludes(u64 generation, const fs::FsPath& store_cache, const std::vector<std::string>& urls);
+    // true if there was one to read.
+    auto ReadCatalog() -> bool;
     void OnCatalogReady();
 
 private:
@@ -254,6 +258,14 @@ private:
     s64 m_active_store{};
     fs::FsPath m_repo_path{};
     u64 m_store_generation{};
+
+    // a downloaded catalog, read once the store is opened.
+    struct CatalogPending {
+        u64 generation;
+        std::string repo_url;
+        fs::FsPath store_cache;
+    };
+    std::optional<CatalogPending> m_catalog_pending{};
 };
 
 } // namespace sphaira::ui::menu::appstore
