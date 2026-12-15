@@ -1,0 +1,3 @@
+# cmake -DINPUT=<file> -DOUTPUT=<file.zst> -P compress.cmake
+file(REMOVE "${OUTPUT}")
+file(ARCHIVE_CREATE OUTPUT "${OUTPUT}" PATHS "${INPUT}" FORMAT raw COMPRESSION Zstd COMPRESSION_LEVEL 19)

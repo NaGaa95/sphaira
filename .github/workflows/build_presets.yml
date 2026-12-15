@@ -65,7 +65,9 @@ jobs:
       uses: actions/upload-artifact@master
       with:
         name: sphaira-${{ matrix.preset }}
-        path: build/${{ matrix.preset }}/sphaira.nro
+        path: |
+          build/${{ matrix.preset }}/sphaira.nro
+          build/${{ matrix.preset }}/sphaira_video.plugin
 
   # without uam2, the prebuilt shaders in assets/switch2/shaders are used.
   build-switch2:

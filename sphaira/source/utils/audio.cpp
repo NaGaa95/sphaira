@@ -184,20 +184,8 @@ struct Base {
         *out = m_info;
     }
 
-    void GetVolume(float* out) const {
-        *out = m_volume;
-    }
-
-    void GetPitch(float* out) const {
-        *out = m_pitch;
-    }
-
     void SetVolume(float in) {
         m_volume = std::clamp<float>(in, 0.0, 2.0);
-    }
-
-    void SetPitch(float in) {
-        m_pitch = in;
     }
 
 protected:
@@ -1176,27 +1164,9 @@ Result SeekSong(SongID id, u64 target) {
     );
 }
 
-Result GetVolumeSong(SongID id, float* out) {
+Result SetVolumeSong(SongID id, float volume) {
     LockSongAndDo(IsGood,
-        e->source->GetVolume(out);
-    );
-}
-
-Result SetVolumeSong(SongID id, float in) {
-    LockSongAndDo(IsGood,
-        e->source->SetVolume(in);
-    );
-}
-
-Result GetPitchSong(SongID id, float* out) {
-    LockSongAndDo(IsGood,
-        e->source->GetPitch(out);
-    );
-}
-
-Result SetPitchSong(SongID id, float in) {
-    LockSongAndDo(IsGood,
-        e->source->SetPitch(in);
+        e->source->SetVolume(volume);
     );
 }
 

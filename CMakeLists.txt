@@ -71,4 +71,14 @@ add_compile_options(
 if (NOT SWITCH2)
     add_subdirectory(hbl)
 endif()
+
+# the video player's decoders are a plugin, which is released on its own.
+option(ENABLE_VIDEO "enables the video player and builds its plugin" ON)
+if (SWITCH2)
+    set(ENABLE_VIDEO OFF CACHE BOOL "not available on Switch 2" FORCE)
+endif()
+if (ENABLE_VIDEO)
+    add_subdirectory(plugins)
+endif()
+
 add_subdirectory(sphaira)

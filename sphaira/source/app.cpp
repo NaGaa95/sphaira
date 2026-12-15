@@ -7,6 +7,11 @@
 
 #include "ui/menus/album_menu.hpp"
 #include "ui/menus/main_menu.hpp"
+#include "ui/menus/media_player.hpp"
+#ifdef ENABLE_VIDEO
+#include "video/renderer.hpp"
+#include "video/player.hpp"
+#endif
 
 #include "app.hpp"
 #include "log.hpp"
@@ -1574,6 +1579,7 @@ void App::Update() {
 #ifdef ENABLE_OWNFOIL
     ui::InstallQueue::Get().Update();
 #endif
+    ui::menu::mediaplayer::UpdateBackground();
 }
 
 void App::Draw() {
@@ -1595,6 +1601,8 @@ void App::Draw() {
 
     // reverse itr so loop backwards to go forwarders.
     if (menu_it != m_widgets.rend()) {
+        (*menu_it)->DrawBackground();
+
         for (auto it = menu_it; ; it--) {
             const auto& p = *it;
 
@@ -1733,6 +1741,12 @@ void App::WaitForGraphicsIdle() {
 auto App::GetVg() -> NVGcontext* {
     return g_app->vg;
 }
+
+#ifdef ENABLE_VIDEO
+auto App::GetRenderTarget() -> video::RenderTarget {
+    return {g_app->device, g_app->queue, &*g_app->renderer, g_app->s_width, g_app->s_height};
+}
+#endif
 
 void App::RequestActiveFrame() {
     if (g_app) {
@@ -1925,7 +1939,9 @@ void App::LoadAndPlayThemeMusic() {
     if (App::GetThemeMusicEnable() && !m_theme.music_path.empty()) {
         audio::CloseSong(&m_background_music);
         audio::OpenSong(m_fs.get(), m_theme.music_path, audio::Flag_Loop, &m_background_music);
-        audio::PlaySong(m_background_music);
+        if (!m_background_music_paused) {
+            audio::PlaySong(m_background_music);
+        }
     }
 }
 
@@ -1962,12 +1978,16 @@ Result App::SetDefaultBackgroundMusic(fs::Fs* fs, const fs::FsPath& path) {
 
     // load and play music file.
     audio::OpenSong(g_app->m_fs.get(), new_path, audio::Flag_Loop, &g_app->m_background_music);
-    audio::PlaySong(g_app->m_background_music);
+    if (!g_app->m_background_music_paused) {
+        audio::PlaySong(g_app->m_background_music);
+    }
 
     R_SUCCEED();
 }
 
 void App::SetBackgroundMusicPause(bool pause) {
+    // the player's music, which the theme's does not play over.
+    g_app->m_background_music_paused = pause;
     if (pause) {
         audio::PauseSong(g_app->m_background_music);
     } else {
@@ -3314,10 +3334,19 @@ App::~App() {
         // clear in reverse order as the widgets are a stack.
         {
             SCOPED_TIMESTAMP("widget exit");
+            ui::menu::mediaplayer::StopBackground();
             while (!m_widgets.empty()) {
                 m_widgets.pop_back();
             }
         }
+
+#ifdef ENABLE_VIDEO
+        // the players that were closed, before what they read from goes.
+        {
+            SCOPED_TIMESTAMP("video exit");
+            video::WaitForClosed();
+        }
+#endif
 
         utils::Async async_exit([this](){
             {

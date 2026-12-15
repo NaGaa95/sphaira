@@ -198,6 +198,10 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_YatiNczZstdOutOfMemory: return "SphairaError_YatiNczZstdOutOfMemory";
         case Result_Nro32NeedsForwarder: return "SphairaError_Nro32NeedsForwarder";
         case Result_Nro32OverrideExists: return "SphairaError_Nro32OverrideExists";
+        case Result_PluginUnsupported: return "SphairaError_PluginUnsupported";
+        case Result_PluginInvalid: return "SphairaError_PluginInvalid";
+        case Result_PluginWrongVersion: return "SphairaError_PluginWrongVersion";
+        case Result_PluginFailedToDownload: return "SphairaError_PluginFailedToDownload";
     }
 
     return "";

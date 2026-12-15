@@ -21,6 +21,12 @@
 #include <optional>
 #include <utility>
 
+namespace sphaira::video {
+
+struct RenderTarget;
+
+} // namespace sphaira::video
+
 namespace sphaira {
 
 using SoundEffect = audio::SoundEffect;
@@ -53,6 +59,9 @@ public:
     static void WaitForGraphicsIdle();
     static auto GetVg() -> NVGcontext*;
     static void RequestActiveFrame();
+#ifdef ENABLE_VIDEO
+    static auto GetRenderTarget() -> video::RenderTarget;
+#endif
 
     static void Push(std::unique_ptr<ui::Widget>&&);
 
@@ -409,6 +418,8 @@ public:
 
     std::shared_ptr<fs::FsNativeSd> m_fs{};
     audio::SongID m_background_music{};
+    // while the player is open, or plays in the background.
+    bool m_background_music_paused{};
 
 #ifdef USE_NVJPG
     nj::Decoder m_decoder;

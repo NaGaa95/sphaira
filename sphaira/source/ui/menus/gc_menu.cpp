@@ -23,6 +23,9 @@
 #include "image.hpp"
 #include "title_info.hpp"
 #include "threaded_file_transfer.hpp"
+#ifdef ENABLE_VIDEO
+#include "video/player.hpp"
+#endif
 
 #include <cstring>
 #include <algorithm>
@@ -657,6 +660,10 @@ Menu::Menu(u32 flags) : MenuBase{"GameCard"_i18n, flags} {
 }
 
 Menu::~Menu() {
+#ifdef ENABLE_VIDEO
+    // "Mount Fs" reads from this menu.
+    video::WaitForClosed();
+#endif
     title::Exit();
     GcUnmount();
     eventClose(std::addressof(m_event));

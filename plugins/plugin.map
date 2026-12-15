@@ -1,0 +1,4 @@
+{
+    global: sphaira_plugin_info; sphaira_plugin_main;
+    local: *;
+};

@@ -7,6 +7,9 @@
 #include "ui/menus/album_menu.hpp"
 #include "ui/menus/album_share_menu.hpp"
 #include "ui/menus/image_viewer.hpp"
+#ifdef ENABLE_VIDEO
+#include "ui/menus/media_player.hpp"
+#endif
 
 #include "ui/sidebar.hpp"
 #include "ui/option_box.hpp"
@@ -580,7 +583,26 @@ void Menu::OnEntrySelected() {
 
     const auto& e = m_entries[m_view[m_index]];
     if (e.IsVideo()) {
+#ifdef ENABLE_VIDEO
+        std::vector<mediaplayer::Item> items;
+        std::vector<s64> indexes;
+        s64 current{};
+        for (s64 i = 0; i < std::ssize(m_view); i++) {
+            const auto& clip = m_entries[m_view[i]];
+            if (clip.IsVideo()) {
+                if (i == m_index) {
+                    current = items.size();
+                }
+                items.emplace_back(mediaplayer::MakeClipItem(clip.file_id, clip.name));
+                indexes.emplace_back(i);
+            }
+        }
+        mediaplayer::Show(std::move(items), current, [this, indexes](s64 index) {
+            MoveTo(indexes[index]);
+        });
+#else
         App::Notify("Video playback is not supported"_i18n);
+#endif
         return;
     }
 
@@ -614,12 +636,17 @@ auto Menu::ViewNeighbour(int direction, std::vector<u8>& out) -> bool {
         return false;
     }
 
-    // move the cursor a step at a time, so that the grid scrolls with it and
-    // the right capture is under the cursor when the viewer is closed.
+    MoveTo(index);
+    return true;
+}
+
+// moves the cursor a step at a time, so that the grid scrolls with it and the
+// right capture is under the cursor when the viewer is closed.
+void Menu::MoveTo(s64 index) {
     while (m_index != index) {
         const auto moved = index > m_index
-            ? m_list->ScrollDown(m_index, 1, count)
-            : m_list->ScrollUp(m_index, 1, count);
+            ? m_list->ScrollDown(m_index, 1, m_view.size())
+            : m_list->ScrollUp(m_index, 1, m_view.size());
 
         if (!moved) {
             break;
@@ -627,7 +654,6 @@ auto Menu::ViewNeighbour(int direction, std::vector<u8>& out) -> bool {
     }
 
     SetIndex(m_index);
-    return true;
 }
 
 void Menu::ClearSelection() {

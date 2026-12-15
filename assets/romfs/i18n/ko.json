@@ -471,9 +471,6 @@
   "If this message appears repeatedly, please open an issue.": [
     "해당 메시지가 반복해서 나타나는 경우, 이슈를 등록하세요."
   ],
-  "Failed to load music": "음악 파일을 읽지 못했습니다",
-  "Artist: Unknown": "아티스트: 알 수 없음",
-  "Album: Unknown": "앨범: 알 수 없음",
   "Select": "선택",
   "Are you sure you wish to cancel?": "정말 취소하시겠습니까?",
   "No": "아니오",

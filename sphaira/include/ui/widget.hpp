@@ -33,6 +33,10 @@ struct Widget : public Object {
     virtual void UpdateBackground() {}
     virtual void Draw(NVGcontext* vg, Theme* theme);
 
+    // only called for the menu at the bottom. what it submits to the gpu is
+    // below everything that is drawn with nanovg.
+    virtual void DrawBackground() {}
+
     virtual void OnFocusGained() {
         m_focus = true;
     }

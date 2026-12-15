@@ -34,6 +34,9 @@
 #include "platform.hpp"
 #include "threaded_file_transfer.hpp"
 #include "nacp_compat.hpp"
+#ifdef ENABLE_VIDEO
+#include "video/player.hpp"
+#endif
 
 #include <cstring>
 #include <yyjson.h>
@@ -417,10 +420,14 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
     }
     R_TRY(pbox->ShouldExitResult());
 
-    // 2. Extract only sphaira.nro from archives. Other release files cannot
-    // write to arbitrary SD-card paths during self-update. sphaira.zip has the
-    // Switch 2 build in its nx2 folder, see build_release.sh.
+    // 2. Extract only sphaira.nro and the video plugin from archives. Other
+    // release files cannot write to arbitrary SD-card paths during self-update.
+    // sphaira.zip has the Switch 2 build in its nx2 folder, see build_release.sh.
     bool found_exe{direct_nro};
+#ifdef ENABLE_VIDEO
+    bool found_plugin{};
+    ON_SCOPE_EXIT(fs.DeleteFile(video::PLUGIN_STAGING));
+#endif
     if (!direct_nro) {
         R_TRY(thread::TransferUnzipAll(pbox, zip_out, &fs, "/", [&](const fs::FsPath& name, fs::FsPath& path) -> bool {
             const bool switch2_build = name.starts_with("nx2/");
@@ -429,6 +436,13 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
                 found_exe = true;
                 return true;
             }
+#ifdef ENABLE_VIDEO
+            if (name.s == video::PLUGIN_ZIP_NAME) {
+                path = video::PLUGIN_STAGING;
+                found_plugin = true;
+                return true;
+            }
+#endif
             return false;
         }));
     }
@@ -477,6 +491,15 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
         R_THROW(Result_MainFailedToInstallUpdate);
     }
     fs.DeleteFile(backup_nro);
+
+#ifdef ENABLE_VIDEO
+    // the player offers to download it if this fails.
+    if (found_plugin) {
+        if (const auto rc = video::InstallPlugin(true); R_FAILED(rc)) {
+            log_write("[UPD] failed to install the video plugin: 0x%X\n", R_VALUE(rc));
+        }
+    }
+#endif
 
     // 5. Update known secondary installations, but only when their NACP
     // identifies them as Sphaira and they are built for this console.

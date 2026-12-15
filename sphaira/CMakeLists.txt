@@ -121,7 +121,9 @@ add_executable(sphaira
     source/ui/widget.cpp
     source/ui/list.cpp
     source/ui/scrolling_text.cpp
-    source/ui/music_player.cpp
+    source/ui/thumbnails.cpp
+    source/ui/menus/media_player.cpp
+    source/media/song.cpp
     source/ui/forwarder_editor.cpp
     source/ui/steamgriddb_icon.cpp
 
@@ -264,6 +266,10 @@ FetchContent_Declare(nanovg
     PATCH_COMMAND ${CMAKE_COMMAND}
         -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
         -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-dk-opt.patch
+        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND}
+        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-descriptors.patch
         -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
 )
 
@@ -524,6 +530,25 @@ if (ENABLE_OWNFOIL)
     )
 endif()
 
+# the player itself, plugins/video has the decoders.
+if (ENABLE_VIDEO)
+    enable_language(ASM)
+    target_compile_definitions(sphaira PRIVATE ENABLE_VIDEO)
+    target_sources(sphaira PRIVATE
+        source/plugin.cpp
+        source/plugin_exports.S
+        source/video/player.cpp
+        source/video/renderer.cpp
+    )
+
+    nx_add_shader_program(video_vsh shaders/video_vsh.glsl vert)
+    nx_add_shader_program(video_fsh shaders/video_fsh.glsl frag)
+    add_dependencies(sphaira video_vsh video_fsh)
+    target_compile_options(sphaira PRIVATE
+        $<$<COMPILE_LANGUAGE:C,CXX>:--embed-dir=${CMAKE_CURRENT_BINARY_DIR}>
+    )
+endif()
+
 if (ENABLE_DEVOPTAB_HTTP)
     target_compile_definitions(sphaira PRIVATE ENABLE_DEVOPTAB_HTTP)
     target_sources(sphaira PRIVATE source/utils/devoptab_http.cpp)
@@ -759,18 +784,20 @@ FetchContent_MakeAvailable(
     dr_libs
 )
 
-# Also ensure the nanovg patch is applied when FETCHCONTENT_FULLY_DISCONNECTED skips PATCH_COMMAND.
-execute_process(
-    COMMAND ${CMAKE_COMMAND}
-        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-dk-opt.patch
-        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
-    WORKING_DIRECTORY ${nanovg_SOURCE_DIR}
-    RESULT_VARIABLE nanovg_patch_result
-)
-if (NOT nanovg_patch_result EQUAL 0)
-    message(FATAL_ERROR "Failed to apply nanovg-dk-opt.patch")
-endif()
+# Also ensure the nanovg patches are applied when FETCHCONTENT_FULLY_DISCONNECTED skips PATCH_COMMAND.
+foreach (nanovg_patch IN ITEMS nanovg-dk-opt.patch nanovg-descriptors.patch)
+    execute_process(
+        COMMAND ${CMAKE_COMMAND}
+            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+            -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/${nanovg_patch}
+            -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+        WORKING_DIRECTORY ${nanovg_SOURCE_DIR}
+        RESULT_VARIABLE nanovg_patch_result
+    )
+    if (NOT nanovg_patch_result EQUAL 0)
+        message(FATAL_ERROR "Failed to apply ${nanovg_patch}")
+    endif()
+endforeach()
 
 if (SWITCH2)
     target_include_directories(nanovg PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/switch2/include)
@@ -831,6 +858,9 @@ target_link_libraries(sphaira PRIVATE
 
 target_include_directories(sphaira PRIVATE
     include
+    # the interface of the video plugin, the player uses its types for songs too.
+    ${CMAKE_SOURCE_DIR}/plugins
+    ${CMAKE_SOURCE_DIR}/plugins/video/include
     ${minizip_inc}
     ${mbedtls_inc}
     include/yati/nx/nxdumptool

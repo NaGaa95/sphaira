@@ -64,15 +64,8 @@ Result CloseSong(SongID* id);
 Result PlaySong(SongID id);
 Result PauseSong(SongID id);
 Result SeekSong(SongID id, u64 target);
-
-// todo:
-// 0.0 -> 2.0.
-Result GetVolumeSong(SongID id, float* out);
-Result SetVolumeSong(SongID id, float in);
-
-// todo:
-Result GetPitchSong(SongID id, float* out);
-Result SetPitchSong(SongID id, float in);
+// 0.0 to 2.0.
+Result SetVolumeSong(SongID id, float volume);
 
 Result GetInfo(SongID id, Info* out);
 Result GetMeta(SongID id, Meta* out);

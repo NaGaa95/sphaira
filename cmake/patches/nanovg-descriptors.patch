@@ -1,0 +1,15 @@
+diff --git a/include/nanovg/dk_renderer.hpp b/include/nanovg/dk_renderer.hpp
+--- a/include/nanovg/dk_renderer.hpp
++++ b/include/nanovg/dk_renderer.hpp
+@@ -201,5 +201,11 @@
+             DkRenderer(unsigned int view_width, unsigned int view_height, dk::Device device, dk::Queue queue, CMemPool &image_mem_pool, CMemPool &code_mem_pool, CMemPool &data_mem_pool);
+             ~DkRenderer();
+ 
++            /* They are only bound once, call this after something else used its own. */
++            void BindDescriptorSets(dk::CmdBuf cmd_buf) {
++                m_sampler_descriptor_set.bindForSamplers(cmd_buf);
++                m_image_descriptor_set.bindForImages(cmd_buf);
++            }
++
+             int Create(DKNVGcontext &ctx);
+             int CreateTexture(const DKNVGcontext &ctx, int type, int w, int h, int image_flags, const u8 *data);

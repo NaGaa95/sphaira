@@ -4,6 +4,7 @@
 #include "ui/scrolling_text.hpp"
 #include "ui/progress_box.hpp"
 #include "ui/list.hpp"
+#include "ui/thumbnails.hpp"
 #include "fs.hpp"
 #include "option.hpp"
 #include "hasher.hpp"
@@ -253,8 +254,10 @@ struct FsView final : Widget {
     void OnClick();
 
     void SetIndex(s64 index);
+    auto DrawThumbnail(NVGcontext* vg, const FileEntry& e, const Vec4& box) -> bool;
     void InstallForwarder();
 
+    void PlayFiles(bool is_video);
     void InstallFiles();
     void UnzipFiles(fs::FsPath folder);
     void ZipFiles(fs::FsPath zip_path);
@@ -344,6 +347,10 @@ struct FsView final : Widget {
     ViewSide m_side{};
 
     std::shared_ptr<fs::Fs> m_fs{};
+    // only made once a folder has pictures or videos.
+    std::unique_ptr<Thumbnails> m_thumbnails{};
+    std::shared_ptr<fs::Fs> m_thumbnails_fs{};
+    fs::FsPath m_thumbnails_path{};
     FsEntry m_fs_entry{};
     fs::FsPath m_path{};
     std::vector<FileEntry> m_entries{};

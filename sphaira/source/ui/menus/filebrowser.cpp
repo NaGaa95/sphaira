@@ -2,13 +2,13 @@
 #include "ui/menus/homebrew.hpp"
 #include "ui/menus/file_viewer.hpp"
 #include "ui/menus/image_viewer.hpp"
+#include "ui/menus/media_player.hpp"
 
 #include "ui/sidebar.hpp"
 #include "ui/option_box.hpp"
 #include "ui/popup_list.hpp"
 #include "ui/progress_box.hpp"
 #include "ui/error_box.hpp"
-#include "ui/music_player.hpp"
 #include "ui/forwarder_editor.hpp"
 
 #include "utils/utils.hpp"
@@ -71,11 +71,13 @@ constexpr FsEntry FS_ENTRIES[]{
 
 constexpr std::string_view AUDIO_EXTENSIONS[] = {
     "mp3", "ogg", "flac", "wav", "aac", "ac3", "aif", "asf", "bfwav",
-    "bfsar", "bfstm", "bwav",
+    "bfsar", "bfstm", "bwav", "opus", "wma", "mka", "dts", "eac3", "aiff",
+    "ape", "wv",
 };
 constexpr std::string_view VIDEO_EXTENSIONS[] = {
     "mp4", "mkv", "m3u", "m3u8", "hls", "vob", "avi", "dv", "flv", "m2ts", "webm",
-    "m2v", "m4a", "mov", "mpeg", "mpg", "mts", "swf", "ts", "vob", "wma", "wmv",
+    "m2v", "m4a", "m4v", "mov", "mpeg", "mpg", "mts", "ogv", "swf", "ts", "wmv",
+    "3gp",
 };
 constexpr std::string_view IMAGE_EXTENSIONS[] = {
     "png", "jpg", "jpeg", "bmp", "gif",
@@ -104,6 +106,21 @@ constexpr std::string_view ZIP_EXTENSIONS[] = {
 constexpr std::string_view MUSIC_EXTENSIONS[] = {
     "bfstm", "bfwav", "wav", "mp3", "ogg", "flac", "adf",
 };
+#ifdef ENABLE_VIDEO
+// what the video player opens. MUSIC_EXTENSIONS do not need its plugin.
+constexpr std::string_view PLAYER_VIDEO_EXTENSIONS[] = {
+    "mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg",
+    "mpeg", "m2v", "vob", "flv", "wmv", "asf", "ogv", "3gp",
+};
+constexpr std::string_view PLAYER_AUDIO_EXTENSIONS[] = {
+    "m4a", "aac", "ac3", "eac3", "dts", "opus", "wma", "mka", "aif", "aiff",
+    "ape", "wv",
+};
+// songs that often have a cover.
+constexpr std::string_view COVER_EXTENSIONS[] = {
+    "mp3", "m4a", "flac", "ogg", "opus", "wma", "mka",
+};
+#endif
 // supported theme music playback extensions.
 constexpr std::span THEME_MUSIC_EXTENSIONS = MUSIC_EXTENSIONS;
 
@@ -533,6 +550,13 @@ void FsView::Draw(NVGcontext* vg, Theme* theme) {
     constexpr float text_xoffset{15.f};
     bool got_dir_count = false;
 
+    // the pictures belong to a folder, and are dropped with it.
+    if (m_thumbnails && (m_thumbnails_fs != m_fs || strcmp(m_thumbnails_path, m_path))) {
+        m_thumbnails->SetFs(m_fs);
+        m_thumbnails_fs = m_fs;
+        m_thumbnails_path = m_path;
+    }
+
     m_list->Draw(vg, theme, m_entries_current.size(), [this, text_col, &got_dir_count](auto* vg, auto* theme, auto& v, auto i) {
         const auto& [x, y, w, h] = v;
         auto& e = GetEntry(i);
@@ -568,7 +592,9 @@ void FsView::Draw(NVGcontext* vg, Theme* theme) {
                 icon = ThemeEntryID_ICON_NRO;
             }
 
-            DrawElement(x + text_xoffset, y + 5, 50, 50, icon);
+            if (!DrawThumbnail(vg, e, {x + text_xoffset, y + 5, 50, 50})) {
+                DrawElement(x + text_xoffset, y + 5, 50, 50, icon);
+            }
         }
 
         if (e.IsSelected()) {
@@ -622,6 +648,67 @@ void FsView::Draw(NVGcontext* vg, Theme* theme) {
             gfx::drawTextArgs(vg, x + w - text_xoffset, y + (h / 2.f) - 3, 16.f, NVG_ALIGN_RIGHT | NVG_ALIGN_BOTTOM, theme->GetColour(ThemeEntryID_TEXT_INFO), "%s", utils::formatSizeStorage(e.file_size).c_str());
         }
     });
+}
+
+// true if there is a picture of the file, instead of the icon of its kind.
+auto FsView::DrawThumbnail(NVGcontext* vg, const FileEntry& e, const Vec4& box) -> bool {
+    // too slow to read from.
+    if (m_fs_entry.IsNoRandomReads()) {
+        return false;
+    }
+
+    const auto ext = e.GetExtension();
+    std::optional<Thumbnails::Kind> kind;
+    if (IsExtension(ext, IMAGE_EXTENSIONS)) {
+        kind = Thumbnails::Kind::Image;
+    }
+#ifdef ENABLE_VIDEO
+    else if (IsExtension(ext, PLAYER_VIDEO_EXTENSIONS) || IsExtension(ext, COVER_EXTENSIONS)) {
+        kind = Thumbnails::Kind::Video;
+    }
+#endif
+    if (!kind) {
+        return false;
+    }
+
+    if (!m_thumbnails) {
+        // a little larger than shown, for the higher resolution when docked.
+        m_thumbnails = std::make_unique<Thumbnails>(96);
+        m_thumbnails->SetFs(m_fs);
+        m_thumbnails_fs = m_fs;
+        m_thumbnails_path = m_path;
+    }
+
+    const auto image = m_thumbnails->Get(GetNewPath(e), *kind);
+    if (image <= 0) {
+        return false;
+    }
+
+    int w{}, h{};
+    nvgImageSize(vg, image, &w, &h);
+    const auto scale = std::min(box.w / w, box.h / h);
+    const Vec4 fit{box.x + (box.w - w * scale) / 2.f, box.y + (box.h - h * scale) / 2.f, w * scale, h * scale};
+    gfx::drawImage(vg, fit, image, 4.f);
+
+#ifdef ENABLE_VIDEO
+    // a frame of a video looks like any picture.
+    if (*kind == Thumbnails::Kind::Video && IsExtension(ext, PLAYER_VIDEO_EXTENSIONS)) {
+        const auto cx = fit.x + fit.w - 9.f;
+        const auto cy = fit.y + fit.h - 9.f;
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 8.f);
+        nvgFillColor(vg, nvgRGBA(0, 0, 0, 170));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, cx - 2.5f, cy - 4.f);
+        nvgLineTo(vg, cx + 4.f, cy);
+        nvgLineTo(vg, cx - 2.5f, cy + 4.f);
+        nvgClosePath(vg);
+        nvgFillColor(vg, nvgRGB(255, 255, 255));
+        nvgFill(vg);
+    }
+#endif
+    return true;
 }
 
 void FsView::OnFocusGained() {
@@ -720,10 +807,17 @@ void FsView::OnClick() {
         } else if (IsExtension(entry.GetExtension(), "bfsar")) {
             MountFileFs(devoptab::MountBfsar, devoptab::UmountNeworkDevice);
         } else if (IsExtension(entry.GetExtension(), MUSIC_EXTENSIONS)) {
-            App::Push<music::Menu>(GetFs(), GetNewPathCurrent());
+            PlayFiles(false);
         } else if (IsExtension(entry.GetExtension(), IMAGE_EXTENSIONS)) {
             App::Push<imageview::Menu>(GetFs(), GetNewPathCurrent());
         }
+#ifdef ENABLE_VIDEO
+        else if (IsExtension(entry.GetExtension(), PLAYER_VIDEO_EXTENSIONS)) {
+            PlayFiles(true);
+        } else if (IsExtension(entry.GetExtension(), PLAYER_AUDIO_EXTENSIONS)) {
+            PlayFiles(false);
+        }
+#endif
 #ifdef ENABLE_LIBUSBDVD
         else if (IsExtension(entry.GetExtension(), CDDVD_EXTENSIONS)) {
             std::shared_ptr<CUSBDVD> usbdvd;
@@ -782,6 +876,56 @@ void FsView::OnClick() {
             }
         }
     }
+}
+
+// plays the current file, and the others of its kind in the folder before and
+// after it.
+void FsView::PlayFiles(bool is_video) {
+    std::vector<mediaplayer::Item> items;
+    std::vector<s64> indexes;
+    s64 current{};
+    for (s64 i = 0; i < std::ssize(m_entries_current); i++) {
+        const auto& e = GetEntry(i);
+        if (!e.IsFile()) {
+            continue;
+        }
+
+        const auto ext = e.GetExtension();
+        const auto is_song = !is_video && IsExtension(ext, MUSIC_EXTENSIONS);
+        auto is_other = false;
+#ifdef ENABLE_VIDEO
+        is_other = is_video ? IsExtension(ext, PLAYER_VIDEO_EXTENSIONS) : IsExtension(ext, PLAYER_AUDIO_EXTENSIONS);
+#endif
+        if (!is_song && !is_other) {
+            continue;
+        }
+
+        if (i == m_index) {
+            current = items.size();
+        }
+        if (is_song) {
+            items.emplace_back(mediaplayer::MakeSongItem(m_fs, GetNewPath(i)));
+        }
+#ifdef ENABLE_VIDEO
+        else {
+            items.emplace_back(mediaplayer::MakeFileItem(m_fs, GetNewPath(i)));
+        }
+#endif
+        indexes.emplace_back(i);
+    }
+
+    mediaplayer::Show(std::move(items), current, [this, indexes](s64 index) {
+        // a step at a time, so that the list scrolls with it.
+        const auto count = std::ssize(m_entries_current);
+        while (m_index != indexes[index]) {
+            const auto moved = indexes[index] > m_index
+                ? m_list->ScrollDown(m_index, 1, count) : m_list->ScrollUp(m_index, 1, count);
+            if (!moved) {
+                break;
+            }
+        }
+        SetIndex(m_index);
+    });
 }
 
 void FsView::SetIndex(s64 index) {
@@ -1980,7 +2124,8 @@ void FsView::MountFileFs(const MountFsFunc& mount_func, const UmountFsFunc& umou
     App::PushErrorBox(rc, "Failed to mount FS."_i18n);
 
     if (R_SUCCEEDED(rc)) {
-        auto fs = std::make_shared<FsStdioWrapper>(mount, [mount, umount_func](){
+        // the mount reads from this fs, also when a player closes after the menus.
+        auto fs = std::make_shared<FsStdioWrapper>(mount, [mount, umount_func, parent = m_fs](){
             umount_func(mount);
         });
 

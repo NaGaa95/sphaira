@@ -110,6 +110,7 @@ private:
     void OnEntrySelected();
     // hands the viewer the capture before or after the one on screen.
     auto ViewNeighbour(int direction, std::vector<u8>& out) -> bool;
+    void MoveTo(s64 index);
     void DeleteSelected();
     void ClearSelection();
     auto GetSelected() -> std::vector<std::reference_wrapper<Entry>>;

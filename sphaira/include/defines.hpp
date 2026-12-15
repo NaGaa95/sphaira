@@ -714,6 +714,12 @@ enum class SphairaResult : Result {
     Nro32NeedsForwarder,
     // the title already has an exefs override (or, a game, an exefs mod).
     Nro32OverrideExists,
+    // the homebrew loader does not let us load code.
+    PluginUnsupported,
+    PluginInvalid,
+    // made for another version of sphaira.
+    PluginWrongVersion,
+    PluginFailedToDownload,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -891,6 +897,10 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(YatiNczZstdOutOfMemory),
     MAKE_SPHAIRA_RESULT_ENUM(Nro32NeedsForwarder),
     MAKE_SPHAIRA_RESULT_ENUM(Nro32OverrideExists),
+    MAKE_SPHAIRA_RESULT_ENUM(PluginUnsupported),
+    MAKE_SPHAIRA_RESULT_ENUM(PluginInvalid),
+    MAKE_SPHAIRA_RESULT_ENUM(PluginWrongVersion),
+    MAKE_SPHAIRA_RESULT_ENUM(PluginFailedToDownload),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM
