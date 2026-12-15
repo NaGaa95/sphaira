@@ -116,8 +116,25 @@ public:
     using Callback = std::function<void(float&)>;
 
 public:
+    using Format = std::function<std::string(float value)>;
+
+public:
+    // left and right change it in steps, cb is called with each change.
     explicit SidebarEntrySlider(const std::string& title, float value, float min, float max, int steps, const Callback& cb, const std::string& info = "");
     void Draw(NVGcontext* vg, Theme* theme, const Vec4& root_pos, bool left) override;
+
+    // shows the value next to the title.
+    void SetFormat(const Format& format) {
+        m_format = format;
+    }
+
+    // a dot in the middle of the bar, for when it is the usual value.
+    void SetCenterMark() {
+        m_center_mark = true;
+    }
+
+private:
+    void Step(int direction);
 
 private:
     float m_value;
@@ -128,6 +145,8 @@ private:
 
     float m_duration;
     float m_inc;
+    Format m_format{};
+    bool m_center_mark{};
 };
 
 class SidebarEntryCallback final : public SidebarEntryBase {
@@ -274,12 +293,16 @@ public:
 private:
     void SetIndex(s64 index);
     void SetupButtons();
+    // entries can be hidden with SetHidden(), this keeps the list up to date.
+    void UpdateShown();
 
 private:
     const std::string m_title;
     const std::string m_sub;
     const Side m_side;
     Items m_items{};
+    // the entries that are not hidden, m_index is one of them.
+    std::vector<SidebarEntryBase*> m_shown{};
     s64 m_index{};
 
     std::unique_ptr<List> m_list{};
