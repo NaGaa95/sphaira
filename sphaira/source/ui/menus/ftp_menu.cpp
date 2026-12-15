@@ -21,7 +21,7 @@ Menu::Menu(u32 flags) : stream::Menu{"FTP Install"_i18n, flags} {
         [this](){ (void)OnInstallClose(); }
     );
 
-    SetListRect({485.f, GetY() + 1.f + 42.f, 720.f, 60.f});
+    SetContentRect({485.f, 100.f, 755.f, 530.f});
 
     m_port = ftpsrv::GetPort();
     m_anon = ftpsrv::IsAnon();

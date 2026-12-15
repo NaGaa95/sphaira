@@ -1565,6 +1565,12 @@ void App::Update() {
         m_active_frame = true;
     }
 
+    for (const auto& widget : m_widgets) {
+        if (!widget->ShouldPop()) {
+            widget->UpdateBackground();
+        }
+    }
+
 #ifdef ENABLE_OWNFOIL
     ui::InstallQueue::Get().Update();
 #endif

@@ -968,23 +968,16 @@ Yati::~Yati() {
 }
 
 Result Yati::Setup(const ConfigOverride& override) {
-    config.sd_card_install = override.sd_card_install.value_or(App::GetApp()->m_install_sd.Get());
-    config.allow_downgrade = App::GetApp()->m_allow_downgrade.Get();
-    config.skip_if_already_installed = App::GetApp()->m_skip_if_already_installed.Get();
-    config.ticket_only = App::GetApp()->m_ticket_only.Get();
-    config.skip_base = App::GetApp()->m_skip_base.Get();
-    config.skip_patch = App::GetApp()->m_skip_patch.Get();
-    config.skip_addon = App::GetApp()->m_skip_addon.Get();
-    config.skip_data_patch = App::GetApp()->m_skip_data_patch.Get();
-    config.skip_ticket = App::GetApp()->m_skip_ticket.Get();
-    config.skip_nca_hash_verify = override.skip_nca_hash_verify.value_or(App::GetApp()->m_skip_nca_hash_verify.Get());
-    config.skip_rsa_header_fixed_key_verify = override.skip_rsa_header_fixed_key_verify.value_or(App::GetApp()->m_skip_rsa_header_fixed_key_verify.Get());
-    config.skip_rsa_npdm_fixed_key_verify = override.skip_rsa_npdm_fixed_key_verify.value_or(App::GetApp()->m_skip_rsa_npdm_fixed_key_verify.Get());
-    config.ignore_distribution_bit = override.ignore_distribution_bit.value_or(App::GetApp()->m_ignore_distribution_bit.Get());
-    config.convert_to_common_ticket = override.convert_to_common_ticket.value_or(App::GetApp()->m_convert_to_common_ticket.Get());
-    config.convert_to_standard_crypto = override.convert_to_standard_crypto.value_or(App::GetApp()->m_convert_to_standard_crypto.Get());
-    config.lower_master_key = override.lower_master_key.value_or(App::GetApp()->m_lower_master_key.Get());
-    config.lower_system_version = override.lower_system_version.value_or(App::GetApp()->m_lower_system_version.Get());
+    config = override.defaults ? *override.defaults : CaptureConfig();
+    config.sd_card_install = override.sd_card_install.value_or(config.sd_card_install);
+    config.skip_nca_hash_verify = override.skip_nca_hash_verify.value_or(config.skip_nca_hash_verify);
+    config.skip_rsa_header_fixed_key_verify = override.skip_rsa_header_fixed_key_verify.value_or(config.skip_rsa_header_fixed_key_verify);
+    config.skip_rsa_npdm_fixed_key_verify = override.skip_rsa_npdm_fixed_key_verify.value_or(config.skip_rsa_npdm_fixed_key_verify);
+    config.ignore_distribution_bit = override.ignore_distribution_bit.value_or(config.ignore_distribution_bit);
+    config.convert_to_common_ticket = override.convert_to_common_ticket.value_or(config.convert_to_common_ticket);
+    config.convert_to_standard_crypto = override.convert_to_standard_crypto.value_or(config.convert_to_standard_crypto);
+    config.lower_master_key = override.lower_master_key.value_or(config.lower_master_key);
+    config.lower_system_version = override.lower_system_version.value_or(config.lower_system_version);
     config.title_ids = override.title_ids;
     storage_id = config.sd_card_install ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser;
 
@@ -1617,6 +1610,29 @@ Result InstallInternalStream(ui::ProgressBox* pbox, source::Base* source, contai
 }
 
 } // namespace
+
+Config CaptureConfig() {
+    auto* app = App::GetApp();
+    return {
+        .sd_card_install = app->m_install_sd.Get(),
+        .allow_downgrade = app->m_allow_downgrade.Get(),
+        .skip_if_already_installed = app->m_skip_if_already_installed.Get(),
+        .ticket_only = app->m_ticket_only.Get(),
+        .skip_base = app->m_skip_base.Get(),
+        .skip_patch = app->m_skip_patch.Get(),
+        .skip_addon = app->m_skip_addon.Get(),
+        .skip_data_patch = app->m_skip_data_patch.Get(),
+        .skip_ticket = app->m_skip_ticket.Get(),
+        .skip_nca_hash_verify = app->m_skip_nca_hash_verify.Get(),
+        .skip_rsa_header_fixed_key_verify = app->m_skip_rsa_header_fixed_key_verify.Get(),
+        .skip_rsa_npdm_fixed_key_verify = app->m_skip_rsa_npdm_fixed_key_verify.Get(),
+        .ignore_distribution_bit = app->m_ignore_distribution_bit.Get(),
+        .convert_to_common_ticket = app->m_convert_to_common_ticket.Get(),
+        .convert_to_standard_crypto = app->m_convert_to_standard_crypto.Get(),
+        .lower_master_key = app->m_lower_master_key.Get(),
+        .lower_system_version = app->m_lower_system_version.Get(),
+    };
+}
 
 Result InstallFromFile(ui::ProgressBox* pbox, fs::Fs* fs, const fs::FsPath& path, const ConfigOverride& override) {
     auto source = std::make_unique<source::File>(fs, path);

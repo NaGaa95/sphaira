@@ -1438,5 +1438,10 @@
   "Forwarders without NROs": "Forwarders without NROs",
   "No forwarders without NROs": "No forwarders without NROs",
   "hb_orphan_forwarders_info": "Forwarders (32 and 64-bit) whose NRO is no longer on the SD card.",
-  "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).": "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore)."
+  "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).": "Download themes from themezer.net. Themes are downloaded to /themes/sphaira\nTo install the themes, NXThemesInstaller needs to be installed (can be downloaded via the AppStore).",
+  "Session Log": "Session Log",
+  "Waiting for files...": "Waiting for files...",
+  "OK: %zu  |  Failed: %zu": "OK: %zu  |  Failed: %zu",
+  "Transfer stopped, press B to exit...": "Transfer stopped, press B to exit...",
+  "Finished! Press B to exit...": "Finished! Press B to exit..."
 }

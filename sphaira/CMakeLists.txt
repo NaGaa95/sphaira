@@ -106,6 +106,7 @@ add_executable(sphaira
     source/ui/menus/game_meta_menu.cpp
     source/ui/menus/game_nca_menu.cpp
     source/ui/menus/grid_menu_base.cpp
+    source/ui/menus/install_dashboard_base.cpp
     source/ui/menus/install_stream_menu_base.cpp
 
     source/ui/error_box.cpp

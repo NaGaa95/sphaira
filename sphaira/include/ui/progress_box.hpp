@@ -49,6 +49,21 @@ struct ProgressBox final : Widget {
     // thread safe, for drawing the progress of a box that isn't on screen.
     void GetProgress(s64& offset, s64& size);
 
+    struct Snapshot {
+        std::string action{};
+        std::string title{};
+        std::string transfer{};
+        s64 offset{};
+        s64 size{};
+        s64 speed{};
+        int image{};
+    };
+
+    // ui-thread safe snapshot of live progress; updates speed and uploads any
+    // pending icon data when vg is non-null.
+    auto GetSnapshot(NVGcontext* vg = nullptr) -> Snapshot;
+    static auto FormatEta(s64 left_bytes, s64 speed) -> std::string;
+
     void RequestExit();
     auto ShouldExit() -> bool;
     auto ShouldExitResult() -> Result;

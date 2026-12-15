@@ -143,39 +143,74 @@ auto ProgressBox::Update(Controller* controller, TouchInfo* touch) -> void {
     }
 }
 
-auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
-    App::RequestActiveFrame();
-    mutexLock(&m_mutex);
+auto ProgressBox::FormatEta(s64 left_bytes, s64 speed) -> std::string {
+    const auto left = std::max<s64>(0, left_bytes);
+    const auto left_seconds = speed > 0 ? left / speed : 0;
+    const auto hours = left_seconds / (60 * 60);
+    const auto minutes = (left_seconds % (60 * 60)) / 60;
+    const auto seconds = left_seconds % 60;
+
+    char time_str[64];
+    if (hours) {
+        std::snprintf(time_str, sizeof(time_str), "%zu hours %zu minutes remaining"_i18n.c_str(), static_cast<size_t>(hours), static_cast<size_t>(minutes));
+    } else if (minutes) {
+        std::snprintf(time_str, sizeof(time_str), "%zu minutes %zu seconds remaining"_i18n.c_str(), static_cast<size_t>(minutes), static_cast<size_t>(seconds));
+    } else {
+        std::snprintf(time_str, sizeof(time_str), "%zu seconds remaining"_i18n.c_str(), static_cast<size_t>(seconds));
+    }
+    return time_str;
+}
+
+auto ProgressBox::GetSnapshot(NVGcontext* vg) -> Snapshot {
     std::vector<u8> image_data{};
-    std::swap(m_image_data, image_data);
+    bool is_img_pending{};
+    int pending_img{};
+    Snapshot snap{};
+
+    mutexLock(&m_mutex);
+    if (vg) {
+        std::swap(m_image_data, image_data);
+    }
     if (m_timestamp.GetSeconds()) {
         m_timestamp.Update();
         m_speed = m_offset - m_last_offset;
         m_last_offset = m_offset;
     }
 
-    const auto action = m_action;
-    const auto title = m_title;
-    const auto transfer = m_transfer;
-    const auto size = m_size;
-    const auto offset = m_offset;
-    const auto speed = m_speed;
-    const auto last_offset = m_last_offset;
-    auto image = m_image;
-
-    if (m_is_image_pending) {
-        FreeImage();
-        image = m_image = m_image_pending;
+    is_img_pending = m_is_image_pending;
+    pending_img = m_image_pending;
+    if (is_img_pending) {
         m_image_pending = 0;
         m_is_image_pending = false;
     }
+
+    snap.action = m_action;
+    snap.title = m_title;
+    snap.transfer = m_transfer;
+    snap.offset = m_offset;
+    snap.size = m_size;
+    snap.speed = m_speed;
+    snap.image = m_image;
     mutexUnlock(&m_mutex);
 
-    if (!image_data.empty()) {
+    if (is_img_pending) {
         FreeImage();
-        image = m_image = nvgCreateImageMem(vg, 0, image_data.data(), image_data.size());
+        snap.image = m_image = pending_img;
+        m_own_image = false;
+    }
+
+    if (vg && !image_data.empty()) {
+        FreeImage();
+        snap.image = m_image = nvgCreateImageMem(vg, 0, image_data.data(), image_data.size());
         m_own_image = true;
     }
+
+    return snap;
+}
+
+auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
+    App::RequestActiveFrame();
+    const auto snap = GetSnapshot(vg);
 
     gfx::dimBackground(vg);
     gfx::drawRect(vg, m_pos, theme->GetColour(ThemeEntryID_POPUP), 5);
@@ -191,43 +226,29 @@ auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
     nvgSave(vg);
     nvgIntersectScissor(vg, GetX(), GetY(), GetW(), GetH());
 
-    if (image) {
-        gfx::drawImage(vg, GetX() + 25, GetY() + 25, 120, 120, image, gfx::ICON_RADIUS);
+    if (snap.image) {
+        gfx::drawImage(vg, GetX() + 25, GetY() + 25, 120, 120, snap.image, gfx::ICON_RADIUS);
     }
 
     // shapes.
-    if (offset && size) {
+    if (snap.offset && snap.size) {
         const auto font_size = 18.F;
         const auto pad = 15.F;
         const float rounding = 5;
 
         gfx::drawRect(vg, prog_bar, theme->GetColour(ThemeEntryID_PROGRESSBAR_BACKGROUND), rounding);
-        const u32 percentage = ((double)offset / (double)size) * 100.0;
-        gfx::drawRect(vg, prog_bar.x, prog_bar.y, ((float)offset / (float)size) * prog_bar.w, prog_bar.h, theme->GetColour(ThemeEntryID_PROGRESSBAR), rounding);
+        const u32 percentage = ((double)snap.offset / (double)snap.size) * 100.0;
+        gfx::drawRect(vg, prog_bar.x, prog_bar.y, ((float)snap.offset / (float)snap.size) * prog_bar.w, prog_bar.h, theme->GetColour(ThemeEntryID_PROGRESSBAR), rounding);
         gfx::drawTextArgs(vg, prog_bar.x + prog_bar.w + pad, prog_bar.y + prog_bar.h / 2, font_size, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, theme->GetColour(ThemeEntryID_TEXT), "%u%%", percentage);
 
         const auto rad = 15;
         gfx::drawSpinner(vg, theme, prog_bar.x - pad - rad, prog_bar.y + prog_bar.h / 2, rad, armTicksToNs(armGetSystemTick()) / 1e+9);
 
-        const auto left = size - last_offset;
-        const auto left_seconds = speed > 0 ? left / speed : 0;
-        const auto hours = left_seconds / (60 * 60);
-        const auto minutes = left_seconds % (60 * 60) / 60;
-        const auto seconds = left_seconds % 60;
-
-        char time_str[64];
-        if (hours) {
-            std::snprintf(time_str, sizeof(time_str), "%zu hours %zu minutes remaining"_i18n.c_str(), hours, minutes);
-        } else if (minutes) {
-            std::snprintf(time_str, sizeof(time_str), "%zu minutes %zu seconds remaining"_i18n.c_str(), minutes, seconds);
-        } else {
-            std::snprintf(time_str, sizeof(time_str), "%zu seconds remaining"_i18n.c_str(), seconds);
-        }
-
-        gfx::drawTextArgs(vg, center_x, prog_bar.y + prog_bar.h + 30, 18, NVG_ALIGN_CENTER | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), "%s (%s)", time_str, utils::formatSizeNetwork(speed).c_str());
+        const auto time_str = FormatEta(snap.size - snap.offset, snap.speed);
+        gfx::drawTextArgs(vg, center_x, prog_bar.y + prog_bar.h + 30, 18, NVG_ALIGN_CENTER | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), "%s (%s)", time_str.c_str(), utils::formatSizeNetwork(snap.speed).c_str());
     }
 
-    gfx::drawTextArgs(vg, center_x, m_pos.y + 40, 24, NVG_ALIGN_CENTER | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), action.c_str());
+    gfx::drawTextArgs(vg, center_x, m_pos.y + 40, 24, NVG_ALIGN_CENTER | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), snap.action.c_str());
 
     const auto draw_text = [&](ScrollingText& scroll, const std::string& txt, float y, float size, float pad, ThemeEntryID id){
         float bounds[4];
@@ -240,9 +261,9 @@ auto ProgressBox::Draw(NVGcontext* vg, Theme* theme) -> void {
         scroll.Draw(vg, true, title_x, y, GetW() - pad * 2, size, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(id), txt.c_str());
     };
 
-    draw_text(m_scroll_title, title, m_pos.y + 100, 22, 160, ThemeEntryID_TEXT);
-    if (!transfer.empty()) {
-        draw_text(m_scroll_transfer, transfer, m_pos.y + 160, 18, 30, ThemeEntryID_TEXT_INFO);
+    draw_text(m_scroll_title, snap.title, m_pos.y + 100, 22, 160, ThemeEntryID_TEXT);
+    if (!snap.transfer.empty()) {
+        draw_text(m_scroll_transfer, snap.transfer, m_pos.y + 160, 18, 30, ThemeEntryID_TEXT_INFO);
     }
 
     nvgRestore(vg);

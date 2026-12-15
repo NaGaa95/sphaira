@@ -84,7 +84,13 @@ struct ConfigOverride {
     // installs only the content whose id is listed, skipping the rest of the
     // container. on a random access source a skipped content costs one cnmt nca.
     std::vector<u64> title_ids{};
+
+    // Capture before starting a worker if the install settings can be edited
+    // while the job is running.
+    std::optional<Config> defaults{};
 };
+
+Config CaptureConfig();
 
 Result InstallFromFile(ui::ProgressBox* pbox, fs::Fs* fs, const fs::FsPath& path, const ConfigOverride& override = {});
 Result InstallFromSource(ui::ProgressBox* pbox, source::Base* source, const fs::FsPath& path, const ConfigOverride& override = {}, s64 source_size = -1);
