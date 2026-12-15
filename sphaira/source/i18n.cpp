@@ -2,6 +2,7 @@
 #include "fs.hpp"
 #include "log.hpp"
 #include <yyjson.h>
+#include <zstd.h>
 #include <vector>
 #include <unordered_map>
 
@@ -16,6 +17,36 @@ Mutex g_mutex{};
 std::string g_language_code{"en"};
 
 static WordOrder g_word_order = WordOrder::PhraseName;
+
+// the translations in the romfs are compressed with zstd.
+static bool Decompress(std::vector<u8>& data) {
+    auto stream = ZSTD_createDStream();
+    if (!stream) {
+        return false;
+    }
+    ON_SCOPE_EXIT(ZSTD_freeDStream(stream));
+
+    std::vector<u8> out;
+    ZSTD_inBuffer in{data.data(), data.size(), 0};
+    size_t remaining = 1;
+    while (remaining) {
+        const auto offset = out.size();
+        out.resize(offset + 256 * 1024);
+
+        ZSTD_outBuffer buffer{out.data() + offset, out.size() - offset, 0};
+        const auto consumed = in.pos;
+        remaining = ZSTD_decompressStream(stream, &buffer, &in);
+        out.resize(offset + buffer.pos);
+
+        // a cut file never finishes the frame.
+        if (ZSTD_isError(remaining) || (!buffer.pos && in.pos == consumed)) {
+            return false;
+        }
+    }
+
+    data = std::move(out);
+    return true;
+}
 
 static WordOrder DetectWordOrder(const std::string& lang) {
     // SOV Language.
@@ -155,7 +186,7 @@ std::string init(long index) {
     g_language_code = lang_name;
 
     const fs::FsPath sdmc_path = "/config/sphaira/i18n/" + lang_name + ".json";
-    const fs::FsPath romfs_path = "romfs:/i18n/" + lang_name + ".json";
+    const fs::FsPath romfs_path = "romfs:/i18n/" + lang_name + ".json.zst";
     fs::FsPath path = sdmc_path;
 
     // try and load override translation first
@@ -163,6 +194,11 @@ std::string init(long index) {
     if (R_FAILED(rc)) {
         path = romfs_path;
         rc = fs::FsStdio().read_entire_file(path, g_i18n_data);
+        if (R_SUCCEEDED(rc) && !Decompress(g_i18n_data)) {
+            log_write("failed to decompress %s\n", path.s);
+            g_i18n_data.clear();
+            return "";
+        }
     }
 
     if (R_SUCCEEDED(rc)) {
