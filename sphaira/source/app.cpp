@@ -1726,6 +1726,10 @@ void App::SetScreenDisabled(bool disable) {
     g_screen_disabled = disable;
 }
 
+void App::WaitForGraphicsIdle() {
+    g_app->queue.waitIdle();
+}
+
 auto App::GetVg() -> NVGcontext* {
     return g_app->vg;
 }
