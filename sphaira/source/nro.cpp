@@ -100,16 +100,27 @@ auto nro_parse_internal(fs::Fs* fs, const fs::FsPath& path, NroEntry& entry) -> 
     fs::File f;
     R_TRY(fs->OpenFile(entry.path, FsOpenMode_Read, &f));
 
-    // todo: buffer reads to 16k to avoid 2 fs read calls per entry.
+    // every fs call costs more than the bytes it reads: the header and the MOD0,
+    // which follows it closely, come in one read.
+    u8 head[0x400];
     NroData data{};
     u64 bytes_read;
-    R_TRY(f.Read(0, &data, sizeof(data), FsReadOption_None, &bytes_read));
-    R_UNLESS(bytes_read == sizeof(data), Result_NroBadSize);
+    R_TRY(f.Read(0, head, sizeof(head), FsReadOption_None, &bytes_read));
+    R_UNLESS(bytes_read >= sizeof(data), Result_NroBadSize);
+    std::memcpy(&data, head, sizeof(data));
     R_UNLESS(data.header.magic == NROHEADER_MAGIC, Result_NroBadMagic);
     // libnx and libnx32 both start with a branch over the MOD0 offset: an A32
     // "b" (cond AL, 0xEA) in a 32-bit nro, an A64 "b" (0x14) in a 64-bit one.
     entry.is_32bit = (data.start.unused >> 24) == 0xEA;
-    const auto module_info = nro_read_module_info(f, data);
+    NroModuleInfo module_info{};
+    if (const u64 offset = data.start.mod_offset; offset < data.header.size) {
+        const u64 size = std::min<u64>(MOD0_READ_SIZE, data.header.size - offset);
+        if (offset + size <= bytes_read) {
+            module_info = parse_mod0({head + offset, size});
+        } else {
+            module_info = nro_read_module_info(f, data);
+        }
+    }
     entry.abi_revision = module_info.abi_revision;
     entry.target = module_info.target;
 
@@ -137,8 +148,13 @@ auto nro_parse_internal(fs::Fs* fs, const fs::FsPath& path, NroEntry& entry) -> 
         entry.is_nacp_valid = false;
     } else {
         entry.size += sizeof(asset) + asset.icon.size + asset.nacp.size + asset.romfs.size;
-        R_TRY(f.Read(data.header.size + asset.nacp.offset, &nacp.lang, sizeof(nacp.lang), FsReadOption_None, &bytes_read));
-        R_TRY(f.Read(data.header.size + asset.nacp.offset + offsetof(NacpStruct, display_version), nacp.display_version, sizeof(nacp.display_version), FsReadOption_None, &bytes_read));
+
+        // the name and the version in one read, with what is between them.
+        constexpr u64 nacp_read_size = offsetof(NacpStruct, display_version) + sizeof(nacp.display_version);
+        std::vector<u8> buf(nacp_read_size);
+        R_TRY(f.Read(data.header.size + asset.nacp.offset, buf.data(), buf.size(), FsReadOption_None, &bytes_read));
+        std::memcpy(&nacp.lang, buf.data(), sizeof(nacp.lang));
+        std::memcpy(nacp.display_version, buf.data() + offsetof(NacpStruct, display_version), sizeof(nacp.display_version));
 
         // lazy load the icons
         entry.icon_size = asset.icon.size;

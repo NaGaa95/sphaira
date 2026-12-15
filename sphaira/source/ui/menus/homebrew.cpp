@@ -263,7 +263,47 @@ Menu::~Menu() {
     FreeEntries();
 }
 
+void Menu::StartExefs32Scan() {
+    if constexpr (platform::HasAtmosphere) {
+        // waits for one still running.
+        m_exefs32_scan.reset();
+        m_exefs32_done = false;
+        m_exefs32_pending = true;
+        m_exefs32_scan = std::make_unique<utils::Async>([this] {
+            SCOPED_TIMESTAMP("exefs32 scan");
+            if (R_FAILED(exefs32::Scan(m_exefs32_found))) {
+                m_exefs32_found.clear();
+            }
+            m_exefs32_done = true;
+        });
+        if (!m_exefs32_scan->IsRunning()) {
+            m_exefs32_scan.reset();
+            if (R_FAILED(exefs32::Scan(m_exefs32_found))) {
+                m_exefs32_found.clear();
+            }
+            m_exefs32_done = true;
+        }
+    }
+}
+
+void Menu::FinishExefs32Scan() {
+    if (!m_exefs32_pending) {
+        return;
+    }
+
+    m_exefs32_scan.reset();
+    m_exefs32_pending = false;
+    m_exefs32 = std::exchange(m_exefs32_found, {});
+    for (auto& entry : m_entries) {
+        entry.exefs32_count = exefs32::OwnedBy(entry.path, m_exefs32).size();
+    }
+}
+
 void Menu::Update(Controller* controller, TouchInfo* touch) {
+    if (m_exefs32_pending && m_exefs32_done) {
+        FinishExefs32Scan();
+    }
+
     if (g_change_signalled.exchange(false)) {
         m_dirty = true;
     }
@@ -458,8 +498,14 @@ void Menu::ScanHomebrew() {
 
     {
         SCOPED_TIMESTAMP("nro scan");
-        m_entries = ScanNroCatalogInternal(&m_exefs32);
+        m_entries = ScanNroCatalogInternal(nullptr);
     }
+
+    // what was found last time, until the scan that starts now is done.
+    for (auto& entry : m_entries) {
+        entry.exefs32_count = exefs32::OwnedBy(entry.path, m_exefs32).size();
+    }
+    StartExefs32Scan();
 
     struct IniUser {
         std::vector<NroEntry>& entires;
@@ -794,6 +840,7 @@ static void ShowDeleteList(const std::string& title, const std::string& question
 }
 
 void Menu::Show32BitPrograms() {
+    FinishExefs32Scan();
     auto options = std::make_unique<Sidebar>("32-bit Programs"_i18n, Sidebar::Side::RIGHT);
     ON_SCOPE_EXIT(App::Push(std::move(options)));
 
@@ -915,6 +962,7 @@ void Menu::Show32BitPrograms() {
 }
 
 void Menu::ScanForwarders(const std::function<void(Result, const std::vector<exefs32::Forwarder>&)>& done) {
+    FinishExefs32Scan();
     std::vector<fs::FsPath> nros;
     for (const auto& e : m_entries) {
         nros.emplace_back(e.path);
@@ -1124,6 +1172,7 @@ void Menu::ShowForwardersWithoutNro(const std::vector<exefs32::Forwarder>& forwa
 }
 
 void Menu::DisplayOptions() {
+    FinishExefs32Scan();
     auto options = std::make_unique<Sidebar>("Homebrew Options"_i18n, Sidebar::Side::RIGHT);
     ON_SCOPE_EXIT(App::Push(std::move(options)));
 

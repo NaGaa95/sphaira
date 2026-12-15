@@ -7,6 +7,8 @@
 #include "option.hpp"
 #include "owo.hpp"
 #include "exefs32.hpp"
+#include "utils/thread.hpp"
+#include <atomic>
 
 namespace sphaira::ui::menu::homebrew {
 
@@ -90,6 +92,11 @@ private:
 
     Result MountNroFs();
 
+    // the 32-bit programs are not needed to show the homebrew: they are found
+    // in the background, and waited for by what uses them.
+    void StartExefs32Scan();
+    void FinishExefs32Scan();
+
 private:
     static constexpr inline const char* INI_SECTION = "homebrew";
 
@@ -107,6 +114,12 @@ private:
     option::OptionLong m_order{INI_SECTION, "order", OrderType::OrderType_Descending};
     option::OptionLong m_layout{INI_SECTION, "layout", LayoutType::LayoutType_GridDetail};
     option::OptionBool m_show_hidden{INI_SECTION, "show_hidden", false};
+
+    std::vector<exefs32::Override> m_exefs32_found{};
+    std::atomic_bool m_exefs32_done{};
+    bool m_exefs32_pending{};
+    // last, so that it has finished before the rest goes.
+    std::unique_ptr<utils::Async> m_exefs32_scan{};
 };
 
 } // namespace sphaira::ui::menu::homebrew
