@@ -20,8 +20,16 @@ struct Item {
     std::string id{};
     // it is opened by the video plugin, which may have to be downloaded first.
     bool needs_plugin{};
+    // starts from the beginning, not from where it stopped.
+    bool from_start{};
     std::function<Result(std::unique_ptr<media::Media>& out)> open{};
+    // told where it stopped when it is left, with finished set once it was
+    // watched to the end, see the media library.
+    std::function<void(double position, double duration, bool finished)> on_progress{};
 };
+
+// forgets where the item of this id stopped.
+void ClearProgress(const std::string& id);
 
 // a song that sphaira can decode by itself, see utils/audio.cpp.
 auto MakeSongItem(const std::shared_ptr<fs::Fs>& fs, const fs::FsPath& path) -> Item;
@@ -140,6 +148,9 @@ private:
     std::string m_message{};
     TimeStamp m_message_time{};
     bool m_can_restart{};
+    // the first item is played from its beginning, see Item::from_start.
+    bool m_from_start{};
+    bool m_was_opened{};
 
     int m_subtitle{};
     // turned back on with the subtitles.

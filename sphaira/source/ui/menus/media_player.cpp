@@ -450,6 +450,13 @@ auto MakeSongItem(const std::shared_ptr<fs::Fs>& fs, const fs::FsPath& path) -> 
     };
 }
 
+void ClearProgress(const std::string& id) {
+    const auto key = GetProgressKey(id);
+    if (ini_getl("progress", key.c_str(), 0, PROGRESS_PATH)) {
+        ini_puts("progress", key.c_str(), nullptr, PROGRESS_PATH);
+    }
+}
+
 #ifdef ENABLE_VIDEO
 auto MakeFileItem(const std::shared_ptr<fs::Fs>& fs, const fs::FsPath& path) -> Item {
     return {
@@ -601,6 +608,8 @@ void Menu::Open(s64 index) {
     m_can_restart = false;
     m_aspect = 0;
     m_subtitle_track = 0;
+    // the first item only, the next ones are resumed.
+    m_from_start = m_items[index].from_start && !std::exchange(m_was_opened, true);
     m_message.clear();
     m_seek.reset();
     m_scrub.reset();
@@ -641,6 +650,7 @@ void Menu::Close() {
 
 void Menu::OnOpened() {
     m_is_opened = true;
+    const auto from_start = std::exchange(m_from_start, false);
     ON_SCOPE_EXIT({
         m_player->SetPaused(false);
         SetAwake(true);
@@ -649,7 +659,7 @@ void Menu::OnOpened() {
 
     // a song is listened to from its start.
     const auto& id = m_items[m_index].id;
-    if (id.empty() || IsAudioOnly() || m_player->GetInfo().duration < RESUME_MIN_DURATION) {
+    if (from_start || id.empty() || IsAudioOnly() || m_player->GetInfo().duration < RESUME_MIN_DURATION) {
         return;
     }
 
@@ -745,13 +755,19 @@ void Menu::SaveProgress() {
         return;
     }
 
-    const auto& id = m_items[m_index].id;
+    const auto& item = m_items[m_index];
+    const auto& id = item.id;
     const auto duration = m_player->GetInfo().duration;
+    const auto position = m_player->GetPosition();
+    if (item.on_progress && duration > 0.0) {
+        const auto finished = m_player->IsEnded() || position >= duration - RESUME_MARGIN;
+        item.on_progress(finished ? duration : position, duration, finished);
+    }
+
     if (id.empty() || IsAudioOnly() || duration < RESUME_MIN_DURATION) {
         return;
     }
 
-    const auto position = m_player->GetPosition();
     const auto key = GetProgressKey(id);
     if (!m_player->IsEnded() && position > RESUME_MARGIN && position < duration - RESUME_MARGIN) {
         ini_putl("progress", key.c_str(), static_cast<long>(position), PROGRESS_PATH);
