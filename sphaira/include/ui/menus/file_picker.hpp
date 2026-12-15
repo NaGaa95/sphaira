@@ -16,4 +16,15 @@ private:
     const Callback m_callback;
 };
 
+// a folder rather than a file: it is browsed into, and Y picks the one shown.
+struct FolderMenu final : Base {
+    explicit FolderMenu(const Callback& cb);
+
+private:
+    void OnClick(FsView* view, const FsEntry& fs_entry, const FileEntry& entry, const fs::FsPath& path) override;
+
+private:
+    const Callback m_callback;
+};
+
 } // namespace sphaira::ui::menu::filebrowser::picker

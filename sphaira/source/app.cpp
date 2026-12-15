@@ -9,6 +9,9 @@
 #include "ui/menus/main_menu.hpp"
 #include "ui/menus/media_player.hpp"
 #ifdef ENABLE_VIDEO
+#include "media/library.hpp"
+#endif
+#ifdef ENABLE_VIDEO
 #include "video/renderer.hpp"
 #include "video/player.hpp"
 #endif
@@ -3346,6 +3349,10 @@ App::~App() {
             while (!m_widgets.empty()) {
                 m_widgets.pop_back();
             }
+#ifdef ENABLE_VIDEO
+            // its scan may be waiting on curl or the sd card.
+            media::library::Exit();
+#endif
         }
 
 #ifdef ENABLE_VIDEO

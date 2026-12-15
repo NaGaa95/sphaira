@@ -29,3 +29,6 @@ usb_*.spec
 
 CMakeUserPresets.json
 build_patreon.sh
+
+# the TMDb key of the media library, see TMDB_API_KEY in sphaira/CMakeLists.txt.
+tmdb_api_key.txt

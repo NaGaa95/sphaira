@@ -20,7 +20,9 @@ public:
         Video,
     };
 
-    explicit Thumbnails(int size);
+    // pictures are made no larger than size. max_entries is what a list shows
+    // at once, and some more for scrolling back.
+    explicit Thumbnails(int size, size_t max_entries = 96);
     ~Thumbnails();
 
     Thumbnails(const Thumbnails&) = delete;
@@ -61,6 +63,7 @@ private:
 
 private:
     const int m_size;
+    const size_t m_max_entries;
     Thread m_thread{};
     bool m_has_thread{};
     std::atomic_bool m_exit{};

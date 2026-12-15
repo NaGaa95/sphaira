@@ -25,4 +25,21 @@ void Menu::OnClick(FsView* view, const FsEntry& fs_entry, const FileEntry& entry
     }
 }
 
+FolderMenu::FolderMenu(const Callback& cb)
+: Base{MenuFlag_None, FsOption_Picker}
+, m_callback{cb} {
+    SetTitle("Choose a folder"_i18n);
+    SetAction(Button::Y, Action{"Use this folder"_i18n, [this](){
+        if (view && m_callback(view->m_path)) {
+            SetPop();
+        }
+    }});
+}
+
+void FolderMenu::OnClick(FsView* view, const FsEntry& fs_entry, const FileEntry& entry, const fs::FsPath& path) {
+    if (entry.type == FsDirEntryType_Dir) {
+        view->Scan(path);
+    }
+}
+
 } // namespace sphaira::ui::menu::filebrowser::picker

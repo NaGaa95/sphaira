@@ -1574,6 +1574,18 @@ Result GetNetworkDevices(location::StdioEntries& out) {
     R_SUCCEED();
 }
 
+bool IsSmbPath(std::string_view path) {
+    SCOPED_RWLOCK(&g_rwlock, false);
+
+    for (const auto& entry : g_entries) {
+        if (entry && path.starts_with(std::string_view{entry->mount.s})) {
+            const auto& url = entry->device.config.url;
+            return url.starts_with("smb://") || url.starts_with("smb2://");
+        }
+    }
+    return false;
+}
+
 void UmountAllNeworkDevices() {
     SCOPED_RWLOCK(&g_rwlock, true);
 

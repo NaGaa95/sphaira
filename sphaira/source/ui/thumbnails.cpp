@@ -16,8 +16,6 @@ namespace {
 
 // larger pictures are not worth the memory, or the time they take to decode.
 constexpr s64 MAX_IMAGE_FILE = 24 * 1024 * 1024;
-// what a list shows at once, and some more for scrolling back.
-constexpr size_t MAX_ENTRIES = 96;
 // the frames after which a picture that was not asked for may go.
 constexpr u64 KEEP_FRAMES = 120;
 constexpr size_t MAX_JOBS = 32;
@@ -29,7 +27,7 @@ constexpr u64 PLUGIN_RECHECK_NS = 5'000'000'000;
 
 } // namespace
 
-Thumbnails::Thumbnails(int size) : m_size{size} {
+Thumbnails::Thumbnails(int size, size_t max_entries) : m_size{size}, m_max_entries{max_entries} {
     mutexInit(&m_mutex);
     condvarInit(&m_cond);
 
@@ -129,7 +127,7 @@ void Thumbnails::Upload() {
 }
 
 void Thumbnails::Evict() {
-    if (m_entries.size() < MAX_ENTRIES) {
+    if (m_entries.size() < m_max_entries) {
         return;
     }
 
@@ -140,7 +138,7 @@ void Thumbnails::Evict() {
         }
     }
     std::ranges::sort(old);
-    for (size_t i = 0; i < old.size() && m_entries.size() >= MAX_ENTRIES; i++) {
+    for (size_t i = 0; i < old.size() && m_entries.size() >= m_max_entries; i++) {
         const auto it = m_entries.find(old[i].second);
         if (it->second.image > 0) {
             nvgDeleteImage(App::GetVg(), it->second.image);

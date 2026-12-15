@@ -6,6 +6,7 @@
 
 #include <switch.h>
 #include <memory>
+#include <string_view>
 
 namespace sphaira::devoptab {
 
@@ -31,6 +32,8 @@ Result MountGameAll();
 Result MountInternalMounts();
 
 Result GetNetworkDevices(location::StdioEntries& out);
+// if the path is on a mount of an smb server.
+bool IsSmbPath(std::string_view path);
 void UmountAllNeworkDevices();
 void UmountNeworkDevice(const fs::FsPath& mount);
 

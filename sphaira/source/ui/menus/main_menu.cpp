@@ -11,6 +11,9 @@
 #include "ui/nvg_util.hpp"
 
 #include "ui/menus/album_menu.hpp"
+#ifdef ENABLE_VIDEO
+#include "ui/menus/media_menu.hpp"
+#endif
 #include "ui/menus/homebrew.hpp"
 #include "ui/menus/groups_menu.hpp"
 #include "ui/menus/filebrowser.hpp"
@@ -331,6 +334,12 @@ const MiscMenuEntry MISC_MENU_ENTRIES[] = {
     { .name = "Album", .title = "Album", .func = MiscMenuFuncGenerator<ui::menu::album::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
         "Browse the screenshots and clips saved on the console. "
         "Captures can be viewed and deleted from here." },
+
+#ifdef ENABLE_VIDEO
+    { .name = "Media", .title = "Media", .func = MiscMenuFuncGenerator<ui::menu::medialib::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
+        "Your movies and TV shows, with their posters and details. "
+        "Add libraries of folders from the microSD card, a USB drive or a network mount." },
+#endif // ENABLE_VIDEO
 
     { .name = "Themezer", .title = "Themezer", .func = MiscMenuFuncGenerator<ui::menu::themezer::Menu>, .flag = MiscMenuFlag_Shortcut, .info =
         "Download themes from themezer.net. "

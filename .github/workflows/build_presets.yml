@@ -56,6 +56,9 @@ jobs:
 
     - name: Configure CMake
       run: cmake --preset ${{ matrix.preset }}
+      env:
+        # the media library's TMDb key, empty for pull requests from forks.
+        TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
     - name: Build
       run: cmake --build --preset ${{ matrix.preset }} --parallel $(nproc)
