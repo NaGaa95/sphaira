@@ -130,17 +130,23 @@ struct FsProxyBase : haze::FileSystemProxyImpl {
 
     }
 
+    // joins the fs root and libhaze's path without doubled slashes.
     auto FixPath(const char* base, const char* path) const {
-        fs::FsPath buf;
+        std::string_view root{base};
+        std::string_view rest{path};
         const auto len = std::strlen(GetName());
-
         if (len && !strncasecmp(path, GetName(), len)) {
-            std::snprintf(buf, sizeof(buf), "%s/%s", base, path + len);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%s/%s", base, path);
-            // std::strcpy(buf, path);
+            rest.remove_prefix(len);
+        }
+        while (!root.empty() && root.back() == '/') {
+            root.remove_suffix(1);
+        }
+        while (!rest.empty() && rest.front() == '/') {
+            rest.remove_prefix(1);
         }
 
+        fs::FsPath buf;
+        std::snprintf(buf, sizeof(buf), "%.*s/%.*s", static_cast<int>(root.size()), root.data(), static_cast<int>(rest.size()), rest.data());
         log_write("[FixPath] %s -> %s\n", path, buf.s);
         return buf;
     }
@@ -304,8 +310,10 @@ struct FsProxy final : FsProxyBase {
     }
 
     Result CreateFile(const char* path, s64 size) override {
-        log_write("[HAZE] CreateFile(%s)\n", path);
-        return m_fs->CreateFile(FixPath(path), 0, 0);
+        log_write("[HAZE] CreateFile(%s, %lld)\n", path, static_cast<long long>(size));
+        // 4 GiB or more (0xFFFFFFFF if unknown) needs a concatenation file on fat32.
+        const u32 option = size >= 0xFFFFFFFF ? FsCreateOption_BigFile : 0;
+        return m_fs->CreateFile(FixPath(path), 0, option);
     }
 
     Result DeleteFile(const char* path) override {
@@ -421,6 +429,8 @@ struct FsProxy final : FsProxyBase {
 
         for (s64 i = 0; i < *out_total_entries; i++) {
             std::strcpy(buf[i].name, entries[i].name);
+            buf[i].has_type = true;
+            buf[i].type = entries[i].type == FsDirEntryType_Dir ? haze::FileAttrType_DIR : haze::FileAttrType_FILE;
         }
 
         R_SUCCEED();

@@ -490,21 +490,9 @@ if (ENABLE_FTPSRV)
 endif()
 
 if (ENABLE_LIBHAZE)
-    # Switch 2's usb:ds differs from what libounce's usb:ds helpers send, see
-    # the patch.
-    set(libhaze_patch)
-    if (SWITCH2)
-        set(libhaze_patch PATCH_COMMAND ${CMAKE_COMMAND}
-            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-            -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/libhaze-switch2-usbds.patch
-            -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
-        )
-    endif()
-
     FetchContent_Declare(libhaze
         GIT_REPOSITORY https://github.com/R-YaTian/libhaze.git
-        GIT_TAG fb2eb7846739954dbe57f1d2eb49d960262f933c
-        ${libhaze_patch}
+        GIT_TAG catnip
     )
 
     FetchContent_MakeAvailable(libhaze)
