@@ -68,7 +68,7 @@ struct Menu : install::Menu {
     Menu(const std::string& title, u32 flags);
     virtual ~Menu();
 
-    void Update(Controller* controller, TouchInfo* touch) override;
+    void UpdateBackground() override;
 
     // tells the transport to stop accepting new installs.
     virtual void OnDisableInstallMode() = 0;

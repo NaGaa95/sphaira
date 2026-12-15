@@ -12,7 +12,6 @@ namespace sphaira::usb::install {
 
 struct Usb {
     Usb(u64 transfer_timeout);
-    ~Usb();
 
     Result Read(void* buf, u64 off, u32 size, u64* bytes_read);
     u32 GetFlags() const;
@@ -24,6 +23,7 @@ struct Usb {
 
     Result OpenFile(u32 index, s64& file_size);
     Result CloseFile();
+    Result FinishBatch(u64 timeout);
 
     auto GetOpenResult() const {
         return m_open_result;
@@ -40,7 +40,6 @@ private:
 private:
     std::unique_ptr<usb::UsbDs> m_usb{};
     Result m_open_result{};
-    bool m_was_connected{};
     u32 m_flags{};
 };
 

@@ -72,6 +72,9 @@ Menu::Menu(const std::string& title, u32 flags) : MenuBase{title, flags} {
     RebuildLayout();
 
     SetAction(Button::B, Action{"Back"_i18n, [this](){
+        if (!CanDismiss()) {
+            return;
+        }
         if (IsJobActive()) {
             App::Push<OptionBox>("Are you sure you wish to cancel?"_i18n, "No"_i18n, "Yes"_i18n, 1, [this](auto op_index){
                 if (op_index && *op_index) {
@@ -221,10 +224,12 @@ void Menu::PollActiveJob() {
     }
 }
 
+void Menu::UpdateBackground() {
+    PollActiveJob();
+}
+
 void Menu::Update(Controller* controller, TouchInfo* touch) {
     MenuBase::Update(controller, touch);
-
-    PollActiveJob();
 
     if (!m_log.empty()) {
         m_list->OnUpdate(controller, touch, m_index, m_log.size(), [this](bool touch_click, auto i) {

@@ -919,6 +919,14 @@ void MainMenu::Update(Controller* controller, TouchInfo* touch) {
     m_current_menu->Update(controller, touch);
 }
 
+void MainMenu::UpdateBackground() {
+    for (auto* menu : {m_left_menu.get(), m_centre_menu.get(), m_right_menu.get()}) {
+        if (menu && !menu->ShouldPop()) {
+            menu->UpdateBackground();
+        }
+    }
+}
+
 void MainMenu::Draw(NVGcontext* vg, Theme* theme) {
     m_current_menu->Draw(vg, theme);
 }

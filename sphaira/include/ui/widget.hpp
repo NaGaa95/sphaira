@@ -29,6 +29,8 @@ struct Widget : public Object {
     virtual ~Widget() = default;
 
     virtual void Update(Controller* controller, TouchInfo* touch);
+    // Called on the UI thread even under an overlay; must not mutate the widget stack.
+    virtual void UpdateBackground() {}
     virtual void Draw(NVGcontext* vg, Theme* theme);
 
     virtual void OnFocusGained() {

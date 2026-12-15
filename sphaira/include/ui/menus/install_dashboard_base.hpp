@@ -19,6 +19,7 @@ struct Menu : MenuBase {
     virtual ~Menu();
 
     void Update(Controller* controller, TouchInfo* touch) override;
+    void UpdateBackground() override;
     void Draw(NVGcontext* vg, Theme* theme) override;
 
 protected:
@@ -36,6 +37,7 @@ protected:
 
     // Called on the UI thread when the user confirms cancellation via B.
     virtual void OnCancelActiveJob() { CancelActiveJob(); }
+    virtual bool CanDismiss() const { return true; }
 
 private:
     struct LogEntry {

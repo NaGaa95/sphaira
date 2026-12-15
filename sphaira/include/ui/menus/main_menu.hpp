@@ -51,6 +51,7 @@ struct MainMenu final : Widget {
     ~MainMenu();
 
     void Update(Controller* controller, TouchInfo* touch) override;
+    void UpdateBackground() override;
     void Draw(NVGcontext* vg, Theme* theme) override;
     void OnFocusGained() override;
     void OnFocusLost() override;

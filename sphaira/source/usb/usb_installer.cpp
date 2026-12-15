@@ -17,20 +17,11 @@ Usb::Usb(u64 transfer_timeout) {
     m_open_result = m_usb->Init();
 }
 
-Usb::~Usb() {
-    if (m_was_connected && R_SUCCEEDED(m_usb->IsUsbConnected(0))) {
-        const auto send_header = SendPacket::Build(CMD_QUIT);
-        SendAndVerify(&send_header, sizeof(send_header), 1e+9);
-    }
-}
-
 Result Usb::IsUsbConnected(u64 timeout) {
     return m_usb->IsUsbConnected(timeout);
 }
 
 Result Usb::WaitForConnection(u64 timeout, std::vector<std::string>& out_names) {
-    m_was_connected = false;
-
     // ensure that we are connected.
     R_TRY(m_open_result);
     R_TRY(m_usb->IsUsbConnected(timeout));
@@ -50,7 +41,6 @@ Result Usb::WaitForConnection(u64 timeout, std::vector<std::string>& out_names) 
         }
     }
 
-    m_was_connected = true;
     R_SUCCEED();
 }
 
@@ -74,6 +64,11 @@ Result Usb::CloseFile() {
     const auto send_header = SendDataPacket::Build(0, 0, 0);
 
     return SendAndVerify(&send_header, sizeof(send_header));
+}
+
+Result Usb::FinishBatch(u64 timeout) {
+    const auto send_header = SendPacket::Build(CMD_QUIT);
+    return SendAndVerify(&send_header, sizeof(send_header), timeout);
 }
 
 void Usb::SignalCancel() {

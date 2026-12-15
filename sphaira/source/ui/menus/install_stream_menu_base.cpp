@@ -255,8 +255,8 @@ bool Menu::WaitForIdle() {
     }
 }
 
-void Menu::Update(Controller* controller, TouchInfo* touch) {
-    install::Menu::Update(controller, touch);
+void Menu::UpdateBackground() {
+    install::Menu::UpdateBackground();
 
     std::shared_ptr<Stream> source;
     {
@@ -271,11 +271,12 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
 
     // started outside the lock; the transport thread waits on m_state via m_idle_cv.
     const std::string name = source->GetPath().s;
-    StartJob(name, [source](auto pbox) -> Result {
+    auto config = yati::ConfigOverride{.defaults = yati::CaptureConfig()};
+    StartJob(name, [source, config = std::move(config)](auto pbox) -> Result {
         // whatever happens, atomically mark finished so transport never blocks or errors in Push().
         ON_SCOPE_EXIT(source->SetInstallFinished());
 
-        R_TRY(yati::InstallFromSource(pbox, source.get(), source->GetPath()));
+        R_TRY(yati::InstallFromSource(pbox, source.get(), source->GetPath(), config));
         R_SUCCEED();
     }, [this](Result rc) {
         SCOPED_MUTEX(&m_mutex);
