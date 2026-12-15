@@ -527,7 +527,8 @@ struct Entry {
     Device device{};
     devoptab_t devoptab{};
     fs::FsPath mount{};
-    char name[32]{};
+    // as long as the mount's, which newlib finds by it.
+    char name[FS_MAX_PATH]{};
     s32 ref_count{};
 
     ~Entry() {
