@@ -1293,6 +1293,10 @@ void Menu::Sort() {
     if (order == OrderType_Ascending) {
         std::ranges::reverse(m_entries);
     }
+    // the inserted game card is always first.
+    std::ranges::stable_partition(m_entries, [this](const auto& e) {
+        return std::ranges::contains(m_gc_app_ids, e.app_id);
+    });
     m_is_reversed = order == OrderType_Ascending;
 }
 
@@ -1704,6 +1708,7 @@ void Menu::RefreshGameCard() {
     for (auto& e : m_entries) {
         LoadGameCardState(e, m_gc_app_ids);
     }
+    SortAndFindLastFile(false);
 }
 
 void DependsArchive(SidebarEntryBase* archive, const Entry& e) {
