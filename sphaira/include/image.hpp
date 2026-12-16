@@ -25,7 +25,11 @@ auto ImageConvertToJpg(std::span<const u8> data, int x, int y) -> ImageResult;
 
 // NRO icons are displayed at 256x256. Images up to 1024x1024 are accepted
 // for compatibility, then downscaled before being kept in memory or uploaded.
-auto ImageLoadIcon(std::span<const u8> data) -> ImageResult;
-auto ImageNormalizeIcon(std::span<const u8> data) -> std::vector<u8>;
+constexpr int ICON_MAX_DIMENSION = 1024;
+auto ImageLoadIcon(std::span<const u8> data, int max_dimension = ICON_MAX_DIMENSION) -> ImageResult;
+auto ImageNormalizeIcon(std::span<const u8> data, int max_dimension = ICON_MAX_DIMENSION) -> std::vector<u8>;
+
+// the dimensions of an image, without loading it.
+auto ImageGetDimensions(std::span<const u8> data, int& w, int& h) -> bool;
 
 } // namespace sphaira

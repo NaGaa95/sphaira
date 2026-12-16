@@ -632,6 +632,7 @@
   "Choose Icon Source": "Choose Icon Source",
   "Local File": "Local File",
   "The selected icon is not a valid image": "The selected icon is not a valid image",
+  "This image is too large, the limit is 4096 x 4096 and 16 MB": "This image is too large, the limit is 4096 x 4096 and 16 MB",
   "The required fields and icon must be non-empty": "The required fields and icon must be non-empty",
   "NRO Icon": "NRO Icon",
   "ROM Artwork": "ROM Artwork",

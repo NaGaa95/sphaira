@@ -595,6 +595,7 @@
   "Choose Icon Source": "Choisir la source de l'icône",
   "Local File": "Fichier local",
   "The selected icon is not a valid image": "L'icône sélectionnée n'est pas une image valide",
+  "This image is too large, the limit is 4096 x 4096 and 16 MB": "Cette image est trop grande, la limite est de 4096 x 4096 et 16 Mo",
   "The required fields and icon must be non-empty": "Les champs obligatoires et l'icône doivent être non vides",
   "NRO Icon": "Icône NRO",
   "ROM Artwork": "Illustration de la ROM",

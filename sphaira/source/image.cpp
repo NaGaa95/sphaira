@@ -33,8 +33,6 @@ namespace {
 
 constexpr int BPP = 4;
 constexpr int ICON_SIZE = 256;
-constexpr int ICON_MAX_DIMENSION = 1024;
-constexpr size_t ICON_MAX_PIXELS = static_cast<size_t>(ICON_MAX_DIMENSION) * ICON_MAX_DIMENSION;
 
 struct ImageLimits {
     int max_dimension{std::numeric_limits<int>::max()};
@@ -267,10 +265,11 @@ auto ImageConvertToJpg(std::span<const u8> data, int x, int y) -> ImageResult {
     return {};
 }
 
-auto ImageLoadIcon(std::span<const u8> data) -> ImageResult {
+auto ImageLoadIcon(std::span<const u8> data, int max_dimension) -> ImageResult {
     const auto flags = data.size() >= 2 && data[0] == 0xFF && data[1] == 0xD8
         ? ImageFlag_JPEG : ImageFlag_None;
-    auto image = ImageLoadFromMemoryInternal(data, flags, {ICON_MAX_DIMENSION, ICON_MAX_PIXELS});
+    const auto max_pixels = static_cast<size_t>(max_dimension) * max_dimension;
+    auto image = ImageLoadFromMemoryInternal(data, flags, {max_dimension, max_pixels});
     if (image.data.empty()) {
         return {};
     }
@@ -281,8 +280,14 @@ auto ImageLoadIcon(std::span<const u8> data) -> ImageResult {
     return image;
 }
 
-auto ImageNormalizeIcon(std::span<const u8> data) -> std::vector<u8> {
-    auto image = ImageLoadIcon(data);
+auto ImageGetDimensions(std::span<const u8> data, int& w, int& h) -> bool {
+    int channels{};
+    return data.size() <= static_cast<size_t>(std::numeric_limits<int>::max()) &&
+        stbi_info_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &channels);
+}
+
+auto ImageNormalizeIcon(std::span<const u8> data, int max_dimension) -> std::vector<u8> {
+    auto image = ImageLoadIcon(data, max_dimension);
     if (image.data.empty()) {
         return {};
     }

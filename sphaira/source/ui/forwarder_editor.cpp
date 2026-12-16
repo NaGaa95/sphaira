@@ -3,6 +3,7 @@
 #include "app.hpp"
 #include "fs.hpp"
 #include "i18n.hpp"
+#include "image.hpp"
 #include "nro.hpp"
 #include "swkbd.hpp"
 #include "ui/list.hpp"
@@ -35,6 +36,9 @@ enum class Row {
 };
 
 constexpr float SAVE_BUTTON_W = 260.f;
+// of an image that is picked as the icon.
+constexpr int PICKED_ICON_MAX_DIMENSION = 4096;
+constexpr size_t PICKED_ICON_MAX_SIZE = 16 * 1024 * 1024;
 
 // an arrow into a tray, in a square of size around cx, cy.
 void DrawSaveIcon(NVGcontext* vg, float cx, float cy, float size, const NVGcolor& colour) {
@@ -431,7 +435,13 @@ private:
                     return false;
                 }
 
-                auto normalized = steamgriddb::NormalizeIcon(icon);
+                int w{}, h{};
+                if (icon.size() > PICKED_ICON_MAX_SIZE || (ImageGetDimensions(icon, w, h) && std::max(w, h) > PICKED_ICON_MAX_DIMENSION)) {
+                    App::Notify("This image is too large, the limit is 4096 x 4096 and 16 MB"_i18n);
+                    return false;
+                }
+
+                auto normalized = ImageNormalizeIcon(icon, PICKED_ICON_MAX_DIMENSION);
                 if (normalized.empty()) {
                     App::Notify("The selected icon is not a valid image"_i18n);
                     return false;
