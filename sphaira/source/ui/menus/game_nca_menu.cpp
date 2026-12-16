@@ -272,7 +272,7 @@ Menu::Menu(Entry& entry, const meta::MetaEntry& meta_entry)
         entry.content_id = info.content_id;
         entry.content_type = info.content_type;
         entry.attr = info.attr;
-        ncmContentInfoSizeToU64(&info, &entry.size);
+        entry.size = ncm::GetContentSize(m_meta.cs, info);
 
         bool has = false;
         if (R_FAILED(ncmContentMetaDatabaseHasContent(m_meta.db, &has, &m_meta.key, &info.content_id)) || !has) {

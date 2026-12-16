@@ -885,7 +885,7 @@ auto create_meta_nca(u64 tid, const keys::Keys& keys, NcmStorageId storage_id, c
     std::memcpy(&entry.content_meta_data.infos[0].content_id, entry.nca_entry.hash, sizeof(entry.content_meta_data.infos[0].content_id));
     entry.content_meta_data.infos[0].content_type = entry.nca_entry.type;
     entry.content_meta_data.infos[0].attr = 0;
-    ncmU64ToContentInfoSize(cnmt_buf.buf.size(), &entry.content_meta_data.infos[0]);
+    ncmU64ToContentInfoSize(entry.nca_entry.data.size(), &entry.content_meta_data.infos[0]);
     entry.content_meta_data.infos[0].id_offset = 0;
 
     // program + control content info

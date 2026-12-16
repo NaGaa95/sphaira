@@ -2002,9 +2002,7 @@ Result BuildNspEntry(const Entry& e, std::string_view export_name, const Content
         char nca_name[64];
         std::snprintf(nca_name, sizeof(nca_name), "%s%s", utils::hexIdToStr(e.content_id).str, e.content_type == NcmContentType_Meta ? ".cnmt.nca" : ".nca");
 
-        u64 size;
-        ncmContentInfoSizeToU64(std::addressof(e), std::addressof(size));
-
+        const auto size = ncm::GetContentSize(&title::GetNcmCs(info.status.storageID), e);
         out.collections.emplace_back(nca_name, offset, size);
         offset += size;
     }
