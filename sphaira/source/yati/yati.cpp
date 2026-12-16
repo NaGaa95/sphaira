@@ -993,8 +993,15 @@ Result Yati::Setup(const ConfigOverride& override) {
     es_init = true;
 
     for (size_t i = 0; i < std::size(NCM_STORAGE_IDS); i++) {
-        R_TRY(ncmOpenContentMetaDatabase(std::addressof(ncm_db[i]), NCM_STORAGE_IDS[i]));
-        R_TRY(ncmOpenContentStorage(std::addressof(ncm_cs[i]), NCM_STORAGE_IDS[i]));
+        const auto open = [&]() -> Result {
+            R_TRY(ncmOpenContentMetaDatabase(std::addressof(ncm_db[i]), NCM_STORAGE_IDS[i]));
+            return ncmOpenContentStorage(std::addressof(ncm_cs[i]), NCM_STORAGE_IDS[i]);
+        };
+        // the other one is only needed to find what is installed on it.
+        if (const auto rc = open(); R_FAILED(rc)) {
+            R_UNLESS(NCM_STORAGE_IDS[i] != storage_id, rc);
+            log_write("storage %u is not available: 0x%X\n", NCM_STORAGE_IDS[i], rc);
+        }
     }
 
     cs = ncm_cs[config.sd_card_install];
@@ -1361,6 +1368,9 @@ Result Yati::RemoveInstalledNcas(const CnmtCollection& cnmt) {
     for (size_t i = 0; i < std::size(NCM_STORAGE_IDS); i++) {
         auto& cs = ncm_cs[i];
         auto& db = ncm_db[i];
+        if (!serviceIsActive(&cs.s) || !serviceIsActive(&db.s)) {
+            continue;
+        }
 
         std::vector<NcmContentMetaKey> keys(1);
         R_TRY(ncmContentMetaDatabaseList(std::addressof(db), std::addressof(db_list_total), std::addressof(db_list_count), keys.data(), keys.size(), static_cast<NcmContentMetaType>(cnmt.key.type), app_id, id_min, id_max, NcmContentInstallType_Full));
