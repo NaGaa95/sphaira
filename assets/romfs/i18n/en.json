@@ -166,6 +166,8 @@
   "Fast": "Fast",
   "Logging": "Logging",
   "Logs to /config/sphaira/log.txt": "Logs to /config/sphaira/log.txt",
+  "Keep console awake": "Keep console awake",
+  "The console does not go to sleep by itself while Sphaira is open.": "The console does not go to sleep by itself while Sphaira is open.",
   "Replace hbmenu on exit": "Replace hbmenu on exit",
   "hbmenu_replace_info": [
     "When enabled, it replaces /hbmenu.nro with Sphaira, creating a backup of hbmenu to /switch/hbmenu.nro\n",

@@ -94,6 +94,8 @@ void userAppExit(void) {
     socketExit();
 
     sphaira::App::SetBoostMode(false);
+    // the next homebrew runs in this process.
+    appletSetAutoSleepDisabled(false);
     // a 32-bit launch ends here (when it was set up).
     sphaira::finish_32bit_launch();
     // its last lines, before the commit below.

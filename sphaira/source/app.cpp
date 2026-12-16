@@ -953,6 +953,10 @@ auto App::GetLogEnable() -> bool {
     return g_app->m_log_enabled.Get();
 }
 
+auto App::GetKeepAwakeEnable() -> bool {
+    return g_app->m_keep_awake.Get();
+}
+
 auto App::GetReplaceHbmenuEnable() -> bool {
     return g_app->m_replace_hbmenu.Get();
 }
@@ -1081,6 +1085,13 @@ void App::SetLogEnable(bool enable) {
             log_file_exit();
         }
     }
+}
+
+void App::SetKeepAwakeEnable(bool enable) {
+    g_app->m_keep_awake.Set(enable);
+    // applies it, whatever else keeps the console awake.
+    App::SetAutoSleepDisabled(true);
+    App::SetAutoSleepDisabled(false);
 }
 
 void App::SetReplaceHbmenuEnable(bool enable) {
@@ -2064,6 +2075,7 @@ App::App(const char* argv0) {
             else if (app->m_hdd_show_system_files.LoadFrom(Key, Value)) {}
             else if (app->m_hdd_ignore_hibernation.LoadFrom(Key, Value)) {}
             else if (app->m_log_enabled.LoadFrom(Key, Value)) {}
+            else if (app->m_keep_awake.LoadFrom(Key, Value)) {}
             else if (app->m_replace_hbmenu.LoadFrom(Key, Value)) {}
             else if (app->m_default_music.LoadFrom(Key, Value)) {}
             else if (app->m_theme_path.LoadFrom(Key, Value)) {}
@@ -2156,6 +2168,10 @@ App::App(const char* argv0) {
     if (App::GetLogEnable()) {
         log_file_init();
         log_write("hello world v%s\n", APP_DISPLAY_VERSION);
+    }
+
+    if (App::GetKeepAwakeEnable()) {
+        appletSetAutoSleepDisabled(true);
     }
 
     // anything that can be async loaded should be placed in here in order
@@ -2730,6 +2746,10 @@ void App::DisplayAdvancedOptions(bool left_side) {
     options->Add<ui::SidebarEntryBool>("Logging"_i18n, App::GetLogEnable(), [](bool& enable){
         App::SetLogEnable(enable);
     }, "Logs to /config/sphaira/log.txt"_i18n);
+
+    options->Add<ui::SidebarEntryBool>("Keep console awake"_i18n, App::GetKeepAwakeEnable(), [](bool& enable){
+        App::SetKeepAwakeEnable(enable);
+    }, "The console does not go to sleep by itself while Sphaira is open."_i18n);
 
     if (platform::ShowsAbiWarning) {
         options->Add<ui::SidebarEntryBool>("Show ABI warning"_i18n, App::GetApp()->m_show_abi_warning,

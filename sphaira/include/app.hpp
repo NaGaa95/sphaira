@@ -109,6 +109,7 @@ public:
     static auto GetHddShowSystemFiles() -> bool;
     static auto GetHddIgnoreHibernation() -> bool;
     static auto GetLogEnable() -> bool;
+    static auto GetKeepAwakeEnable() -> bool;
     static auto GetReplaceHbmenuEnable() -> bool;
     static auto GetInstallEnable() -> bool;
     static auto GetInstallSysmmcEnable() -> bool;
@@ -133,6 +134,7 @@ public:
     // (and the ntfs specific ones in particular) take effect right away.
     static void RemountHdd();
     static void SetLogEnable(bool enable);
+    static void SetKeepAwakeEnable(bool enable);
     static void SetReplaceHbmenuEnable(bool enable);
     static void SetInstallSysmmcEnable(bool enable);
     static void SetInstallEmummcEnable(bool enable);
@@ -237,17 +239,11 @@ public:
         ON_SCOPE_EXIT(mutexUnlock(&mutex));
 
         if (enable) {
-            appletSetAutoSleepDisabled(true);
             ref_count++;
-        } else {
-            if (ref_count) {
-                ref_count--;
-            }
-
-            if (!ref_count) {
-                appletSetAutoSleepDisabled(false);
-            }
+        } else if (ref_count) {
+            ref_count--;
         }
+        appletSetAutoSleepDisabled(ref_count || GetKeepAwakeEnable());
     }
 
     static void SetBoostMode(bool enable, bool force = false);
@@ -332,6 +328,7 @@ public:
     option::OptionBool m_hdd_ignore_hibernation{INI_SECTION, "hdd_ignore_hibernation", false};
 
     option::OptionBool m_log_enabled{INI_SECTION, "log_enabled", false};
+    option::OptionBool m_keep_awake{INI_SECTION, "keep_awake", false};
     option::OptionBool m_replace_hbmenu{INI_SECTION, "replace_hbmenu", false};
     option::OptionString m_default_music{INI_SECTION, "default_music", "/config/sphaira/themes/default_music.bfstm"};
     option::OptionString m_theme_path{INI_SECTION, "theme", DEFAULT_THEME_PATH};
