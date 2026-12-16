@@ -103,13 +103,8 @@ auto FormatRuntime(int minutes) -> std::string {
     if (minutes <= 0) {
         return {};
     }
-    char buf[32];
-    if (minutes >= 60) {
-        std::snprintf(buf, sizeof(buf), "%dh %02dm", minutes / 60, minutes % 60);
-    } else {
-        std::snprintf(buf, sizeof(buf), "%d min", minutes);
-    }
-    return buf;
+    const auto text = std::to_string(minutes % 60) + "m"_i18n;
+    return minutes < 60 ? text : std::to_string(minutes / 60) + "h "_i18n + text;
 }
 
 auto FormatClock(double seconds) -> std::string {
@@ -121,12 +116,7 @@ auto FormatClock(double seconds) -> std::string {
 
 auto FormatLeft(const lib::Progress& p) -> std::string {
     const auto left = static_cast<int>(std::max(p.duration - p.position, 0.0) / 60.0 + 0.5);
-    if (left >= 60) {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "%dh %02dm", left / 60, left % 60);
-        return Format("%s left"_i18n, buf);
-    }
-    return Format("%s left"_i18n, (std::to_string(std::max(left, 1)) + " min").c_str());
+    return Format("%s left"_i18n, FormatRuntime(std::max(left, 1)).c_str());
 }
 
 auto FormatRating(double rating) -> std::string {
@@ -452,7 +442,7 @@ void Download(std::vector<DownloadJob> jobs) {
         R_SUCCEED();
     }, [](Result rc) {
         if (R_SUCCEEDED(rc)) {
-            App::Notify("Downloaded, it plays without the server now"_i18n);
+            App::Notify("Downloaded. It now plays without the server."_i18n);
         } else if (rc != Result_TransferCancelled) {
             App::PushErrorBox(rc, "Failed to download"_i18n);
         }
@@ -800,7 +790,7 @@ private:
         options->Add<SidebarEntryCallback>("Identify"_i18n, [this]() {
             const auto current = m_movie.info.tmdb > 0 ? Join({m_movie.info.title, m_movie.info.year ? std::to_string(m_movie.info.year) : ""}) : "";
             App::Push<IdentifyBox>(m_ctx, m_library_copy, m_path, m_movie.name, m_movie.name_year, current);
-        }, true, "For a movie that shows the details of another one."_i18n);
+        }, true, "Use this if the details are those of another movie."_i18n);
         options->Add<SidebarEntryCallback>("Refresh info"_i18n, [this]() {
             lib::Identify(m_library, m_path, m_movie.info.tmdb > 0 ? m_movie.info.tmdb : 0);
         }, true);
@@ -813,7 +803,7 @@ private:
                 Download({{m_path, ""}});
             }, true, "Copies the movie to the microSD card, to watch it without its server."_i18n);
         }
-        options->Add<SidebarEntryCallback>("About movie info"_i18n, []() { ShowAbout(); }, true);
+        options->Add<SidebarEntryCallback>("About the info"_i18n, []() { ShowAbout(); }, true);
         App::Push(std::move(options));
     }
 
@@ -1099,7 +1089,7 @@ private:
     }
 
     void DisplayOptions() {
-        auto options = std::make_unique<Sidebar>("Show Options"_i18n, Sidebar::Side::RIGHT);
+        auto options = std::make_unique<Sidebar>("TV Show Options"_i18n, Sidebar::Side::RIGHT);
         options->Add<SidebarEntryCallback>("Mark season as watched"_i18n, [this]() {
             std::vector<std::string> paths;
             for (const auto i : m_list) {
@@ -1143,11 +1133,11 @@ private:
         options->Add<SidebarEntryCallback>("Identify"_i18n, [this]() {
             const auto current = m_show.info.tmdb > 0 ? Join({m_show.info.title, m_show.info.year ? std::to_string(m_show.info.year) : ""}) : "";
             App::Push<IdentifyBox>(m_ctx, m_library_copy, m_key, m_show.name, m_show.name_year, current);
-        }, true, "For a show that shows the details of another one."_i18n);
+        }, true, "Use this if the details are those of another show."_i18n);
         options->Add<SidebarEntryCallback>("Refresh info"_i18n, [this]() {
             lib::Identify(m_library, m_key, m_show.info.tmdb > 0 ? m_show.info.tmdb : 0);
         }, true);
-        options->Add<SidebarEntryCallback>("About movie info"_i18n, []() { ShowAbout(); }, true);
+        options->Add<SidebarEntryCallback>("About the info"_i18n, []() { ShowAbout(); }, true);
         App::Push(std::move(options));
     }
 
@@ -1239,7 +1229,7 @@ void ShowEditor(std::shared_ptr<lib::Library> draft) {
             editor->Rebuild();
             return true;
         });
-    }, "A folder of the microSD card, a USB drive or a mount (SMB, NFS, WebDAV, FTP). A library can have several."_i18n);
+    }, "A folder on the microSD card, a USB drive or a mount (SMB, NFS, WebDAV, FTP). A library can have several."_i18n);
 
     SidebarEntryArray::Items languages{"Same as Sphaira"_i18n};
     s64 language_index{};
@@ -1254,7 +1244,7 @@ void ShowEditor(std::shared_ptr<lib::Library> draft) {
         draft->language = index ? list[index - 1].first : "";
     }, language_index, "The language of the titles and summaries."_i18n);
 
-    options->Add<SidebarEntryBool>("In Continue watching"_i18n, draft->show_continue, [draft](bool& v) {
+    options->Add<SidebarEntryBool>("Show in Continue watching"_i18n, draft->show_continue, [draft](bool& v) {
         draft->show_continue = v;
     });
 
@@ -1871,7 +1861,7 @@ void Menu::DisplayOptions() {
     options->Add<SidebarEntryCallback>("Manage libraries"_i18n, []() {
         App::Push<LibrariesMenu>();
     }, true);
-    options->Add<SidebarEntryCallback>("About movie info"_i18n, []() { ShowAbout(); }, true);
+    options->Add<SidebarEntryCallback>("About the info"_i18n, []() { ShowAbout(); }, true);
 }
 
 void Menu::Update(Controller* controller, TouchInfo* touch) {
