@@ -1453,10 +1453,10 @@ Result Yati::RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_ve
 
     R_TRY(ns::PushApplicationRecord(app_id, std::addressof(content_storage_record), 1));
     if (hosversionAtLeast(6,0,0)) {
-        R_TRY(avmInitialize());
-        ON_SCOPE_EXIT(avmExit());
-
-        R_TRY(avmPushLaunchVersion(app_id, latest_version_num));
+        // the title is installed by now, with or without it.
+        if (const auto rc = ns::PushLaunchVersion(app_id, latest_version_num); R_FAILED(rc)) {
+            log_write("failed to push the launch version: 0x%X\n", rc);
+        }
     }
     log_write("pushed\n");
 

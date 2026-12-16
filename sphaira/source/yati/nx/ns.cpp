@@ -105,6 +105,22 @@ Result GetApplicationRecords(u64 id, std::vector<ncm::ContentStorageRecord>& out
     R_SUCCEED();
 }
 
+Result PushLaunchVersion(u64 id, u32 version) {
+    // avm can be out of sessions for a moment.
+    constexpr Result SM_OUT_OF_SESSIONS = MAKERESULT(21, 3);
+    Result rc{};
+    for (u32 i = 0; i < 10; i++) {
+        if (rc = avmInitialize(); rc != SM_OUT_OF_SESSIONS) {
+            break;
+        }
+        svcSleepThread(50'000'000);
+    }
+    R_TRY(rc);
+    ON_SCOPE_EXIT(avmExit());
+
+    return avmPushLaunchVersion(id, version);
+}
+
 Result SetLowestLaunchVersion(u64 id) {
     std::vector<ncm::ContentStorageRecord> records;
     R_TRY(GetApplicationRecords(id, records));
@@ -113,15 +129,12 @@ Result SetLowestLaunchVersion(u64 id) {
 }
 
 Result SetLowestLaunchVersion(u64 id, std::span<const ncm::ContentStorageRecord> records) {
-    R_TRY(avmInitialize());
-    ON_SCOPE_EXIT(avmExit());
-
     u32 new_version = 0;
     for (const auto& record : records) {
         new_version = std::max(new_version, record.key.version);
     }
 
-    return avmPushLaunchVersion(id, new_version);
+    return PushLaunchVersion(id, new_version);
 }
 
 } // namespace sphaira::ns

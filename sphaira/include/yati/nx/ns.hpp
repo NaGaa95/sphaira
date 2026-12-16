@@ -37,6 +37,8 @@ Result GetApplicationControlData(NsApplicationControlSource source, u64 app_id, 
 Result GetApplicationRecords(u64 id, std::vector<ncm::ContentStorageRecord>& out);
 
 // sets the lowest launch version based on the current record list.
+// the lowest version that the title can be launched with.
+Result PushLaunchVersion(u64 id, u32 version);
 Result SetLowestLaunchVersion(u64 id);
 // same as above, but uses the provided record list.
 Result SetLowestLaunchVersion(u64 id, std::span<const ncm::ContentStorageRecord> records);
