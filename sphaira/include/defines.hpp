@@ -722,6 +722,8 @@ enum class SphairaResult : Result {
     PluginFailedToDownload,
 
     TextFileTooLarge,
+
+    EsTicketNotFound,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -904,6 +906,7 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(PluginWrongVersion),
     MAKE_SPHAIRA_RESULT_ENUM(PluginFailedToDownload),
     MAKE_SPHAIRA_RESULT_ENUM(TextFileTooLarge),
+    MAKE_SPHAIRA_RESULT_ENUM(EsTicketNotFound),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

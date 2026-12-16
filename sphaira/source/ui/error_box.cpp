@@ -203,6 +203,7 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_PluginWrongVersion: return "SphairaError_PluginWrongVersion";
         case Result_PluginFailedToDownload: return "SphairaError_PluginFailedToDownload";
         case Result_TextFileTooLarge: return "SphairaError_TextFileTooLarge";
+        case Result_EsTicketNotFound: return "SphairaError_EsTicketNotFound";
     }
 
     return "";
@@ -240,6 +241,9 @@ auto GetCodeHint(Result rc) -> std::string {
 
         case Result_GcEmptyGamecard:
             return "No game card was found. Make sure it is inserted correctly."_i18n;
+
+        case Result_EsTicketNotFound:
+            return "The ticket was not found. For an update or DLC on a game card, select the game once in the HOME Menu and try again."_i18n;
 
         case FsError_TargetLocked:
             return "The file or folder is in use. Close any running software, turn off FTP / MTP, or restart the console."_i18n;

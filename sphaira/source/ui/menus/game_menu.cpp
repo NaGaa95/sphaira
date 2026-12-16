@@ -242,6 +242,30 @@ auto GetGameCardAppIds() -> std::vector<u64> {
     return out;
 }
 
+// reads a ticket from the inserted game card, the console only has it once the
+// game was selected in the HOME Menu.
+Result GetGameCardTicketAndCertificate(const FsRightsId& rights_id, std::vector<u8>& tik_out, std::vector<u8>& cert_out) {
+    FsDeviceOperator dev_op;
+    R_TRY(fsOpenDeviceOperator(&dev_op));
+    ON_SCOPE_EXIT(fsDeviceOperatorClose(&dev_op));
+
+    // the first attempts fail if the card was last opened as a storage.
+    std::unique_ptr<fs::FsNativeGameCard> fs;
+    for (u32 i = 0; i < 8; i++) {
+        FsGameCardHandle handle;
+        R_TRY(fsDeviceOperatorGetGameCardHandle(&dev_op, &handle));
+        fs = std::make_unique<fs::FsNativeGameCard>(&handle, FsGameCardPartition_Secure);
+        if (R_SUCCEEDED(fs->GetFsOpenResult())) {
+            break;
+        }
+    }
+    R_TRY(fs->GetFsOpenResult());
+
+    const auto name = std::string{"/"} + utils::hexIdToStr(rights_id).str;
+    R_TRY(fs->read_entire_file(name + ".tik", tik_out));
+    return fs->read_entire_file(name + ".cert", cert_out);
+}
+
 void LoadGameCardState(Entry& e, std::span<const u64> gc_app_ids) {
     e.gc_inserted = std::ranges::find(gc_app_ids, e.app_id) != gc_app_ids.end();
 }
@@ -2016,7 +2040,10 @@ Result BuildNspEntry(const Entry& e, std::string_view export_name, const Content
 
         // todo: fetch array of tickets to know where the ticket is stored.
         if (R_FAILED(es::GetCommonTicketAndCertificate(rights_id, entry.tik_data, entry.cert_data))) {
-            R_TRY(es::GetPersonalisedTicketAndCertificate(rights_id, entry.tik_data, entry.cert_data));
+            if (info.status.storageID != NcmStorageId_GameCard ||
+                R_FAILED(GetGameCardTicketAndCertificate(rights_id, entry.tik_data, entry.cert_data))) {
+                R_TRY(es::GetPersonalisedTicketAndCertificate(rights_id, entry.tik_data, entry.cert_data));
+            }
         }
 
         // patch fake ticket / convert personalised to common if needed.

@@ -226,7 +226,7 @@ Result GetPersonalisedTicketAndCertificate(const FsRightsId& rights_id, std::vec
         }
     }
 
-    return 66;
+    R_THROW(Result_EsTicketNotFound);
 }
 
 } // namespace
