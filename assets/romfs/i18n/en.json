@@ -1482,6 +1482,8 @@
   "32-bit homebrew needs Sphaira opened by holding R on a game, or from its own forwarder.": "32-bit homebrew needs Sphaira opened by holding R on a game, or from its own forwarder.",
   "The title Sphaira was opened from has an ExeFS mod. Open Sphaira from another one.": "The title Sphaira was opened from has an ExeFS mod. Open Sphaira from another one.",
   "No game card was found. Make sure it is inserted correctly.": "No game card was found. Make sure it is inserted correctly.",
+  "Reinsert the game card before playing": "Reinsert the game card before playing",
+  "Sphaira took over the card to read it. The game will not start until you take the card out and put it back in.": "Sphaira took over the card to read it. The game will not start until you take the card out and put it back in.",
   "Failed to paste one or more files": "Failed to paste one or more files",
   "Path: ": "Path: ",
   "The file or folder is in use. Close any running software, turn off FTP / MTP, or restart the console.": "The file or folder is in use. Close any running software, turn off FTP / MTP, or restart the console.",

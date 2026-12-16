@@ -629,6 +629,9 @@ Menu::Menu(u32 flags) : MenuBase{"GameCard"_i18n, flags} {
             } else if (m_option_index == 3) {
                 const auto rc = MountGcFs();
                 App::PushErrorBox(rc, "Failed to mount GameCard filesystem"_i18n);
+                if (R_SUCCEEDED(rc)) {
+                    ShowReinsertNote();
+                }
             }
         }}),
         std::make_pair(Button::B, Action{"Back"_i18n, [this](){
@@ -677,6 +680,11 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     if (m_dirty || R_SUCCEEDED(eventWait(std::addressof(m_event), 0))) {
         GcOnEvent(m_dirty);
         m_dirty = false;
+    }
+
+    // only runs once the export is done, as it is on top until then.
+    if (ShowReinsertNote()) {
+        return;
     }
 
     MenuBase::Update(controller, touch);
@@ -966,6 +974,7 @@ Result Menu::GcMountPartition(FsGameCardPartitionRaw partition) {
     for (u32 i = 0; i < REMOUNT_ATTEMPT_MAX; i++) {
         R_TRY(fsDeviceOperatorGetGameCardHandle(&m_dev_op, &m_handle));
         if (R_SUCCEEDED(rc = fsOpenGameCardStorage(&m_storage, &m_handle, partition))){
+            m_needs_reinsert = true;
             break;
         }
     }
@@ -1037,6 +1046,10 @@ Result Menu::GcStorageRead(void* _buf, s64 off, s64 size) {
 
 Result Menu::GcPoll(bool* inserted) {
     R_TRY(fsDeviceOperatorIsGameCardInserted(&m_dev_op, inserted));
+    if (!*inserted) {
+        m_needs_reinsert = false;
+        m_reinsert_note_shown = false;
+    }
 
     // if the handle changed, re-mount the game card.
     if (*inserted && m_mounted) {
@@ -1369,6 +1382,20 @@ Result Menu::GcGetSecurityInfo(GameCardSecurityInformation& out) {
     }
 
     R_THROW(Result_GcFailedToGetSecurityInfo);
+}
+
+bool Menu::ShowReinsertNote() {
+    if (!m_needs_reinsert || m_reinsert_note_shown) {
+        return false;
+    }
+
+    m_reinsert_note_shown = true;
+    App::Push<OptionBox>(
+        "Reinsert the game card before playing"_i18n + "\n\n" +
+        "Sphaira took over the card to read it. The game will not start until you take the card out and put it back in."_i18n,
+        "OK"_i18n, [](auto){}, m_icon
+    );
+    return true;
 }
 
 Result Menu::MountGcFs() {

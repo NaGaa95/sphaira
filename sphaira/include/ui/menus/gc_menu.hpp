@@ -250,6 +250,9 @@ private:
     Result DumpXcz(u32 flags);
 
     Result MountGcFs();
+    // tells, once, that the game won't start until the card is put in again.
+    // true if it was shown.
+    bool ShowReinsertNote();
 
 private:
     FsDeviceOperator m_dev_op{};
@@ -293,6 +296,10 @@ private:
 
     // set when the gc should be re-mounted, cleared when handled.
     bool m_dirty{};
+    // set when the storage was opened, which takes the card from the HOME Menu
+    // until it is put in again.
+    bool m_needs_reinsert{};
+    bool m_reinsert_note_shown{};
 };
 
 } // namespace sphaira::ui::menu::gc
