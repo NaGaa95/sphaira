@@ -218,6 +218,16 @@ auto GetCodeHint(Result rc) -> std::string {
         case FsError_UsableSpaceNotEnoughMmcSystem:
             return "Not enough free space on the install location. Free up space or change the install location."_i18n;
 
+        case FsError_RomNcaHeaderSignature1VerificationFailed:
+            return "The console refused this file: it is not signed by Nintendo, and the signature patches are missing."_i18n;
+
+        case EsError_TicketRejected:
+            return "The console refused the ticket: the signature patches (ES) are missing."_i18n;
+
+        case NcmError_SdCardContentStorageNotActive:
+        case NcmError_SdCardContentMetaDatabaseNotActive:
+            return "The console can't use the microSD card for games right now. Restart the console, or set Install location to System memory."_i18n;
+
         case Result_KeyMissingNcaKeyArea:
         case Result_KeyMissingTitleKek:
         case Result_KeyMissingMasterKey:

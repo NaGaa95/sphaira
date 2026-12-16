@@ -234,6 +234,8 @@ enum FsError {
     FsError_UsableSpaceNotEnoughMmcUser = 0x4A02,
     FsError_UsableSpaceNotEnoughMmcSystem = 0x4C02,
     FsError_UsableSpaceNotEnoughSdCard = 0x4E02,
+    // the nca is not signed by Nintendo.
+    FsError_RomNcaHeaderSignature1VerificationFailed = 0x1FB402,
     FsError_UnsupportedSdkVersion = 0x6402,
     FsError_MountNameAlreadyExists = 0x7802,
     FsError_PartitionNotFound = 0x7D202,
@@ -488,12 +490,19 @@ enum OsError {
     OsError_ResultInternalError = 0x7FE03,
 };
 
+enum EsError {
+    // importing a ticket that is not signed by Nintendo, without patches for es.
+    EsError_TicketRejected = 0x291,
+};
+
 enum NcmError {
     NcmError_ContentNotFound = 0xA05,
     NcmError_ContentMetaNotFound = 0xE05,
     NcmError_UnknownStorage = 0x1805,
     NcmError_InvalidContentMetaDatabase = 0xDC05,
     NcmError_WriteToReadOnlyContentStorage = 0x17C05,
+    NcmError_SdCardContentStorageNotActive = 0x1FC05,
+    NcmError_SdCardContentMetaDatabaseNotActive = 0x21005,
 };
 
 enum class SphairaResult : Result {
