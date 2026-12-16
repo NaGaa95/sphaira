@@ -6,7 +6,8 @@ namespace sphaira::swkbd {
 namespace {
 
 struct Config {
-    char out_text[PATH_MAX]{};
+    // fits the 500 characters that the keyboard takes, 3 bytes each at most.
+    char out_text[2048]{};
     bool numpad{};
 };
 

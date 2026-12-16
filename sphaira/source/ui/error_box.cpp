@@ -202,6 +202,7 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_PluginInvalid: return "SphairaError_PluginInvalid";
         case Result_PluginWrongVersion: return "SphairaError_PluginWrongVersion";
         case Result_PluginFailedToDownload: return "SphairaError_PluginFailedToDownload";
+        case Result_TextFileTooLarge: return "SphairaError_TextFileTooLarge";
     }
 
     return "";

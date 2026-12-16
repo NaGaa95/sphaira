@@ -720,6 +720,8 @@ enum class SphairaResult : Result {
     // made for another version of sphaira.
     PluginWrongVersion,
     PluginFailedToDownload,
+
+    TextFileTooLarge,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -901,6 +903,7 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(PluginInvalid),
     MAKE_SPHAIRA_RESULT_ENUM(PluginWrongVersion),
     MAKE_SPHAIRA_RESULT_ENUM(PluginFailedToDownload),
+    MAKE_SPHAIRA_RESULT_ENUM(TextFileTooLarge),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

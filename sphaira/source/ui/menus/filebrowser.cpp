@@ -82,6 +82,12 @@ constexpr std::string_view VIDEO_EXTENSIONS[] = {
 constexpr std::string_view IMAGE_EXTENSIONS[] = {
     "png", "jpg", "jpeg", "bmp", "gif",
 };
+constexpr std::string_view TEXT_EXTENSIONS[] = {
+    "txt", "log", "ini", "json", "json5", "jsonc", "toml", "yaml", "yml", "xml",
+    "cfg", "conf", "config", "properties", "env", "md", "markdown", "csv", "tsv",
+    "nfo", "diz", "html", "htm", "css", "js", "lua", "py", "sh", "bat", "c", "cpp",
+    "h", "hpp", "cht", "pchtxt", "srt", "ass", "ssa", "vtt",
+};
 constexpr std::string_view INSTALL_EXTENSIONS[] = {
     "nsp", "xci", "nsz", "xcz", "msp",
 };
@@ -847,9 +853,12 @@ void FsView::OnClick() {
 #endif // ENABLE_LIBUSBDVD
         else if (IsExtension(entry.GetExtension(), INSTALL_EXTENSIONS)) {
             InstallFiles();
-        } else if (IsSd()) {
-            const auto assoc_list = m_menu->FindFileAssocFor();
-            if (!assoc_list.empty()) {
+        } else {
+            const auto assoc_list = IsSd() ? m_menu->FindFileAssocFor() : std::vector<FileAssocEntry>{};
+            const auto is_text = IsExtension(entry.GetExtension(), TEXT_EXTENSIONS);
+            if (is_text && assoc_list.empty()) {
+                fileview::Open(GetFs(), GetNewPathCurrent());
+            } else if (!assoc_list.empty()) {
                 // for (auto&e : assoc_list) {
                 //     log_write("assoc got: %s\n", e.path.c_str());
                 // }
@@ -858,11 +867,16 @@ void FsView::OnClick() {
                 for (const auto&p : assoc_list) {
                     items.emplace_back(p.name);
                 }
+                if (is_text) {
+                    items.emplace_back("Open as text"_i18n);
+                }
 
                 const auto title = "Launch option for: "_i18n + GetEntry().name;
                 App::Push<PopupList>(
                     title, items, [this, assoc_list](auto op_index){
-                        if (op_index) {
+                        if (op_index && *op_index == std::ssize(assoc_list)) {
+                            fileview::Open(GetFs(), GetNewPathCurrent());
+                        } else if (op_index) {
                             log_write("selected: %s\n", assoc_list[*op_index].name.c_str());
                             App::PushErrorBox(nro_launch(assoc_list[*op_index].path, nro_add_arg_file(GetNewPathCurrent())), "Failed to launch homebrew"_i18n);
                         } else {
@@ -2076,9 +2090,9 @@ void FsView::DisplayAdvancedOptions() {
         });
     }
 
-    if (m_entries_current.size() && !m_selected_count && GetEntry().IsFile() && GetEntry().file_size < 1024*64) {
+    if (m_entries_current.size() && !m_selected_count && GetEntry().IsFile() && GetEntry().file_size <= fileview::MAX_FILE_SIZE) {
         options->Add<SidebarEntryCallback>("Edit as text"_i18n, [this](){
-            App::Push<fileview::Menu>(GetFs(), GetNewPathCurrent());
+            fileview::Open(GetFs(), GetNewPathCurrent());
         });
     }
 
