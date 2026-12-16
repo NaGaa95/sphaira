@@ -34,6 +34,26 @@ enum class Row {
     Create,
 };
 
+constexpr float SAVE_BUTTON_W = 260.f;
+
+// an arrow into a tray, in a square of size around cx, cy.
+void DrawSaveIcon(NVGcontext* vg, float cx, float cy, float size, const NVGcolor& colour) {
+    const auto half = size / 2.f;
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, cx, cy - half);
+    nvgLineTo(vg, cx, cy + half * 0.35f);
+    nvgMoveTo(vg, cx - half * 0.5f, cy - half * 0.15f);
+    nvgLineTo(vg, cx, cy + half * 0.35f);
+    nvgLineTo(vg, cx + half * 0.5f, cy - half * 0.15f);
+    nvgMoveTo(vg, cx - half, cy + half * 0.3f);
+    nvgLineTo(vg, cx - half, cy + half);
+    nvgLineTo(vg, cx + half, cy + half);
+    nvgLineTo(vg, cx + half, cy + half * 0.3f);
+    nvgStrokeWidth(vg, 2.5f);
+    nvgStrokeColor(vg, colour);
+    nvgStroke(vg);
+}
+
 class Editor final : public Widget {
 public:
     explicit Editor(Config config)
@@ -47,7 +67,8 @@ public:
     , m_show_version{config.show_version}
     , m_show_forwarder_options{config.show_forwarder_options}
     , m_is_32bit{config.is_32bit}
-    , m_on_create{std::move(config.on_create)} {
+    , m_on_create{std::move(config.on_create)}
+    , m_on_save{std::move(config.on_save)} {
         SetActions(
             std::make_pair(Button::A, Action{"Select"_i18n, [this](){ Activate(); }}),
             std::make_pair(Button::B, Action{"Back"_i18n, [this](){ SetPop(); }})
@@ -149,6 +170,13 @@ public:
             }
         }
 
+        if (!m_title_focused && !m_icon_focused && m_on_save && m_rows[m_index] == Row::Create
+            && controller->GotDown(m_save_focused ? Button::LEFT : Button::RIGHT)) {
+            App::PlaySoundEffect(SoundEffect::Focus);
+            m_save_focused = !m_save_focused;
+            return;
+        }
+
         if (controller->GotDown(Button::LEFT)) {
             App::PlaySoundEffect(SoundEffect::Focus);
             m_icon_focused = true;
@@ -161,8 +189,9 @@ public:
             return;
         }
 
-        m_list->OnUpdate(controller, touch, m_index, m_rows.size(), [this](bool touched, s64 index){
-            if (touched && m_index == index) {
+        m_list->OnUpdate(controller, touch, m_index, m_rows.size(), [this, touch](bool touched, s64 index){
+            const auto save = touched && m_on_save && m_rows[index] == Row::Create && touch->in_range(m_save_box);
+            if (touched && m_index == index && m_save_focused == save) {
                 m_icon_focused = false;
                 m_title_focused = false;
                 FireAction(Button::A);
@@ -171,6 +200,7 @@ public:
                 m_icon_focused = false;
                 m_title_focused = false;
                 m_index = index;
+                m_save_focused = save;
             }
         });
     }
@@ -206,6 +236,14 @@ public:
         m_list->Draw(vg, theme, m_rows.size(), [this](auto* vg, auto* theme, const Vec4& pos, s64 index){
             const auto row = m_rows[index];
             const auto selected = !m_title_focused && !m_icon_focused && m_index == index;
+            if (row == Row::Create && m_on_save) {
+                constexpr float gap = 7.f;
+                m_save_box = {pos.x + pos.w - SAVE_BUTTON_W, pos.y, SAVE_BUTTON_W, pos.h};
+                DrawButton(vg, theme, {pos.x, pos.y, pos.w - SAVE_BUTTON_W - gap, pos.h}, selected && !m_save_focused, m_submit_label, false);
+                DrawButton(vg, theme, m_save_box, selected && m_save_focused, "Save as NSP"_i18n, true);
+                return;
+            }
+
             DrawElement(pos, ThemeEntryID_GRID);
             if (selected) {
                 gfx::drawRectOutline(vg, theme, 4.f, pos);
@@ -257,6 +295,30 @@ public:
     }
 
 private:
+    void DrawButton(NVGcontext* vg, Theme* theme, const Vec4& box, bool selected, const std::string& label, bool save_icon) {
+        DrawElement(box, ThemeEntryID_GRID);
+        if (selected) {
+            gfx::drawRectOutline(vg, theme, 4.f, box);
+        }
+
+        const auto colour = theme->GetColour(selected ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT);
+        const auto cy = box.y + box.h / 2.f;
+        if (!save_icon) {
+            gfx::drawText(vg, box.x + box.w / 2.f, cy, 23.f, colour, label.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            return;
+        }
+
+        constexpr float icon_size = 20.f;
+        constexpr float icon_gap = 12.f;
+        constexpr float font_size = 20.f;
+        nvgFontSize(vg, font_size);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        const auto text_w = nvgTextBounds(vg, 0.f, 0.f, label.c_str(), nullptr, nullptr);
+        const auto x = box.x + (box.w - icon_size - icon_gap - text_w) / 2.f;
+        DrawSaveIcon(vg, x + icon_size / 2.f, cy, icon_size, colour);
+        gfx::drawText(vg, x + icon_size + icon_gap, cy, font_size, colour, label.c_str(), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    }
+
     void Activate() {
         if (m_title_focused) {
             EditText(m_values.title, m_title_label, 1, sizeof(NacpLanguageEntry::name) - 1);
@@ -409,15 +471,24 @@ private:
         }
     }
 
-    void Create() {
+    auto IsComplete() const -> bool {
         if (m_values.title.empty() || m_values.icon.empty()
             || (m_show_author && m_values.author.empty())
             || (m_show_version && m_values.version.empty())) {
             App::Notify("The required fields and icon must be non-empty"_i18n);
+            return false;
+        }
+        return true;
+    }
+
+    void Create() {
+        if (!IsComplete()) {
             return;
         }
 
-        if (m_on_create && m_on_create(m_values)) {
+        if (m_save_focused) {
+            m_on_save(m_values);
+        } else if (m_on_create && m_on_create(m_values)) {
             SetPop();
         }
     }
@@ -477,6 +548,7 @@ private:
     const bool m_show_forwarder_options;
     const bool m_is_32bit;
     const CreateCallback m_on_create;
+    const std::function<void(const Values& values)> m_on_save;
     std::vector<Row> m_rows;
     std::unique_ptr<List> m_list;
     const Vec4 m_title_box{75.f, 120.f, 310.f, 70.f};
@@ -485,6 +557,9 @@ private:
     s64 m_index{};
     bool m_icon_focused{true};
     bool m_title_focused{};
+    // of the two buttons of the last row.
+    bool m_save_focused{};
+    Vec4 m_save_box{};
     ScrollingText m_scroll_screen_title{};
     ScrollingText m_scroll_app_title{};
     ScrollingText m_scroll_row_label{};

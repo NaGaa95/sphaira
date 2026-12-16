@@ -757,7 +757,7 @@ void Menu::ShowForwarderForm(const fs::FsPath& path, std::vector<u8> icon) {
     if (nro.is_32bit) {
         editor.values.address_space = ForwarderAddressSpace::Bit32;
     }
-    editor.on_create = [path, nacp](const forwarder::Values& values) mutable {
+    const auto make_config = [path, nacp](const forwarder::Values& values) {
         OwoConfig config{};
         config.nro_path = path.toString();
         config.name = values.title;
@@ -770,12 +770,18 @@ void Menu::ShowForwarderForm(const fs::FsPath& path, std::vector<u8> icon) {
         config.screenshot = values.screenshot;
         config.video_capture = values.video_capture;
         config.svc_debug_mode = values.svc_debug_mode;
-
+        return config;
+    };
+    editor.on_create = [make_config](const forwarder::Values& values) {
+        auto config = make_config(values);
         if (R_FAILED(App::Install(config))) {
             App::Notify("Failed to install forwarder"_i18n);
             return false;
         }
         return true;
+    };
+    editor.on_save = [make_config](const forwarder::Values& values) {
+        App::SaveForwarder(make_config(values));
     };
     forwarder::Show(std::move(editor));
 }

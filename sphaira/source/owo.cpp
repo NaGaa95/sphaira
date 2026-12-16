@@ -18,6 +18,7 @@
 #include "yati/nx/es.hpp"
 #include "yati/nx/keys.hpp"
 #include "yati/nx/crypto.hpp"
+#include "yati/container/nsp.hpp"
 
 #include "owo.hpp"
 #include "defines.hpp"
@@ -28,6 +29,7 @@
 #include "title_info.hpp"
 #include "ui/option_box.hpp"
 #include "ui/progress_box.hpp"
+#include "utils/utils.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
 
@@ -996,7 +998,15 @@ auto build_hbl32_exefs(FileEntries& exefs, u64 tid, CpuCoreMode core_mode, Forwa
     R_SUCCEED();
 }
 
-auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
+struct ForwarderTitle {
+    u64 tid;
+    std::vector<NcaEntry> nca_entries; // the meta is last.
+    NcmContentMetaKey content_meta_key;
+    ncm::ContentStorageRecord content_storage_record;
+    NcmContentMetaData content_meta_data;
+};
+
+auto create_forwarder(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id, ForwarderTitle& out) -> Result {
     pbox->SetTitle(config.name);
     pbox->SetImageDataConst(config.icon);
 
@@ -1005,12 +1015,6 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
 
     R_TRY(splCryptoInitialize());
     ON_SCOPE_EXIT(splCryptoExit());
-
-    R_TRY(ncmInitialize());
-    ON_SCOPE_EXIT(ncmExit());
-
-    R_TRY(ns::Initialize());
-    ON_SCOPE_EXIT(ns::Exit());
 
     keys::Keys keys;
     R_TRY(keys::parse_keys(keys, false));
@@ -1023,10 +1027,8 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
     }
 
     // create tid by using a hash over path + args
-    const u64 tid = forwarder_id(config.nro_path, config.args);
-    const u64 old_tid = 0x0100000000000000 | (tid & 0x00FFFFFFFFFFF000);
-
-    std::vector<NcaEntry> nca_entries;
+    const u64 tid = out.tid = forwarder_id(config.nro_path, config.args);
+    auto& nca_entries = out.nca_entries;
 
     // a 32-bit nro runs in a 32-bit process, which hbl32 is.
     const auto is_32bit = config.program_nca.empty() && forwarder_nro_is_32bit(config.nro_path);
@@ -1125,20 +1127,30 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
     }
 
     // create meta
-    NcmContentMetaHeader content_meta_header;
-    NcmContentMetaKey content_meta_key;
-    ncm::ContentStorageRecord content_storage_record;
-    NcmContentMetaData content_meta_data;
     {
         pbox->NewTransfer("Creating Meta"_i18n).UpdateTransfer(2, 8);
         const auto meta_entry = create_meta_nca(tid, keys, storage_id, nca_entries);
 
         nca_entries.emplace_back(meta_entry.nca_entry);
-        content_meta_header = meta_entry.content_meta_header;
-        content_meta_key = meta_entry.content_meta_key;
-        content_storage_record = meta_entry.content_storage_record;
-        content_meta_data = meta_entry.content_meta_data;
+        out.content_meta_key = meta_entry.content_meta_key;
+        out.content_storage_record = meta_entry.content_storage_record;
+        out.content_meta_data = meta_entry.content_meta_data;
     }
+
+    R_SUCCEED();
+}
+
+auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
+    ForwarderTitle title{};
+    R_TRY(create_forwarder(pbox, config, storage_id, title));
+    const auto& [tid, nca_entries, content_meta_key, content_storage_record, content_meta_data] = title;
+    const u64 old_tid = 0x0100000000000000 | (tid & 0x00FFFFFFFFFFF000);
+
+    R_TRY(ncmInitialize());
+    ON_SCOPE_EXIT(ncmExit());
+
+    R_TRY(ns::Initialize());
+    ON_SCOPE_EXIT(ns::Exit());
 
     // see find_hbl32_program().
     if (u64 program_id{}; R_SUCCEEDED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) && program_id == tid) {
@@ -1688,6 +1700,62 @@ auto core_launch_pending() -> bool {
 
 auto install_forwarder(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
     return install_forwader_internal(pbox, config, storage_id);
+}
+
+auto save_forwarder(ui::ProgressBox* pbox, OwoConfig& config, fs::FsPath& path) -> Result {
+    ForwarderTitle title{};
+    R_TRY(create_forwarder(pbox, config, NcmStorageId_None, title));
+
+    yati::container::Collections collections;
+    s64 offset{};
+    for (const auto& nca : title.nca_entries) {
+        NcmContentId content_id;
+        std::memcpy(&content_id, nca.hash, sizeof(content_id));
+        const auto ext = nca.type == NcmContentType_Meta ? ".cnmt.nca" : ".nca";
+        collections.emplace_back(std::string{utils::hexIdToStr(content_id).str} + ext, offset, std::ssize(nca.data));
+        offset += nca.data.size();
+    }
+
+    s64 nsp_size;
+    const auto header = yati::container::Nsp::Build(collections, nsp_size);
+
+    // named as the games that are exported.
+    const auto name = title::MakeExportTitleName(config.name, {}, App::GetApp()->m_dump_fix_filenames.Get());
+    char id[64];
+    std::snprintf(id, sizeof(id), "[%016lX][v0][%s].nsp", title.tid, ncm::GetMetaTypeShortStr(NcmContentMetaType_Application));
+    path = "/dumps/NSP/" + (name.empty() ? std::string{} : name + ' ') + id;
+
+    fs::FsNativeSd sd;
+    R_TRY(sd.GetFsOpenResult());
+    sd.CreateDirectoryRecursivelyWithPath(path);
+
+    const auto write = [&]() -> Result {
+        fs::File file;
+        R_TRY(sd.OpenFile(path, FsOpenMode_Write, &file));
+
+        pbox->NewTransfer(path.toString());
+        s64 written{};
+        const auto write_data = [&](const std::vector<u8>& data) -> Result {
+            R_TRY(file.Write(written, data.data(), data.size(), FsWriteOption_None));
+            written += data.size();
+            pbox->UpdateTransfer(written, nsp_size);
+            R_SUCCEED();
+        };
+
+        R_TRY(write_data(header));
+        for (const auto& nca : title.nca_entries) {
+            R_TRY(write_data(nca.data));
+        }
+        R_SUCCEED();
+    };
+
+    sd.DeleteFile(path);
+    R_TRY(sd.CreateFile(path, nsp_size));
+    if (const auto rc = write(); R_FAILED(rc)) {
+        sd.DeleteFile(path);
+        R_THROW(rc);
+    }
+    return sd.Commit();
 }
 
 auto install_forwarder(OwoConfig& config, NcmStorageId storage_id) -> Result {

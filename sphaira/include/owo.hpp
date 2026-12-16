@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "fs.hpp"
 #include "ui/progress_box.hpp"
 #include "utils/core.hpp"
 
@@ -55,6 +56,8 @@ inline auto forwarder_id(const std::string& nro_path, const std::string& argv) -
 
 auto install_forwarder(OwoConfig& config, NcmStorageId storage_id) -> Result;
 auto install_forwarder(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result;
+// saves the forwarder as an nsp on the sd card, path is where.
+auto save_forwarder(ui::ProgressBox* pbox, OwoConfig& config, fs::FsPath& path) -> Result;
 auto prepare_core_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;
 auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result;
 // calls launch, which starts a 32-bit nro. if this title's forwarder has no

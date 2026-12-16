@@ -148,6 +148,8 @@ public:
     static auto Install(OwoConfig& config) -> Result;
     static auto Install(ui::ProgressBox* pbox, OwoConfig& config) -> Result;
     static auto Install(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result;
+    // saves the forwarder as an nsp instead of installing it.
+    static void SaveForwarder(const OwoConfig& config);
 
     static void PlaySoundEffect(SoundEffect effect);
 

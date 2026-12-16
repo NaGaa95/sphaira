@@ -15,6 +15,10 @@ auto install_forwarder(OwoConfig& config, NcmStorageId storage_id) -> Result {
     R_THROW(Result_PlatformUnsupported);
 }
 
+auto save_forwarder(ui::ProgressBox* pbox, OwoConfig& config, fs::FsPath& path) -> Result {
+    R_THROW(Result_PlatformUnsupported);
+}
+
 auto prepare_core_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
     R_THROW(Result_PlatformUnsupported);
 }

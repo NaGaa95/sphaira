@@ -349,7 +349,7 @@ void ShowForwarderEditor(const FileAssocEntry& assoc, const RomDatabaseIndexs& d
     if (nro.is_32bit) {
         editor.values.address_space = ForwarderAddressSpace::Bit32;
     }
-    editor.on_create = [assoc, arg_path, nacp, has_rom_logo = !db_indexs.empty()](const forwarder::Values& values) mutable {
+    const auto make_config = [assoc, arg_path, nacp, has_rom_logo = !db_indexs.empty()](const forwarder::Values& values) {
         OwoConfig config{};
         config.nro_path = assoc.path.toString();
         config.args = nro_add_arg_file(arg_path);
@@ -371,12 +371,18 @@ void ShowForwarderEditor(const FileAssocEntry& assoc, const RomDatabaseIndexs& d
             fs::FsNativeSd().read_entire_file("/config/sphaira/logo/rom/StartupMovie.gif", config.gif);
         }
 
-        // try and install.
+        return config;
+    };
+    editor.on_create = [make_config](const forwarder::Values& values) {
+        auto config = make_config(values);
         if (R_FAILED(App::Install(config))) {
             App::Notify("Failed to install forwarder"_i18n);
             return false;
         }
         return true;
+    };
+    editor.on_save = [make_config](const forwarder::Values& values) {
+        App::SaveForwarder(make_config(values));
     };
     forwarder::Show(std::move(editor));
 }

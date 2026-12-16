@@ -1288,7 +1288,7 @@ auto App::Install(ui::ProgressBox* pbox, OwoConfig& config) -> Result {
     return Install(pbox, config, GetInstallSdEnable() ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser);
 }
 
-auto App::Install(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
+static void PrepareForwarder(OwoConfig& config, fs::Fs* fs) {
     config.nro_path = nro_add_arg_file(config.nro_path);
     if (config.icon.empty()) {
         config.icon.assign(std::begin(DEFAULT_IMAGE_DATA), std::end(DEFAULT_IMAGE_DATA));
@@ -1296,14 +1296,32 @@ auto App::Install(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage
     config.icon = GetNroIcon(config.icon);
 
     if (config.logo.empty()) {
-        g_app->m_fs->read_entire_file("/config/sphaira/logo/NintendoLogo.png", config.logo);
+        fs->read_entire_file("/config/sphaira/logo/NintendoLogo.png", config.logo);
     }
 
     if (config.gif.empty()) {
-        g_app->m_fs->read_entire_file("/config/sphaira/logo/StartupMovie.gif", config.gif);
+        fs->read_entire_file("/config/sphaira/logo/StartupMovie.gif", config.gif);
     }
+}
 
+auto App::Install(ui::ProgressBox* pbox, OwoConfig& config, NcmStorageId storage_id) -> Result {
+    PrepareForwarder(config, g_app->m_fs.get());
     return install_forwarder(pbox, config, storage_id);
+}
+
+void App::SaveForwarder(const OwoConfig& config) {
+    const auto path = std::make_shared<fs::FsPath>();
+    App::Push<ui::ProgressBox>(0, "Saving Forwarder"_i18n, config.name, [config = config, path](auto pbox) mutable -> Result {
+        PrepareForwarder(config, g_app->m_fs.get());
+        return save_forwarder(pbox, config, *path);
+    }, [path](Result rc){
+        App::PushErrorBox(rc, "Failed to save forwarder"_i18n);
+
+        if (R_SUCCEEDED(rc)) {
+            App::PlaySoundEffect(SoundEffect::Install);
+            App::Notify("Saved to "_i18n + path->toString());
+        }
+    });
 }
 
 auto App::IsEmummc() -> bool {

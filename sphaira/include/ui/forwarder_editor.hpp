@@ -36,6 +36,8 @@ struct Config {
     // a 32-bit nro, which gets hbl32 and a 32-bit address space.
     bool is_32bit{};
     CreateCallback on_create;
+    // if set, the forwarder can be saved as an nsp.
+    std::function<void(const Values& values)> on_save;
 };
 
 void Show(Config config);
