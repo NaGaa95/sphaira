@@ -1423,6 +1423,10 @@ void Menu::OnFocusGained() {
 
 void Menu::SetHints() {
     RemoveActions();
+    // Back only when entered via Menus (not as the left, center or right tab).
+    if (!IsTab()) {
+        SetAction(Button::B, Action{"Back"_i18n, [this]() { SetPop(); }});
+    }
     if (m_libs.empty()) {
         SetAction(Button::A, Action{"Add library"_i18n, []() { ShowEditor(std::make_shared<lib::Library>()); }});
         SetAction(Button::X, Action{"Options"_i18n, [this]() { DisplayOptions(); }});
