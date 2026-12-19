@@ -30,6 +30,7 @@ struct ThreadData {
     void Run();
     void Close();
     void Clear();
+    void Invalidate(u64 id);
 
     void PushAsync(u64 id);
     void PushAsync(const std::span<const NsApplicationRecord> app_ids);
@@ -53,6 +54,8 @@ private:
 
     // app_ids pushed to the queue, signal uevent when pushed.
     std::vector<u64> m_ids{};
+    // app_ids whose title cache entry is out of date, guarded by m_mutex_id.
+    std::vector<u64> m_stale{};
     // control data pushed to the queue.
     std::vector<std::unique_ptr<ThreadResultData>> m_result{};
 
@@ -276,7 +279,21 @@ void ThreadData::Clear() {
     SCOPED_MUTEX(&m_mutex_id);
     SCOPED_MUTEX(&m_mutex_result);
     m_result.clear();
+    m_stale.clear();
     nxtcWipeCache();
+}
+
+void ThreadData::Invalidate(u64 id) {
+    SCOPED_MUTEX(&m_mutex_id);
+    SCOPED_MUTEX(&m_mutex_result);
+    std::erase_if(m_result, [id](auto& e){
+        return id == e->id;
+    });
+
+    // nxtc can't remove an entry, the next load replaces it instead.
+    if (std::ranges::find(m_stale, id) == m_stale.end()) {
+        m_stale.emplace_back(id);
+    }
 }
 
 void ThreadData::PushAsync(u64 id) {
@@ -343,7 +360,13 @@ auto ThreadData::Get(u64 app_id, bool* cached) -> ThreadResultData* {
     auto result = std::make_unique<ThreadResultData>(app_id);
     result->status = NacpLoadStatus::Error;
 
-    if (auto data = nxtcGetApplicationMetadataEntryById(app_id)) {
+    bool stale;
+    {
+        SCOPED_MUTEX(&m_mutex_id);
+        stale = std::ranges::find(m_stale, app_id) != m_stale.end();
+    }
+
+    if (auto data = stale ? nullptr : nxtcGetApplicationMetadataEntryById(app_id)) {
         log_write("[NXTC] loaded from cache time taken: %.2fs %zums %zuns\n", ts.GetSecondsD(), ts.GetMs(), ts.GetNs());
         ON_SCOPE_EXIT(nxtcFreeApplicationMetadata(&data));
 
@@ -421,6 +444,9 @@ auto ThreadData::Get(u64 app_id, bool* cached) -> ThreadResultData* {
             // add new entry to cache, if valid.
             if (valid) {
                 nxtcAddEntry(app_id, &control->nacp, result->icon.size(), result->icon.data(), true);
+
+                SCOPED_MUTEX(&m_mutex_id);
+                std::erase(m_stale, app_id);
             }
 
             result->status = NacpLoadStatus::Loaded;
@@ -549,6 +575,13 @@ void Clear() {
     SCOPED_MUTEX(&g_mutex);
     if (g_thread_data) {
         g_thread_data->Clear();
+    }
+}
+
+void Invalidate(u64 app_id) {
+    SCOPED_MUTEX(&g_mutex);
+    if (g_thread_data) {
+        g_thread_data->Invalidate(app_id);
     }
 }
 
