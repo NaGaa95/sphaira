@@ -1462,6 +1462,13 @@ Result Yati::RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_ve
     pbox->NewTransfer("Pushing application record"_i18n);
 
     R_TRY(ns::PushApplicationRecord(app_id, std::addressof(content_storage_record), 1));
+
+    // ns keeps the control data (nacp and icon) of a title cached, so drop it
+    // for the home menu to show the one just installed.
+    if (const auto rc = ns::InvalidateApplicationControlCache(app_id); R_FAILED(rc)) {
+        log_write("failed to invalidate the control cache: 0x%X\n", rc);
+    }
+
     if (hosversionAtLeast(6,0,0)) {
         // the title is installed by now, with or without it.
         if (const auto rc = ns::PushLaunchVersion(app_id, latest_version_num); R_FAILED(rc)) {
