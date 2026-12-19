@@ -1683,6 +1683,7 @@ void Menu::DeleteGames() {
 
             // so a later install of the title doesn't show the old icon.
             ns::InvalidateApplicationControlCache(e.app_id);
+            title::Invalidate(e.app_id);
         }
 
         R_SUCCEED();
@@ -1892,7 +1893,9 @@ void DeleteMetaEntries(u64 app_id, int image, const std::string& name, const tit
         ON_SCOPE_EXIT(
             R_TRY(ns::DeleteApplicationRecord(app_id));
             R_TRY(ns::PushApplicationRecord(app_id, records.data(), records.size()));
-            return ns::InvalidateApplicationControlCache(app_id);
+            const auto rc = ns::InvalidateApplicationControlCache(app_id);
+            title::Invalidate(app_id);
+            return rc;
         )
 
         // on exit, set the new lowest version.

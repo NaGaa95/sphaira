@@ -4,6 +4,7 @@
 #include "yati/container/nsp.hpp"
 #include "yati/container/xci.hpp"
 #include "msp.hpp"
+#include "title_info.hpp"
 
 #include "yati/nx/ncz.hpp"
 #include "yati/nx/nca.hpp"
@@ -1464,10 +1465,11 @@ Result Yati::RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_ve
     R_TRY(ns::PushApplicationRecord(app_id, std::addressof(content_storage_record), 1));
 
     // ns keeps the control data (nacp and icon) of a title cached, so drop it
-    // for the home menu to show the one just installed.
+    // for the home menu to show the one just installed, and so does sphaira.
     if (const auto rc = ns::InvalidateApplicationControlCache(app_id); R_FAILED(rc)) {
         log_write("failed to invalidate the control cache: 0x%X\n", rc);
     }
+    title::Invalidate(app_id);
 
     if (hosversionAtLeast(6,0,0)) {
         // the title is installed by now, with or without it.
