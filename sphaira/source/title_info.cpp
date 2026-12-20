@@ -54,8 +54,6 @@ private:
 
     // app_ids pushed to the queue, signal uevent when pushed.
     std::vector<u64> m_ids{};
-    // app_ids whose title cache entry is out of date, guarded by m_mutex_id.
-    std::vector<u64> m_stale{};
     // control data pushed to the queue.
     std::vector<std::unique_ptr<ThreadResultData>> m_result{};
 
@@ -63,6 +61,10 @@ private:
 };
 
 Mutex g_mutex{};
+Mutex g_stale_mutex{};
+// app_ids whose nxtc title cache entry is out of date, persisted across
+// title::Init()/Exit() so invalidations from Homebrew/File Browser are kept.
+std::vector<u64> g_stale{};
 Thread g_thread{};
 u32 g_ref_count{};
 std::unique_ptr<ThreadData> g_thread_data{};
@@ -279,7 +281,10 @@ void ThreadData::Clear() {
     SCOPED_MUTEX(&m_mutex_id);
     SCOPED_MUTEX(&m_mutex_result);
     m_result.clear();
-    m_stale.clear();
+    {
+        SCOPED_MUTEX(&g_stale_mutex);
+        g_stale.clear();
+    }
     nxtcWipeCache();
 }
 
@@ -289,11 +294,6 @@ void ThreadData::Invalidate(u64 id) {
     std::erase_if(m_result, [id](auto& e){
         return id == e->id;
     });
-
-    // nxtc can't remove an entry, the next load replaces it instead.
-    if (std::ranges::find(m_stale, id) == m_stale.end()) {
-        m_stale.emplace_back(id);
-    }
 }
 
 void ThreadData::PushAsync(u64 id) {
@@ -362,8 +362,8 @@ auto ThreadData::Get(u64 app_id, bool* cached) -> ThreadResultData* {
 
     bool stale;
     {
-        SCOPED_MUTEX(&m_mutex_id);
-        stale = std::ranges::find(m_stale, app_id) != m_stale.end();
+        SCOPED_MUTEX(&g_stale_mutex);
+        stale = std::ranges::find(g_stale, app_id) != g_stale.end();
     }
 
     if (auto data = stale ? nullptr : nxtcGetApplicationMetadataEntryById(app_id)) {
@@ -445,8 +445,8 @@ auto ThreadData::Get(u64 app_id, bool* cached) -> ThreadResultData* {
             if (valid) {
                 nxtcAddEntry(app_id, &control->nacp, result->icon.size(), result->icon.data(), true);
 
-                SCOPED_MUTEX(&m_mutex_id);
-                std::erase(m_stale, app_id);
+                SCOPED_MUTEX(&g_stale_mutex);
+                std::erase(g_stale, app_id);
             }
 
             result->status = NacpLoadStatus::Loaded;
@@ -575,10 +575,22 @@ void Clear() {
     SCOPED_MUTEX(&g_mutex);
     if (g_thread_data) {
         g_thread_data->Clear();
+    } else {
+        SCOPED_MUTEX(&g_stale_mutex);
+        g_stale.clear();
     }
 }
 
 void Invalidate(u64 app_id) {
+    // nxtc can't remove an entry; record it at module scope so the next load
+    // replaces it even if title::Init() isn't active yet (e.g. Homebrew / YATI).
+    {
+        SCOPED_MUTEX(&g_stale_mutex);
+        if (std::ranges::find(g_stale, app_id) == g_stale.end()) {
+            g_stale.emplace_back(app_id);
+        }
+    }
+
     SCOPED_MUTEX(&g_mutex);
     if (g_thread_data) {
         g_thread_data->Invalidate(app_id);
