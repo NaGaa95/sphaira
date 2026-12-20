@@ -799,7 +799,7 @@ FetchContent_MakeAvailable(
 )
 
 # Also ensure the nanovg patches are applied when FETCHCONTENT_FULLY_DISCONNECTED skips PATCH_COMMAND.
-foreach (nanovg_patch IN ITEMS nanovg-dk-opt.patch nanovg-descriptors.patch)
+foreach (nanovg_patch IN ITEMS nanovg-dk-opt.patch nanovg-descriptors.patch nanovg-oom.patch)
     execute_process(
         COMMAND ${CMAKE_COMMAND}
             -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
