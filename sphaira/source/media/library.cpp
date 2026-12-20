@@ -1551,7 +1551,7 @@ auto GetLanguages() -> std::vector<std::pair<std::string, std::string>> {
         {"it-IT", "Italiano"}, {"pt-PT", "Português"}, {"nl-NL", "Nederlands"}, {"sv-SE", "Svenska"},
         {"hu-HU", "Magyar"}, {"tr-TR", "Türkçe"}, {"ru-RU", "Русский"}, {"uk-UA", "Українська"},
         {"vi-VN", "Tiếng Việt"}, {"ja-JP", "日本語"}, {"ko-KR", "한국어"}, {"zh-CN", "简体中文"},
-        {"zh-TW", "繁體中文"},
+        {"zh-TW", "繁體中文"}, {"pl-PL", "Polski"},
     };
 }
 
@@ -1563,7 +1563,7 @@ auto GetLanguage(const Library& library) -> std::string {
     static const std::pair<const char*, const char*> SPHAIRA[] = {
         {"fr", "fr-FR"}, {"de", "de-DE"}, {"es", "es-ES"}, {"it", "it-IT"}, {"pt", "pt-PT"}, {"nl", "nl-NL"},
         {"se", "sv-SE"}, {"hu", "hu-HU"}, {"tr", "tr-TR"}, {"ru", "ru-RU"}, {"uk", "uk-UA"}, {"vi", "vi-VN"},
-        {"ja", "ja-JP"}, {"ko", "ko-KR"}, {"zh-Hans", "zh-CN"}, {"zh-Hant", "zh-TW"},
+        {"ja", "ja-JP"}, {"ko", "ko-KR"}, {"zh-Hans", "zh-CN"}, {"zh-Hant", "zh-TW"}, {"pl", "pl-PL"},
     };
     const auto code = i18n::GetLanguageCode();
     for (const auto& [from, to] : SPHAIRA) {
