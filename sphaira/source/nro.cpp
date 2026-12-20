@@ -300,7 +300,8 @@ auto launch_32bit(const std::string& path, const std::string& args, CpuCoreMode 
     R_SUCCEED();
 }
 
-auto process_matches_core_mode(CpuCoreMode core_mode) -> bool {
+// true if the process has at least the cores of the mode.
+auto process_has_core_mode(CpuCoreMode core_mode) -> bool {
     u64 process_mask{};
     if (R_FAILED(svcGetInfo(&process_mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
         return core_mode == CpuCoreMode::Three;
@@ -309,7 +310,7 @@ auto process_matches_core_mode(CpuCoreMode core_mode) -> bool {
     const auto requested_mask = core_mode == CpuCoreMode::Four
         ? utils::FourCoreMask
         : utils::SafeCoreMask;
-    return (process_mask & utils::FourCoreMask) == requested_mask;
+    return (process_mask & requested_mask) == requested_mask;
 }
 
 } // namespace
@@ -551,7 +552,10 @@ auto nro_launch(std::string path, std::string args, CpuCoreMode core_mode) -> Re
     }
 
     // the core launch needs a forwarder, Switch 2 ignores cpu_cores.
-    if (!platform::SupportsForwarders || process_matches_core_mode(core_mode)) {
+    // an nro set to 3 cores is also launched directly from a 4-core forwarder, as
+    // the file browser does: the redirect of the core launch can be lost before the
+    // restart, which only starts sphaira again.
+    if (!platform::SupportsForwarders || process_has_core_mode(core_mode)) {
         return launch_internal(path, args);
     }
 
