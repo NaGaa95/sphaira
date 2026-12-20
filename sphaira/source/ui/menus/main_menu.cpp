@@ -663,6 +663,7 @@ MainMenu::MainMenu() {
             language_items.push_back("Українська"); // Ukrainian
             language_items.push_back("Türkçe"); // Turkish
 			language_items.push_back("Magyar"); // Hungarian
+		    language_items.push_back("Polski"); // Polish
 
             // build menus info.
             std::string menus_info = "Launch one of Sphaira's menus:\n"_i18n;

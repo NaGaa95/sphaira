@@ -163,6 +163,7 @@ std::string init(long index) {
         case 15: lang_name = "uk"; break; // "Ukrainian"
         case 16: lang_name = "tr"; break; // "Turkish"
         case 17: lang_name = "hu"; break; // "Magyar"
+        case 18: lang_name = "pl"; break; // "Polish"
     }
 
     switch (setLanguage) {
