@@ -25,11 +25,13 @@ constexpr u32 MOD0_EXTENSIONS_MAX = 8;
 constexpr u32 MOD0_LNY_PREFIX = 0x594E4C; // "LNY"
 constexpr u32 MOD0_LNY2_MAGIC = 0x32594E4C; // "LNY2"
 constexpr u32 MOD0_OUN0_MAGIC = 0x304E554F; // "OUN0"
+constexpr u32 MOD0_XEN0_MAGIC = 0x304E4558; // "XEN0"
 constexpr u32 MOD0_READ_SIZE = MOD0_HEADER_SIZE + MOD0_EXTENSIONS_MAX * MOD0_EXTENSION_SIZE;
 
 struct NroModuleInfo {
     u32 abi_revision{};
     NroTarget target{NroTarget::Unknown};
+    XenosphereLayout xenosphere_layout{XenosphereLayout::None};
 };
 
 auto read_u32(std::span<const u8> data, size_t offset) -> u32 {
@@ -56,7 +58,12 @@ auto parse_mod0(std::span<const u8> mod0) -> NroModuleInfo {
                 case 1: info.target = NroTarget::Switch1; break;
                 case 2: info.target = NroTarget::Switch2; break;
             }
-            break;
+        } else if (magic == MOD0_XEN0_MAGIC) {
+            switch (read_u32(mod0, offset + 4)) {
+                case 1: info.xenosphere_layout = XenosphereLayout::Vita32; break;
+                case 2: info.xenosphere_layout = XenosphereLayout::Ctr32; break;
+                case 3: info.xenosphere_layout = XenosphereLayout::Big32; break;
+            }
         } else if (magic == MOD0_LNY2_MAGIC) {
             info.abi_revision = read_u32(mod0, offset + 4);
         } else if ((magic & 0xFFFFFF) != MOD0_LNY_PREFIX) {
@@ -123,6 +130,7 @@ auto nro_parse_internal(fs::Fs* fs, const fs::FsPath& path, NroEntry& entry) -> 
     }
     entry.abi_revision = module_info.abi_revision;
     entry.target = module_info.target;
+    entry.xenosphere_layout = module_info.xenosphere_layout;
 
     NroAssetHeader asset{};
     R_TRY(f.Read(data.header.size, &asset, sizeof(asset), FsReadOption_None, &bytes_read));
@@ -369,6 +377,35 @@ auto nro_is_32bit(const fs::FsPath& path) -> bool {
     }
 
     return (data.start.unused >> 24) == 0xEA;
+}
+
+auto nro_get_xenosphere_layout(const fs::FsPath& path) -> XenosphereLayout {
+    fs::FsNativeSd fs;
+    fs::File f;
+    if (R_FAILED(fs.GetFsOpenResult()) || R_FAILED(fs.OpenFile(path, FsOpenMode_Read, &f))) {
+        return XenosphereLayout::None;
+    }
+
+    u8 head[0x400];
+    NroData data{};
+    u64 bytes_read{};
+    if (R_FAILED(f.Read(0, head, sizeof(head), FsReadOption_None, &bytes_read)) ||
+        bytes_read < sizeof(data)) {
+        return XenosphereLayout::None;
+    }
+    std::memcpy(&data, head, sizeof(data));
+    if (data.header.magic != NROHEADER_MAGIC || (data.start.unused >> 24) != 0xEA) {
+        return XenosphereLayout::None;
+    }
+    const u64 offset = data.start.mod_offset;
+    if (offset >= data.header.size) {
+        return XenosphereLayout::None;
+    }
+    const u64 size = std::min<u64>(MOD0_READ_SIZE, data.header.size - offset);
+    if (offset + size <= bytes_read) {
+        return parse_mod0({head + offset, size}).xenosphere_layout;
+    }
+    return nro_read_module_info(f, data).xenosphere_layout;
 }
 
 auto nro_is_sphaira(const NacpStruct& nacp) -> bool {

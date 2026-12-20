@@ -348,6 +348,9 @@ void ShowForwarderEditor(const FileAssocEntry& assoc, const RomDatabaseIndexs& d
     editor.is_32bit = nro.is_32bit;
     if (nro.is_32bit) {
         editor.values.address_space = ForwarderAddressSpace::Bit32;
+        if (nro.xenosphere_layout == XenosphereLayout::Ctr32 || nro.xenosphere_layout == XenosphereLayout::Vita32) {
+            editor.values.core_mode = CpuCoreMode::Four;
+        }
     }
     const auto make_config = [assoc, arg_path, nacp, has_rom_logo = !db_indexs.empty()](const forwarder::Values& values) {
         OwoConfig config{};
@@ -802,7 +805,21 @@ void FsView::OnClick() {
                             App::PushErrorBox(nro_launch(path), "Failed to launch homebrew"_i18n);
                         };
                         if (nro_is_32bit(GetNewPathCurrent())) {
-                            offer_forwarder_update(launch);
+                            if (platform::SupportsForwarders && App::IsApplet()) {
+                                const auto path = GetNewPathCurrent();
+                                const auto name = std::string{GetEntry().GetName()};
+                                App::Push<OptionBox>(
+                                    "32-bit homebrew cannot run in Applet Mode."_i18n + "\n\n" +
+                                    i18n::Reorder("Install a HOME Menu forwarder for ", name) + '?',
+                                    "Cancel"_i18n, "Install Forwarder"_i18n, 1, [path](auto op_index){
+                                        if (op_index && *op_index) {
+                                            homebrew::Menu::ShowForwarderForm(path);
+                                        }
+                                    }
+                                );
+                            } else {
+                                offer_forwarder_update(launch);
+                            }
                         } else {
                             launch();
                         }

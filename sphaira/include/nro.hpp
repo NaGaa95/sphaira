@@ -21,6 +21,15 @@ enum class NroTarget : u8 {
     Switch2,
 };
 
+// from the "XEN0" record 32-bit homebrew adds to the MOD0 header to request
+// a Xenosphere 32-bit memory layout (via the hbl32 NPDM title_name prefix).
+enum class XenosphereLayout : u8 {
+    None = 0,   // stock 32-bit layout ("hbl32")
+    Vita32 = 1, // PS Vita layout ("vita32hb")
+    Ctr32 = 2,  // Nintendo 3DS layout ("ctr32hbl")
+    Big32 = 3,  // Big 32-bit heap layout ("big32hbl")
+};
+
 // true if a program built for that platform runs on this build's platform.
 constexpr auto nro_target_is_native(NroTarget target) -> bool {
     if (platform::IsSwitch2) {
@@ -56,6 +65,8 @@ struct NroEntry {
     NroTarget target{};
     // a 32-bit nro (its first instruction is an A32 branch), which hbl cannot load.
     bool is_32bit{};
+    // Xenosphere 32-bit memory layout requested by MOD0 "XEN0" record.
+    XenosphereLayout xenosphere_layout{XenosphereLayout::None};
     // how many 32-bit programs this nro installed over titles
     // (atmosphere/contents/<id>/exefs.nsp), see exefs32.hpp.
     u32 exefs32_count{};
@@ -102,6 +113,8 @@ auto nro_parse(const fs::FsPath& path, NroEntry& entry) -> Result;
 auto nro_is_native(const fs::FsPath& path) -> bool;
 // true if the nro at path is a 32-bit one (see NroEntry::is_32bit).
 auto nro_is_32bit(const fs::FsPath& path) -> bool;
+// returns the Xenosphere layout requested in the NRO's MOD0 "XEN0" record (or None).
+auto nro_get_xenosphere_layout(const fs::FsPath& path) -> XenosphereLayout;
 // true if the nacp is of a sphaira nro.
 auto nro_is_sphaira(const NacpStruct& nacp) -> bool;
 

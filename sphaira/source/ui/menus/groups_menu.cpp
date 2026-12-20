@@ -785,7 +785,21 @@ private:
                 App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
             };
             if (nro.is_32bit) {
-                offer_forwarder_update(launch);
+                if (platform::SupportsForwarders && App::IsApplet()) {
+                    const auto path = nro.path;
+                    const auto name = std::string{nro.GetName()};
+                    App::Push<ui::OptionBox>(
+                        "32-bit homebrew cannot run in Applet Mode."_i18n + "\n\n" +
+                        i18n::Reorder("Install a HOME Menu forwarder for ", name) + '?',
+                        "Cancel"_i18n, "Install Forwarder"_i18n, 1, [path](auto op_index){
+                            if (op_index && *op_index) {
+                                homebrew::Menu::ShowForwarderForm(path);
+                            }
+                        }
+                    );
+                } else {
+                    offer_forwarder_update(launch);
+                }
             } else {
                 launch();
             }

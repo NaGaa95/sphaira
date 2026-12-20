@@ -381,6 +381,10 @@ static void setupHbHeap(void) {
     void* addr = NULL;
     u64 size = calculateMaxHeapSize();
     Result rc = svcSetHeapSize(&addr, (size_t)size);
+    while (R_FAILED(rc) && size > 0x4000000ULL) {
+        size = (size - 0x2000000ULL) & ~0x1FFFFFULL;
+        rc = svcSetHeapSize(&addr, (size_t)size);
+    }
 
     if (R_FAILED(rc) || addr==NULL)
         diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 9));
@@ -586,7 +590,7 @@ static void findFirstNro(void) {
 
     // A forwarder's id ends in 000: what is there is the program index.
     const u32 index = program_id & 0xFFF;
-    g_otherProgram = forwarder && (index == 1 || index == 2);
+    g_otherProgram = forwarder && index >= 1 && index <= 8;
     if (g_otherProgram) {
         bool restart = false;
         if (!readUserChannel(buf, sizeof(buf) - 1, &br) || !parseNext(buf, br, &restart)) {
@@ -710,6 +714,45 @@ static void findFirstNro(void) {
     }
 
     diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, HBL32_ERR_NO_NRO));
+}
+
+// Find a free AliasCode mapping address inside [range_start, range_end) with the
+// same offset mod 64 KiB as `align_ref`, staying clear of Heap and Alias regions.
+static void* findCodeRangeIn(u64 range_start, u64 range_end, u64 size, uintptr_t align_ref) {
+    u64 heap = 0, heap_size = 0, alias = 0, alias_size = 0;
+    svcGetInfo(&heap, InfoType_HeapRegionAddress, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&heap_size, InfoType_HeapRegionSize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&alias, InfoType_AliasRegionAddress, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&alias_size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0);
+
+    const u64 offset_mod = align_ref & 0xFFFFULL;
+    for (u64 at = range_start; at < range_end;) {
+        MemoryInfo info = {0};
+        u32 page_info = 0;
+        if (R_FAILED(svcQueryMemory(&info, &page_info, (uintptr_t)at)))
+            return NULL;
+        u64 block_end = info.addr + info.size;
+        if (block_end > range_end)
+            block_end = range_end;
+        if ((info.type & 0xFF) == MemType_Unmapped) {
+            u64 cand = ((at + 0x1000ULL + 0xFFFFULL) & ~0xFFFFULL) | offset_mod;
+            while (cand + size + 0x1000ULL <= block_end) {
+                if (heap_size && cand < heap + heap_size && heap < cand + size) {
+                    cand = ((heap + heap_size + 0xFFFFULL) & ~0xFFFFULL) | offset_mod;
+                    continue;
+                }
+                if (alias_size && cand < alias + alias_size && alias < cand + size) {
+                    cand = ((alias + alias_size + 0xFFFFULL) & ~0xFFFFULL) | offset_mod;
+                    continue;
+                }
+                return (void*)(uintptr_t)cand;
+            }
+        }
+        if (block_end <= at)
+            return NULL;
+        at = block_end;
+    }
+    return NULL;
 }
 
 void NX_NORETURN loadNro(void) {
@@ -851,12 +894,27 @@ void NX_NORETURN loadNro(void) {
     // it (4 KiB pages), but emulators on 16 KiB-page hosts can only alias pages
     // at the same offset within a host page (as common/crt0_reloc.c's alias).
     virtmemLock();
-    void* found = virtmemFindCodeMemory((size_t)total_size + 0x20000, 0);
-    if (!found) {
-        virtmemUnlock();
-        diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 18));
+    u64 stack_addr = 0, stack_size = 0, heap_addr = 0;
+    svcGetInfo(&stack_addr, InfoType_StackRegionAddress, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&stack_size, InfoType_StackRegionSize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&heap_addr, InfoType_HeapRegionAddress, CUR_PROCESS_HANDLE, 0);
+    void* map_addr = NULL;
+    if (stack_addr >= 0x40000000ULL && stack_size > total_size) {
+        // Xenosphere ctr32 layout: map inside [0x40000000, StackRegionEnd), never in
+        // the 3DS guest window (0x00100000-0x3FFFFFFF).
+        map_addr = findCodeRangeIn(stack_addr, stack_addr + stack_size, total_size, (uintptr_t)g_heapAddr);
+    } else if (heap_addr == 0x18000000ULL && stack_addr < 0x18000000ULL && stack_size > total_size) {
+        // Xenosphere vita32/big32 layout: keep the NRO below 0x18000000, clear of 0x80000000-0xBFFFFFFF.
+        map_addr = findCodeRangeIn(stack_addr, 0x18000000ULL, total_size, (uintptr_t)g_heapAddr);
     }
-    void* map_addr = (void*)((((uintptr_t)found + 0xFFFF) & ~(uintptr_t)0xFFFF) | ((uintptr_t)g_heapAddr & 0xFFFF));
+    if (!map_addr) {
+        void* found = virtmemFindCodeMemory((size_t)total_size + 0x20000, 0);
+        if (!found) {
+            virtmemUnlock();
+            diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 18));
+        }
+        map_addr = (void*)((((uintptr_t)found + 0xFFFF) & ~(uintptr_t)0xFFFF) | ((uintptr_t)g_heapAddr & 0xFFFF));
+    }
     rc = svcMapProcessCodeMemory(g_procHandle, (u64)(uintptr_t)map_addr, (u64)(uintptr_t)g_heapAddr, total_size);
     virtmemUnlock();
 
