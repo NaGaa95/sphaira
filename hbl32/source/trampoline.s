@@ -42,18 +42,20 @@ nroEntrypointTrampoline:
 
 @ User exceptions reach the process entry (crt0) with r0 = type, r1 = context:
 @ hand them to the loaded NRO's entry, whose crt0 dispatches them; with no NRO
-@ loaded, give them back to the kernel. r0/r1 are passed through untouched.
+@ loaded, give them back to the kernel. r0/r1 and r3-r12 (AArch32 Horizon does
+@ not save r8-r12 in the exception context) are passed through untouched; r2 is
+@ already clobbered by crt0's exception check and saved in the context.
     .section .text.__libnx_exception_entry, "ax", %progbits
     .align 2
     .global __libnx_exception_entry
     .type   __libnx_exception_entry, %function
 __libnx_exception_entry:
-    ldr  r12, .Lnro_addr
+    ldr  r2, .Lnro_addr
 .Lpc3:
-    add  r12, pc, r12
-    ldr  r12, [r12]
-    cmp  r12, #0
-    bxne r12
+    add  r2, pc, r2
+    ldr  r2, [r2]
+    cmp  r2, #0
+    bxne r2
     movw r0, #0xf801    @ KERNELRESULT(UnhandledUserInterrupt)
     svc  0x28           @ svcReturnFromException
 
