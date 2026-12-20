@@ -1,0 +1,149 @@
+diff --git a/include/nanovg/dk_renderer.hpp b/include/nanovg/dk_renderer.hpp
+index 745ef7d..7d4f87c 100644
+--- a/include/nanovg/dk_renderer.hpp
++++ b/include/nanovg/dk_renderer.hpp
+@@ -130,7 +130,7 @@ namespace nvg {
+             Texture(int id);
+             ~Texture();
+ 
+-            void Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue transfer_queue, int type, int w, int h, int image_flags, const u8 *data);
++            bool Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue transfer_queue, int type, int w, int h, int image_flags, const u8 *data);
+             void Update(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue transfer_queue, int type, int w, int h, int image_flags, const u8 *data);
+ 
+             int GetId();
+diff --git a/include/nanovg/framework/CMemPool.h b/include/nanovg/framework/CMemPool.h
+index 978755c..9b4e8ec 100644
+--- a/include/nanovg/framework/CMemPool.h
++++ b/include/nanovg/framework/CMemPool.h
+@@ -17,6 +17,7 @@ class CMemPool
+     {
+         CIntrusiveListNode<Block> m_node;
+         dk::MemBlock m_obj;
++        void* m_storage;
+         void* m_cpuAddr;
+         DkGpuAddr m_gpuAddr;
+ 
+diff --git a/source/dk_renderer.cpp b/source/dk_renderer.cpp
+index 9fcec3e..3f4883c 100644
+--- a/source/dk_renderer.cpp
++++ b/source/dk_renderer.cpp
+@@ -40,19 +40,28 @@ namespace nvg {
+             glm::vec2 size;
+         };
+ 
+-        void UpdateImage(dk::Image &image, CMemPool &scratchPool, dk::Device device, dk::Queue transferQueue, int type, int x, int y, int w, int h, const u8 *data) {
++        bool UpdateImage(dk::Image &image, CMemPool &scratchPool, dk::Device device, dk::Queue transferQueue, int type, int x, int y, int w, int h, const u8 *data) {
+             /* Do not proceed if no data is provided upfront. */
+             if (data == nullptr) {
+-                return;
++                return true;
+             }
+ 
+             /* Allocate memory from the pool for the image. */
+             const size_t imageSize = type == NVG_TEXTURE_RGBA ? w * h * 4 : w * h;
+             CMemPool::Handle tempimgmem = scratchPool.allocate(imageSize, DK_IMAGE_LINEAR_STRIDE_ALIGNMENT);
++            if (!tempimgmem) {
++                return false;
++            }
++
++            CMemPool::Handle tempcmdmem = scratchPool.allocate(DK_MEMBLOCK_ALIGNMENT);
++            if (!tempcmdmem) {
++                tempimgmem.destroy();
++                return false;
++            }
++
+             memcpy(tempimgmem.getCpuAddr(), data, imageSize);
+ 
+             dk::UniqueCmdBuf tempcmdbuf = dk::CmdBufMaker{device}.create();
+-            CMemPool::Handle tempcmdmem = scratchPool.allocate(DK_MEMBLOCK_ALIGNMENT);
+             tempcmdbuf.addMemory(tempcmdmem.getMemBlock(), tempcmdmem.getOffset(), tempcmdmem.getSize());
+ 
+             dk::ImageView imageView{image};
+@@ -64,6 +73,7 @@ namespace nvg {
+             /* Destroy temp mem. */
+             tempcmdmem.destroy();
+             tempimgmem.destroy();
++            return true;
+         }
+ 
+     }
+@@ -74,7 +84,7 @@ namespace nvg {
+         m_image_mem.destroy();
+     }
+ 
+-    void Texture::Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue queue, int type, int w, int h, int image_flags, const u8 *data) {
++    bool Texture::Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue queue, int type, int w, int h, int image_flags, const u8 *data) {
+         m_texture_descriptor = {
+             .width = w,
+             .height = h,
+@@ -94,13 +104,14 @@ namespace nvg {
+ 
+         /* Initialize image. */
+         m_image_mem = image_pool.allocate(layout.getSize(), layout.getAlignment());
++        if (!m_image_mem) {
++            return false;
++        }
+         m_image.initialize(layout, m_image_mem.getMemBlock(), m_image_mem.getOffset());
+         m_image_descriptor.initialize(m_image);
+ 
+         /* Only update the image if the data isn't null. */
+-        if (data != nullptr) {
+-            UpdateImage(m_image, scratch_pool, device, queue, type, 0, 0, w, h, data);
+-        }
++        return UpdateImage(m_image, scratch_pool, device, queue, type, 0, 0, w, h, data);
+     }
+ 
+     int Texture::GetId() {
+@@ -479,7 +490,10 @@ namespace nvg {
+     int DkRenderer::CreateTexture(const DKNVGcontext &ctx, int type, int w, int h, int image_flags, const unsigned char* data) {
+         const auto texture_id = m_next_texture_id++;
+         auto texture = std::make_shared<Texture>(texture_id);
+-        texture->Initialize(m_image_mem_pool, m_data_mem_pool, m_device, m_queue, type, w, h, image_flags, data);
++        /* Out of memory: fail like nvgCreateImage does, instead of aborting. */
++        if (!texture->Initialize(m_image_mem_pool, m_data_mem_pool, m_device, m_queue, type, w, h, image_flags, data)) {
++            return 0;
++        }
+         m_textures.push_back(texture);
+         m_texture_mutations++;
+         return texture->GetId();
+diff --git a/source/framework/CMemPool.cpp b/source/framework/CMemPool.cpp
+index fb3bd10..e0cdeeb 100644
+--- a/source/framework/CMemPool.cpp
++++ b/source/framework/CMemPool.cpp
+@@ -23,6 +23,7 @@ CMemPool::~CMemPool()
+     m_sliceHeap.iterate([](Slice* s) { ::free(s); });
+     m_blocks.iterate([](Block* blk) {
+         blk->m_obj.destroy();
++        ::free(blk->m_storage);
+         ::free(blk);
+     });
+ }
+@@ -72,9 +73,19 @@ auto CMemPool::allocate(uint32_t size, uint32_t alignment) -> Handle
+ #ifdef DEBUG_CMEMPOOL
+         printf(" ! Allocating block of size 0x%x\n", blkSize);
+ #endif
+-        blk->m_obj = dk::MemBlockMaker{m_dev, blkSize}.setFlags(m_flags).create();
++        // deko3d aborts the process when it can't allocate the storage of a
++        // memblock itself, so allocate it here and fail the allocation instead.
++        blk->m_storage = ::aligned_alloc(DK_MEMBLOCK_ALIGNMENT, blkSize);
++        if (!blk->m_storage)
++        {
++            ::free(blk);
++            return nullptr;
++        }
++
++        blk->m_obj = dk::MemBlockMaker{m_dev, blkSize}.setFlags(m_flags).setStorage(blk->m_storage).create();
+         if (!blk->m_obj)
+         {
++            ::free(blk->m_storage);
+             ::free(blk);
+             return nullptr;
+         }
+@@ -83,6 +94,7 @@ auto CMemPool::allocate(uint32_t size, uint32_t alignment) -> Handle
+         if (!slice)
+         {
+             blk->m_obj.destroy();
++            ::free(blk->m_storage);
+             ::free(blk);
+             return nullptr;
+         }

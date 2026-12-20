@@ -272,6 +272,10 @@ FetchContent_Declare(nanovg
         -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
         -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-descriptors.patch
         -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND}
+        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-oom.patch
+        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
 )
 
 FetchContent_Declare(stb
