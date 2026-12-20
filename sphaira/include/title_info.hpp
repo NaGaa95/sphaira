@@ -60,6 +60,9 @@ Result Init();
 void Exit();
 // clears cache and empties the result array.
 void Clear();
+// drops the result for app_id, and has its next load skip the title cache,
+// for when what is installed for it has changed.
+void Invalidate(u64 app_id);
 
 // adds new entry to queue.
 void PushAsync(u64 app_id);

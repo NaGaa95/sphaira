@@ -1206,6 +1206,7 @@ auto install_forwader_internal(ui::ProgressBox* pbox, OwoConfig& config, NcmStor
 
         // force flush.
         ns::InvalidateApplicationControlCache(tid);
+        title::Invalidate(tid);
     }
 
     R_SUCCEED();

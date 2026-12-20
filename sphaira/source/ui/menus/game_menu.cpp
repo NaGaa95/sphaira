@@ -1680,6 +1680,10 @@ void Menu::DeleteGames() {
             pbox->SetTitle(e.GetName());
             pbox->UpdateTransfer(i + 1, std::size(targets));
             R_TRY(nsDeleteApplicationCompletely(e.app_id));
+
+            // so a later install of the title doesn't show the old icon.
+            ns::InvalidateApplicationControlCache(e.app_id);
+            title::Invalidate(e.app_id);
         }
 
         R_SUCCEED();
@@ -1884,10 +1888,14 @@ void DeleteMetaEntries(u64 app_id, int image, const std::string& name, const tit
         std::vector<ncm::ContentStorageRecord> records;
         R_TRY(ns::GetApplicationRecords(app_id, records));
 
-        // on exit, delete old record list and push the new one.
+        // on exit, delete old record list and push the new one, then drop
+        // the cached control data, which may come from a deleted update.
         ON_SCOPE_EXIT(
             R_TRY(ns::DeleteApplicationRecord(app_id));
-            return ns::PushApplicationRecord(app_id, records.data(), records.size());
+            R_TRY(ns::PushApplicationRecord(app_id, records.data(), records.size()));
+            const auto rc = ns::InvalidateApplicationControlCache(app_id);
+            title::Invalidate(app_id);
+            return rc;
         )
 
         // on exit, set the new lowest version.
