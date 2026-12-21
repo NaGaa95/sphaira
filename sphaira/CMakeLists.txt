@@ -272,6 +272,10 @@ FetchContent_Declare(nanovg
         -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
         -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-descriptors.patch
         -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND}
+        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-oom.patch
+        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
 )
 
 FetchContent_Declare(stb
@@ -795,7 +799,7 @@ FetchContent_MakeAvailable(
 )
 
 # Also ensure the nanovg patches are applied when FETCHCONTENT_FULLY_DISCONNECTED skips PATCH_COMMAND.
-foreach (nanovg_patch IN ITEMS nanovg-dk-opt.patch nanovg-descriptors.patch)
+foreach (nanovg_patch IN ITEMS nanovg-dk-opt.patch nanovg-descriptors.patch nanovg-oom.patch)
     execute_process(
         COMMAND ${CMAKE_COMMAND}
             -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
