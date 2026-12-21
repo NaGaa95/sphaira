@@ -27,6 +27,10 @@ auto prepare_32bit_launch(const std::string& nro_path, const std::string& args, 
     R_THROW(Result_PlatformUnsupported);
 }
 
+auto prepare_low39_launch(const std::string& nro_path, const std::string& args, CpuCoreMode core_mode) -> Result {
+    R_THROW(Result_PlatformUnsupported);
+}
+
 void offer_forwarder_update(const std::function<void()>& launch) {
     launch();
 }

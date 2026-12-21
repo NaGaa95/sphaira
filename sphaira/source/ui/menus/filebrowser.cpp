@@ -351,6 +351,9 @@ void ShowForwarderEditor(const FileAssocEntry& assoc, const RomDatabaseIndexs& d
         if (nro.xenosphere_layout == XenosphereLayout::Ctr32 || nro.xenosphere_layout == XenosphereLayout::Vita32) {
             editor.values.core_mode = CpuCoreMode::Four;
         }
+    } else if (nro.xenosphere_layout == XenosphereLayout::Low39) {
+        editor.values.address_space = ForwarderAddressSpace::Bit39;
+        editor.values.core_mode = CpuCoreMode::Four;
     }
     const auto make_config = [assoc, arg_path, nacp, has_rom_logo = !db_indexs.empty()](const forwarder::Values& values) {
         OwoConfig config{};
@@ -804,12 +807,16 @@ void FsView::OnClick() {
                         const auto launch = [path = GetNewPathCurrent()](){
                             App::PushErrorBox(nro_launch(path), "Failed to launch homebrew"_i18n);
                         };
-                        if (nro_is_32bit(GetNewPathCurrent())) {
+                        const auto is_32bit = nro_is_32bit(GetNewPathCurrent());
+                        const auto is_low39 = !is_32bit && nro_get_xenosphere_layout(GetNewPathCurrent()) == XenosphereLayout::Low39;
+                        if (is_32bit || is_low39) {
                             if (platform::SupportsForwarders && App::IsApplet()) {
                                 const auto path = GetNewPathCurrent();
                                 const auto name = std::string{GetEntry().GetName()};
                                 App::Push<OptionBox>(
-                                    "32-bit homebrew cannot run in Applet Mode."_i18n + "\n\n" +
+                                    (is_32bit
+                                        ? "32-bit homebrew cannot run in Applet Mode."_i18n
+                                        : "This homebrew requires Application Mode."_i18n) + "\n\n" +
                                     i18n::Reorder("Install a HOME Menu forwarder for ", name) + '?',
                                     "Cancel"_i18n, "Install Forwarder"_i18n, 1, [path](auto op_index){
                                         if (op_index && *op_index) {

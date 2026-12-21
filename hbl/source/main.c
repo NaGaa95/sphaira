@@ -29,6 +29,10 @@ static size_t g_heapSize = {0};
 static Handle g_procHandle = {0};
 static u128 g_userIdStorage = {0};
 static u8 g_savedTls[0x100] = {0};
+static bool g_restartOnExit = false;
+static bool g_otherProgram = false;
+
+#define NEXT_CFG_DIR "/switch/hbl32/next/"
 
 // Used by trampoline.s
 u64 g_nroAddr = 0;
@@ -53,32 +57,46 @@ static void fix_nro_path(char* path) {
     }
 }
 
-// Credit to behemoth
-// SOURCE: https://github.com/HookedBehemoth/nx-hbloader/commit/7f8000a41bc5e8a6ad96a097ef56634cfd2fabcb
-static void NX_NORETURN selfExit(void) {
+static void hex16(char* out, u64 v) {
+    static const char hexd[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++)
+        out[i] = hexd[(v >> (60 - 4 * i)) & 0xF];
+    out[16] = 0;
+}
+
+static Result openApplicationProxy(Service* applet, Service* proxy) {
+    Result rc = smGetService(applet, "appletOE");
+    if (R_FAILED(rc))
+        return rc;
+
+    const u64 reserved = 0;
+    for (int i = 0; i < 100; i++) {
+        rc = serviceDispatchIn(applet, 0, reserved,
+            .in_send_pid = true,
+            .in_num_handles = 1,
+            .in_handles = { g_procHandle },
+            .out_num_objects = 1,
+            .out_objects = proxy,
+        );
+        if (R_VALUE(rc) != MAKERESULT(128, 201))
+            break;
+        svcSleepThread(10000000);
+    }
+    if (R_FAILED(rc))
+        serviceClose(applet);
+    return rc;
+}
+
+static void NX_NORETURN leaveApplication(bool relaunch) {
     Result rc = smInitialize();
     if (R_FAILED(rc))
         goto fail0;
 
     Service applet, proxy, self;
 
-    rc = smGetService(&applet, "appletOE");
+    rc = openApplicationProxy(&applet, &proxy);
     if (R_FAILED(rc))
         goto fail1;
-
-    const u32 cmd_id = 0;
-    const u64 reserved = 0;
-
-    // GetSessionProxy
-    rc = serviceDispatchIn(&applet, cmd_id, reserved,
-        .in_send_pid = true,
-        .in_num_handles = 1,
-        .in_handles = { g_procHandle },
-        .out_num_objects = 1,
-        .out_objects = &proxy,
-    );
-    if (R_FAILED(rc))
-        goto fail2;
 
     // GetSelfController
     rc = serviceDispatch(&proxy, 1,
@@ -86,17 +104,57 @@ static void NX_NORETURN selfExit(void) {
         .out_objects = &self,
     );
     if (R_FAILED(rc))
+        goto fail2;
+
+    if (relaunch && g_otherProgram) {
+        Service functions;
+        rc = serviceDispatch(&proxy, 20,
+            .out_num_objects = 1,
+            .out_objects = &functions,
+        );
+        if (R_FAILED(rc))
+            goto fail3;
+        const struct { u32 kind; u32 pad; u64 index; } in = { AppletProgramSpecifyKind_ExecuteProgram, 0, 0 };
+        rc = serviceDispatch(&functions, 121); // ClearUserChannel
+        if (R_SUCCEEDED(rc))
+            rc = serviceDispatchIn(&functions, 120, in); // ExecuteProgram
+        while (R_SUCCEEDED(rc))
+            svcSleepThread(86400000000000ULL);
+        serviceClose(&functions);
         goto fail3;
+    }
+
+    if (relaunch) {
+        rc = serviceDispatch(&self, 1); // LockExit
+        if (R_FAILED(rc))
+            goto fail3;
+        Service functions;
+        rc = serviceDispatch(&proxy, 20,
+            .out_num_objects = 1,
+            .out_objects = &functions,
+        );
+        if (R_FAILED(rc))
+            goto fail3;
+        const u64 application_id = 0; // this application
+        rc = serviceDispatchIn(&functions, 12, application_id);
+        serviceClose(&functions);
+        if (R_FAILED(rc))
+            goto fail3;
+        rc = serviceDispatch(&self, 2); // UnlockExit
+        for (int i = 0; i < 50; i++)
+            svcSleepThread(100000000ULL);
+        svcExitProcess();
+        __builtin_unreachable();
+    }
 
     // Exit
     rc = serviceDispatch(&self, 0);
 
+fail3:
     serviceClose(&self);
 
-fail3:
-    serviceClose(&proxy);
-
 fail2:
+    serviceClose(&proxy);
     serviceClose(&applet);
 
 fail1:
@@ -110,6 +168,177 @@ fail0:
     } else {
         diagAbortWithResult(rc);
     }
+}
+
+static bool readUserChannel(char* buf, size_t size, u64* out) {
+    Service applet, proxy, functions, storage, accessor;
+    bool ok = false;
+
+    Result rc = smInitialize();
+    if (R_FAILED(rc))
+        return false;
+    rc = openApplicationProxy(&applet, &proxy);
+    if (R_FAILED(rc))
+        goto fail0;
+
+    rc = serviceDispatch(&proxy, 20,
+        .out_num_objects = 1,
+        .out_objects = &functions,
+    );
+    if (R_FAILED(rc))
+        goto fail1;
+
+    const u32 kind = AppletLaunchParameterKind_UserChannel;
+    rc = serviceDispatchIn(&functions, 1, kind,
+        .out_num_objects = 1,
+        .out_objects = &storage,
+    );
+    if (R_FAILED(rc))
+        goto fail2;
+
+    rc = serviceDispatch(&storage, 0,
+        .out_num_objects = 1,
+        .out_objects = &accessor,
+    );
+    if (R_FAILED(rc))
+        goto fail3;
+
+    s64 len = 0;
+    rc = serviceDispatchOut(&accessor, 0, len);
+    if (R_SUCCEEDED(rc) && len > 0 && (u64)len < size) {
+        const s64 offset = 0;
+        rc = serviceDispatchIn(&accessor, 11, offset,
+            .buffer_attrs = { SfBufferAttr_HipcAutoSelect | SfBufferAttr_Out },
+            .buffers = { { buf, (size_t)len } },
+        );
+        ok = R_SUCCEEDED(rc);
+        *out = (u64)len;
+    }
+    serviceClose(&accessor);
+
+fail3:
+    serviceClose(&storage);
+fail2:
+    serviceClose(&functions);
+fail1:
+    serviceClose(&proxy);
+    serviceClose(&applet);
+fail0:
+    smExit();
+    return ok;
+}
+
+static bool parseNext(char* buf, u64 len, bool* restart) {
+    if (!len)
+        return false;
+    buf[len] = 0;
+    const char* path = buf;
+    char* nl = memchr(buf, '\n', len);
+    if (!nl) nl = memchr(buf, '\0', len);
+    size_t path_len = nl ? (size_t)(nl - path) : (size_t)len;
+    while (path_len && path[path_len - 1] == '\r')
+        path_len--;
+
+    const char* args = path;
+    size_t args_len = path_len;
+    *restart = false;
+    if (nl && (size_t)(nl + 1 - buf) < len) {
+        args = nl + 1;
+        size_t rem = len - (size_t)(args - buf);
+        char* nl2 = memchr(args, '\n', rem);
+        if (!nl2) nl2 = memchr(args, '\0', rem);
+        args_len = nl2 ? (size_t)(nl2 - args) : rem;
+        while (args_len && args[args_len - 1] == '\r')
+            args_len--;
+        if (nl2 && (size_t)(nl2 + 1 - buf) < len) {
+            const char* mode = nl2 + 1;
+            size_t mlen = len - (size_t)(mode - buf);
+            char* nl3 = memchr(mode, '\n', mlen);
+            if (!nl3) nl3 = memchr(mode, '\0', mlen);
+            mlen = nl3 ? (size_t)(nl3 - mode) : mlen;
+            while (mlen && mode[mlen - 1] == '\r')
+                mlen--;
+            *restart = mlen == 7 && !memcmp(mode, "restart", 7);
+        }
+    }
+    if (path_len >= 2 && path[0] == '"' && path[path_len - 1] == '"') {
+        path++;
+        path_len -= 2;
+    }
+    if (!path_len || path_len >= sizeof(g_nextNroPath) || args_len >= sizeof(g_nextArgv))
+        return false;
+    memcpy(g_nextNroPath, path, path_len);
+    g_nextNroPath[path_len] = 0;
+    memcpy(g_nextArgv, args, args_len);
+    g_nextArgv[args_len] = 0;
+    return true;
+}
+
+static bool readSdFile(FsFileSystem* sd, const char* path, char* buf, size_t size, u64* out) {
+    FsFile f;
+    if (R_FAILED(fsFsOpenFile(sd, path, FsOpenMode_Read, &f)))
+        return false;
+    Result rc = fsFileRead(&f, 0, buf, size, FsReadOption_None, out);
+    fsFileClose(&f);
+    return R_SUCCEEDED(rc);
+}
+
+static bool tryStartFromChannelOrCfg(void) {
+    u64 program_id = 0;
+    if (R_FAILED(svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) || !program_id)
+        return false;
+
+    char id[17];
+    hex16(id, program_id);
+    const bool forwarder = (program_id >> 56) == 0x05;
+    static char buf[sizeof(g_nextNroPath) + sizeof(g_nextArgv) + 16];
+    u64 br = 0;
+
+    // Multi-program entry of Sphaira's forwarder (e.g., low39hbl program index 9/10).
+    const u32 index = program_id & 0xFFF;
+    g_otherProgram = forwarder && index >= 1 && index <= 16;
+    if (g_otherProgram) {
+        bool restart = false;
+        if (!readUserChannel(buf, sizeof(buf) - 1, &br) || !parseNext(buf, br, &restart)) {
+            leaveApplication(true);
+        }
+        g_restartOnExit = true;
+        strcpy(g_defaultNroPath, g_nextNroPath);
+        strcpy(g_defaultArgv, g_nextArgv);
+        return true;
+    }
+
+    // One-shot SD override (Title Override over a retail game, or pre-multi-program forwarder).
+    FsFileSystem sd;
+    if (R_SUCCEEDED(fsOpenSdCardFileSystem(&sd))) {
+        char cfg[64];
+        strcpy(cfg, NEXT_CFG_DIR);
+        strcat(cfg, id);
+        strcat(cfg, ".cfg");
+        bool restart = false;
+        const bool ok = readSdFile(&sd, cfg, buf, sizeof(buf) - 1, &br) && parseNext(buf, br, &restart);
+        if (ok && (!forwarder || restart)) {
+            char path[80];
+            strcpy(path, "/atmosphere/contents/");
+            strcat(path, id);
+            const size_t dir_len = strlen(path);
+            strcpy(path + dir_len, "/exefs.nsp");
+            const Result del = fsFsDeleteFile(&sd, path);
+            if (R_SUCCEEDED(del) || del == 0x202) {
+                fsFsDeleteFile(&sd, cfg);
+                path[dir_len] = 0;
+                fsFsDeleteDirectory(&sd, path);
+            }
+        }
+        fsFsClose(&sd);
+        if (ok) {
+            g_restartOnExit = restart;
+            strcpy(g_defaultNroPath, g_nextNroPath);
+            strcpy(g_defaultArgv, g_nextArgv);
+            return true;
+        }
+    }
+    return false;
 }
 
 static u64 calculateMaxHeapSize(void) {
@@ -291,7 +520,7 @@ void NX_NORETURN loadNro(void) {
     // if so, load new nro, otherwise, exit.
     if (!strcmp(g_nextArgv, EXIT_DETECTION_STR)) {
         if (!strcmp(g_nextNroPath, g_defaultNroPath)) {
-            selfExit();
+            leaveApplication(g_restartOnExit);
         } else {
             // exited nro, now returning to default nro
             strcpy(g_nextNroPath, g_defaultNroPath);
@@ -335,7 +564,7 @@ void NX_NORETURN loadNro(void) {
         }
 
         g_nroAddr = g_nroSize = 0;
-    } else {
+    } else if (!tryStartFromChannelOrCfg()) {
         // otherwise, this is the first time launching, read path / argv from romfs
         FsStorage s;
         romfs_header romfs_header;

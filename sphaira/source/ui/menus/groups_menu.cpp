@@ -779,17 +779,20 @@ private:
         }
         if (entry.nro) {
             const auto& nro = *entry.nro;
-            const auto launch = [path = nro.path, core_mode = nro.hbini.core_mode, is_32bit = nro.is_32bit] {
-                const auto rc = App::CanSetCpuCores() || is_32bit
+            const auto is_low39 = nro.xenosphere_layout == XenosphereLayout::Low39;
+            const auto launch = [path = nro.path, core_mode = nro.hbini.core_mode, is_32bit = nro.is_32bit, is_low39] {
+                const auto rc = App::CanSetCpuCores() || is_32bit || is_low39
                     ? nro_launch(path, {}, core_mode) : nro_launch(path);
                 App::PushErrorBox(rc, "Failed to launch homebrew"_i18n);
             };
-            if (nro.is_32bit) {
+            if (nro.is_32bit || is_low39) {
                 if (platform::SupportsForwarders && App::IsApplet()) {
                     const auto path = nro.path;
                     const auto name = std::string{nro.GetName()};
                     App::Push<ui::OptionBox>(
-                        "32-bit homebrew cannot run in Applet Mode."_i18n + "\n\n" +
+                        (nro.is_32bit
+                            ? "32-bit homebrew cannot run in Applet Mode."_i18n
+                            : "This homebrew requires Application Mode."_i18n) + "\n\n" +
                         i18n::Reorder("Install a HOME Menu forwarder for ", name) + '?',
                         "Cancel"_i18n, "Install Forwarder"_i18n, 1, [path](auto op_index){
                             if (op_index && *op_index) {

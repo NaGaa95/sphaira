@@ -63,6 +63,7 @@ auto parse_mod0(std::span<const u8> mod0) -> NroModuleInfo {
                 case 1: info.xenosphere_layout = XenosphereLayout::Vita32; break;
                 case 2: info.xenosphere_layout = XenosphereLayout::Ctr32; break;
                 case 3: info.xenosphere_layout = XenosphereLayout::Big32; break;
+                case 4: info.xenosphere_layout = XenosphereLayout::Low39; break;
             }
         } else if (magic == MOD0_LNY2_MAGIC) {
             info.abi_revision = read_u32(mod0, offset + 4);
@@ -304,6 +305,24 @@ auto launch_internal(const std::string& path, const std::string& argv) -> Result
 auto launch_32bit(const std::string& path, const std::string& args, CpuCoreMode core_mode) -> Result {
     R_TRY(prepare_32bit_launch(path, args, core_mode));
     log_write("set 32-bit launch with path: %s argv: %s cores: %u\n", path.c_str(), args.c_str(), static_cast<u32>(core_mode));
+    evman::push(evman::LaunchNroEventData{path, args});
+    R_SUCCEED();
+}
+
+// true if this process already has Xenosphere's 39-bit low-window layout
+// (ASLR starts at >= 4 GiB inside a 39-bit address space).
+auto process_has_low39_layout() -> bool {
+    u64 aslr_addr{}, aslr_size{};
+    if (R_FAILED(svcGetInfo(&aslr_addr, InfoType_AslrRegionAddress, CUR_PROCESS_HANDLE, 0)) ||
+        R_FAILED(svcGetInfo(&aslr_size, InfoType_AslrRegionSize, CUR_PROCESS_HANDLE, 0))) {
+        return false;
+    }
+    return aslr_addr >= 0x100000000ULL && aslr_size > (1ULL << 36);
+}
+
+auto launch_low39(const std::string& path, const std::string& args, CpuCoreMode core_mode) -> Result {
+    R_TRY(prepare_low39_launch(path, args, core_mode));
+    log_write("set low39 launch with path: %s argv: %s cores: %u\n", path.c_str(), args.c_str(), static_cast<u32>(core_mode));
     evman::push(evman::LaunchNroEventData{path, args});
     R_SUCCEED();
 }
@@ -564,8 +583,14 @@ auto nro_launch(std::string path, std::string args) -> Result {
         args = nro_add_arg(path) + ' ' + args;
     }
 
-    if (nro_is_32bit(nro_normalise_path(path))) {
+    const auto norm = nro_normalise_path(path);
+    if (nro_is_32bit(norm)) {
         return launch_32bit(path, args, CpuCoreMode::Three);
+    }
+    if (platform::SupportsForwarders &&
+        nro_get_xenosphere_layout(norm) == XenosphereLayout::Low39 &&
+        !process_has_low39_layout()) {
+        return launch_low39(path, args, CpuCoreMode::Four);
     }
 
     return launch_internal(path, args);
@@ -584,8 +609,16 @@ auto nro_launch(std::string path, std::string args, CpuCoreMode core_mode) -> Re
         args = nro_add_arg(path) + ' ' + args;
     }
 
-    if (nro_is_32bit(nro_normalise_path(path))) {
+    const auto norm = nro_normalise_path(path);
+    if (nro_is_32bit(norm)) {
         return launch_32bit(path, args, core_mode);
+    }
+    if (platform::SupportsForwarders &&
+        nro_get_xenosphere_layout(norm) == XenosphereLayout::Low39) {
+        if (process_has_low39_layout() && process_has_core_mode(core_mode)) {
+            return launch_internal(path, args);
+        }
+        return launch_low39(path, args, core_mode);
     }
 
     // the core launch needs a forwarder, Switch 2 ignores cpu_cores.
