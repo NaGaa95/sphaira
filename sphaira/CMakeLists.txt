@@ -261,21 +261,14 @@ FetchContent_Declare(libpulsar
     GIT_TAG ac7bc97
 )
 
+set(nanovg_patch_command ${CMAKE_COMMAND}
+    -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+    -P ${CMAKE_SOURCE_DIR}/cmake/patch_nanovg.cmake
+)
 FetchContent_Declare(nanovg
     GIT_REPOSITORY https://github.com/ITotalJustice/nanovg-deko3d.git
     GIT_TAG 2acb0f3
-    PATCH_COMMAND ${CMAKE_COMMAND}
-        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-dk-opt.patch
-        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
-    COMMAND ${CMAKE_COMMAND}
-        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-descriptors.patch
-        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
-    COMMAND ${CMAKE_COMMAND}
-        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-        -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/nanovg-oom.patch
-        -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+    PATCH_COMMAND ${nanovg_patch_command}
 )
 
 FetchContent_Declare(stb
@@ -799,19 +792,14 @@ FetchContent_MakeAvailable(
 )
 
 # Also ensure the nanovg patches are applied when FETCHCONTENT_FULLY_DISCONNECTED skips PATCH_COMMAND.
-foreach (nanovg_patch IN ITEMS nanovg-dk-opt.patch nanovg-descriptors.patch nanovg-oom.patch)
-    execute_process(
-        COMMAND ${CMAKE_COMMAND}
-            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-            -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/${nanovg_patch}
-            -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
-        WORKING_DIRECTORY ${nanovg_SOURCE_DIR}
-        RESULT_VARIABLE nanovg_patch_result
-    )
-    if (NOT nanovg_patch_result EQUAL 0)
-        message(FATAL_ERROR "Failed to apply ${nanovg_patch}")
-    endif()
-endforeach()
+execute_process(
+    COMMAND ${nanovg_patch_command}
+    WORKING_DIRECTORY ${nanovg_SOURCE_DIR}
+    RESULT_VARIABLE nanovg_patch_result
+)
+if (NOT nanovg_patch_result EQUAL 0)
+    message(FATAL_ERROR "Failed to patch nanovg")
+endif()
 
 if (SWITCH2)
     target_include_directories(nanovg PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/switch2/include)

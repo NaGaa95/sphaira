@@ -1,0 +1,184 @@
+diff --git a/include/nanovg/dk_renderer.hpp b/include/nanovg/dk_renderer.hpp
+index 745ef7d..7d4f87c 100644
+--- a/include/nanovg/dk_renderer.hpp
++++ b/include/nanovg/dk_renderer.hpp
+@@ -130,7 +130,7 @@ namespace nvg {
+             Texture(int id);
+             ~Texture();
+ 
+-            void Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue transfer_queue, int type, int w, int h, int image_flags, const u8 *data);
++            bool Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue transfer_queue, int type, int w, int h, int image_flags, const u8 *data);
+             void Update(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue transfer_queue, int type, int w, int h, int image_flags, const u8 *data);
+ 
+             int GetId();
+diff --git a/include/nanovg/fontstash.h b/include/nanovg/fontstash.h
+index c2a7764..ff46c06 100644
+--- a/include/nanovg/fontstash.h
++++ b/include/nanovg/fontstash.h
+@@ -1749,12 +1749,13 @@ int fonsResetAtlas(FONScontext* stash, int width, int height)
+             return 0;
+     }
+ 
+-    // Reset atlas
++    // Keep the existing layout and pixels if the larger atlas won't fit.
++    unsigned char* data = (unsigned char*)realloc(stash->texData, width * height);
++    if (data == NULL) return 0;
++    stash->texData = data;
+     fons__atlasReset(stash->atlas, width, height);
+ 
+     // Clear texture data.
+-    stash->texData = (unsigned char*)realloc(stash->texData, width * height);
+-    if (stash->texData == NULL) return 0;
+     memset(stash->texData, 0, width * height);
+ 
+     // Reset dirty rect
+diff --git a/include/nanovg_dk.h b/include/nanovg_dk.h
+index 2dad5fb..a0669f5 100644
+--- a/include/nanovg_dk.h
++++ b/include/nanovg_dk.h
+@@ -28,17 +28,7 @@ static int dknvg__renderCreate(void* uptr)
+ static int dknvg__renderCreateTexture(void* uptr, int type, int w, int h, int imageFlags, const unsigned char* data)
+ {
+     DKNVGcontext *dk = (DKNVGcontext*)uptr;
+-    const int id = dk->renderer->CreateTexture(*dk, type, w, h, imageFlags, data);
+-
+-    /* Out of memory: fail like nvgCreateImage does, instead of aborting. */
+-    const DKNVGtextureDescriptor *desc = id ? dk->renderer->GetTextureDescriptor(*dk, id) : NULL;
+-    if (!desc || desc->width <= 0 || desc->height <= 0) {
+-        if (id) {
+-            dk->renderer->DeleteTexture(*dk, id);
+-        }
+-        return 0;
+-    }
+-    return id;
++    return dk->renderer->CreateTexture(*dk, type, w, h, imageFlags, data);
+ }
+ 
+ static int dknvg__renderDeleteTexture(void* uptr, int image) {
+diff --git a/source/dk_renderer.cpp b/source/dk_renderer.cpp
+index 181d3d3..c54e66f 100644
+--- a/source/dk_renderer.cpp
++++ b/source/dk_renderer.cpp
+@@ -84,7 +84,7 @@ namespace nvg {
+         m_image_mem.destroy();
+     }
+ 
+-    void Texture::Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue queue, int type, int w, int h, int image_flags, const u8 *data) {
++    bool Texture::Initialize(CMemPool &image_pool, CMemPool &scratch_pool, dk::Device device, dk::Queue queue, int type, int w, int h, int image_flags, const u8 *data) {
+         m_texture_descriptor = {
+             .width = w,
+             .height = h,
+@@ -105,17 +105,12 @@ namespace nvg {
+         /* Initialize image. */
+         m_image_mem = image_pool.allocate(layout.getSize(), layout.getAlignment());
+         if (!m_image_mem) {
+-            /* Out of memory: a size of 0 tells dknvg__renderCreateTexture to fail. */
+-            m_texture_descriptor.width = m_texture_descriptor.height = 0;
+-            return;
++            return false;
+         }
+         m_image.initialize(layout, m_image_mem.getMemBlock(), m_image_mem.getOffset());
+         m_image_descriptor.initialize(m_image);
+ 
+-        /* Only update the image if the data isn't null. */
+-        if (!UpdateImage(m_image, scratch_pool, device, queue, type, 0, 0, w, h, data)) {
+-            m_texture_descriptor.width = m_texture_descriptor.height = 0;
+-        }
++        return UpdateImage(m_image, scratch_pool, device, queue, type, 0, 0, w, h, data);
+     }
+ 
+     int Texture::GetId() {
+@@ -492,9 +487,14 @@ namespace nvg {
+     }
+ 
+     int DkRenderer::CreateTexture(const DKNVGcontext &ctx, int type, int w, int h, int image_flags, const unsigned char* data) {
+-        const auto texture_id = m_next_texture_id++;
+-        auto texture = std::make_shared<Texture>(texture_id);
+-        texture->Initialize(m_image_mem_pool, m_data_mem_pool, m_device, m_queue, type, w, h, image_flags, data);
++        if (w <= 0 || h <= 0) {
++            return 0;
++        }
++        auto texture = std::make_shared<Texture>(m_next_texture_id);
++        if (!texture->Initialize(m_image_mem_pool, m_data_mem_pool, m_device, m_queue, type, w, h, image_flags, data)) {
++            return 0;
++        }
++        m_next_texture_id++;
+         m_textures.push_back(texture);
+         m_texture_mutations++;
+         return texture->GetId();
+@@ -535,7 +535,9 @@ namespace nvg {
+         x = 0;
+         w = tex_desc.width;
+ 
+-        UpdateImage(texture->GetImage(), m_data_mem_pool, m_device, m_queue, tex_desc.type, x, y, w, h, data);
++        if (!UpdateImage(texture->GetImage(), m_data_mem_pool, m_device, m_queue, tex_desc.type, x, y, w, h, data)) {
++            return 0;
++        }
+         m_texture_mutations++;
+         return 1;
+     }
+diff --git a/source/nanovg.c b/source/nanovg.c
+index e5b3448..719c57c 100644
+--- a/source/nanovg.c
++++ b/source/nanovg.c
+@@ -2394,29 +2394,31 @@ static float nvg__getFontScale(NVGstate* state)
+ 	return nvg__minf(nvg__quantize(nvg__getAverageScale(state->xform), 0.01f), 4.0f);
+ }
+ 
+-static void nvg__flushTextTexture(NVGcontext* ctx)
++static int nvg__flushTextTexture(NVGcontext* ctx)
+ {
+ 	int dirty[4];
++	int fontImage = ctx->fontImages[ctx->fontImageIdx];
++	if (fontImage == 0)
++		return 0;
+ 
+ 	if (fonsValidateTexture(ctx->fs, dirty)) {
+-		int fontImage = ctx->fontImages[ctx->fontImageIdx];
+-		// Update texture
+-		if (fontImage != 0) {
+-			int iw, ih;
+-			const unsigned char* data = fonsGetTextureData(ctx->fs, &iw, &ih);
+-			int x = dirty[0];
+-			int y = dirty[1];
+-			int w = dirty[2] - dirty[0];
+-			int h = dirty[3] - dirty[1];
+-			ctx->params.renderUpdateTexture(ctx->params.userPtr, fontImage, x,y, w,h, data);
++		const unsigned char* data = fonsGetTextureData(ctx->fs, NULL, NULL);
++		int w = dirty[2] - dirty[0];
++		int h = dirty[3] - dirty[1];
++		if (!ctx->params.renderUpdateTexture(ctx->params.userPtr, fontImage, dirty[0], dirty[1], w, h, data)) {
++			// fonsValidateTexture cleared this region. Retry it on the next flush.
++			memcpy(ctx->fs->dirtyRect, dirty, sizeof(dirty));
++			return 0;
+ 		}
+ 	}
++	return 1;
+ }
+ 
+ static int nvg__allocTextAtlas(NVGcontext* ctx)
+ {
+ 	int iw, ih;
+-	nvg__flushTextTexture(ctx);
++	if (!nvg__flushTextTexture(ctx))
++		return 0;
+ 	if (ctx->fontImageIdx >= NVG_MAX_FONTIMAGES-1)
+ 		return 0;
+ 	// if next fontImage already have a texture
+@@ -2431,9 +2433,15 @@ static int nvg__allocTextAtlas(NVGcontext* ctx)
+ 		if (iw > NVG_MAX_FONTIMAGE_SIZE || ih > NVG_MAX_FONTIMAGE_SIZE)
+ 			iw = ih = NVG_MAX_FONTIMAGE_SIZE;
+ 		ctx->fontImages[ctx->fontImageIdx+1] = ctx->params.renderCreateTexture(ctx->params.userPtr, NVG_TEXTURE_ALPHA, iw, ih, 0, NULL);
++		if (ctx->fontImages[ctx->fontImageIdx+1] == 0)
++			return 0;
++	}
++	if (!fonsResetAtlas(ctx->fs, iw, ih)) {
++		nvgDeleteImage(ctx, ctx->fontImages[ctx->fontImageIdx+1]);
++		ctx->fontImages[ctx->fontImageIdx+1] = 0;
++		return 0;
+ 	}
+ 	++ctx->fontImageIdx;
+-	fonsResetAtlas(ctx->fs, iw, ih);
+ 	return 1;
+ }
+ 
