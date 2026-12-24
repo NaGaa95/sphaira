@@ -486,7 +486,7 @@ struct IdentifyBox final : Widget {
     }
 
     ~IdentifyBox() {
-        m_cancel = true;
+        m_stop.request_stop();
         m_search.reset();
     }
 
@@ -497,25 +497,27 @@ struct IdentifyBox final : Widget {
             m_search.reset();
             m_searching = false;
             m_results = std::move(m_found);
+            m_first_row = 0;
             m_index = 0;
         }
 
         if (controller->GotDown(Button::DOWN) && m_index + 1 < std::ssize(m_results)) {
-            m_index++;
+            SetIndex(m_index + 1);
             App::PlaySoundEffect(SoundEffect::Focus);
         } else if (controller->GotDown(Button::UP) && m_index > 0) {
-            m_index--;
+            SetIndex(m_index - 1);
             App::PlaySoundEffect(SoundEffect::Focus);
         }
 
         if (touch->is_clicked) {
-            for (s64 i = 0; i < std::ssize(m_results); i++) {
+            for (s64 i = m_first_row; i < std::min<s64>(m_first_row + ROWS, std::ssize(m_results)); i++) {
                 if (touch->in_range(RowRect(i))) {
                     if (i == m_index) {
                         Choose();
                     } else {
-                        m_index = i;
+                        SetIndex(i);
                     }
+                    break;
                 }
             }
         }
@@ -542,11 +544,8 @@ struct IdentifyBox final : Widget {
                 (lib::HasKey() ? "Nothing found"_i18n : "Sphaira was built without a TMDb key"_i18n).c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
 
-        for (s64 i = 0; i < std::ssize(m_results); i++) {
+        for (s64 i = m_first_row; i < std::min<s64>(m_first_row + ROWS, std::ssize(m_results)); i++) {
             const auto v = RowRect(i);
-            if (v.y + v.h > m_pos.y + m_pos.h - 60.f) {
-                break;
-            }
             const auto& r = m_results[i];
             const auto selected = i == m_index;
             gfx::drawRect(vg, v, theme->GetColour(selected ? ThemeEntryID_SELECTED_BACKGROUND : ThemeEntryID_GRID), 10.f);
@@ -565,21 +564,30 @@ struct IdentifyBox final : Widget {
     }
 
 private:
+    // how many results fit above the hints.
+    static constexpr s64 ROWS = 5;
+
+    // the rows only move if the result isn't one of those on show.
+    void SetIndex(s64 index) {
+        m_index = index;
+        m_first_row = std::clamp(m_first_row, std::max<s64>(0, m_index - (ROWS - 1)), m_index);
+    }
+
     auto RowRect(s64 i) const -> Vec4 {
-        return {m_pos.x + 32.f, m_pos.y + 150.f + i * 78.f, m_pos.w - 64.f, 72.f};
+        return {m_pos.x + 32.f, m_pos.y + 150.f + (i - m_first_row) * 78.f, m_pos.w - 64.f, 72.f};
     }
 
     void StartSearch() {
-        // the one running stops at its next poster.
-        m_cancel = true;
+        // stops the one running, along with what it's downloading.
+        m_stop.request_stop();
         m_search.reset();
-        m_cancel = false;
+        m_stop = {};
         m_results.clear();
         m_found.clear();
         m_done = false;
         m_searching = true;
         m_search = std::make_unique<utils::Async>([this]() {
-            m_found = lib::Search(m_type, m_query, m_year, m_language, &m_cancel);
+            m_found = lib::Search(m_type, m_query, m_year, m_language, m_stop.get_token());
             m_done = true;
         });
     }
@@ -622,10 +630,11 @@ private:
 
     std::vector<lib::SearchResult> m_results{};
     s64 m_index{};
+    s64 m_first_row{};
 
     std::vector<lib::SearchResult> m_found{};
     std::atomic_bool m_done{};
-    std::atomic_bool m_cancel{};
+    std::stop_source m_stop{};
     bool m_searching{};
     std::unique_ptr<utils::Async> m_search{};
 };
@@ -701,7 +710,8 @@ struct MovieMenu final : MenuBase {
                 return;
             }
             gfx::drawText(vg, 74.f, y, 14.f, theme->GetColour(ThemeEntryID_TEXT_INFO), name.c_str());
-            DrawClipped(vg, 294.f, y, 140.f, 14.f, theme->GetColour(ThemeEntryID_TEXT), value, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
+            const auto w = std::min(TextWidth(vg, 14.f, value), 140.f);
+            DrawClipped(vg, 294.f - w, y, w, 14.f, theme->GetColour(ThemeEntryID_TEXT), value);
             y += 24.f;
         };
         row("TMDb rating"_i18n, FormatRating(m.info.rating));
@@ -771,7 +781,8 @@ private:
 
         m_buttons.clear();
         const auto& p = m_movie.progress;
-        if (p.InProgress()) {
+        // one that was watched has a position when it's being watched again.
+        if (p.position > 0.0) {
             m_buttons.push_back({Format("Resume from %s"_i18n, FormatClock(p.position).c_str()), [this]() { PlayMovie(m_movie, false); }, true});
             m_buttons.push_back({"Play from start"_i18n, [this]() { PlayMovie(m_movie, true); }, false});
         } else {
@@ -889,6 +900,10 @@ struct ShowMenu final : MenuBase {
                 Continue();
             }
             for (s64 i = 0; i < std::ssize(m_list); i++) {
+                // not the rows behind the seasons and the hints.
+                if (touch->cur.y < LIST_TOP || touch->cur.y >= BOTTOM) {
+                    break;
+                }
                 if (touch->in_range(RowRect(i))) {
                     if (!m_on_button && i == m_index) {
                         PlayEpisode(m_show, m_list[i], false);
@@ -898,7 +913,7 @@ struct ShowMenu final : MenuBase {
                 }
             }
             for (s64 s = 0; s < std::ssize(m_season_rects); s++) {
-                if (touch->in_range(m_season_rects[s])) {
+                if (m_season_rects[s].w > 0.f && touch->in_range(m_season_rects[s])) {
                     SetSeason(s);
                 }
             }
@@ -932,28 +947,48 @@ struct ShowMenu final : MenuBase {
         m_button_rect = button[0].rect;
 
         // the seasons, and the episodes of the one on show.
-        float sx = 400.f;
-        m_season_rects.clear();
+        const auto watched = std::ranges::count_if(m_list, [&s](s64 i) { return s.episodes[i].progress.watched; });
+        const auto count = Format("%ld of %ld watched"_i18n, static_cast<long>(watched), static_cast<long>(m_list.size()));
+        gfx::drawText(vg, 1220.f, 120.f, 14.f, theme->GetColour(ThemeEntryID_TEXT_INFO), count.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+
+        std::vector<std::pair<std::string, float>> labels;
+        float width_to_season{};
         for (s64 i = 0; i < std::ssize(m_seasons); i++) {
             const auto label = m_seasons[i] ? Format("Season %d"_i18n, m_seasons[i]) : "Specials"_i18n;
             const auto w = TextWidth(vg, 15.f, label) + 32.f;
+            labels.emplace_back(label, w);
+            if (i <= m_season + 1) {
+                width_to_season += w + 8.f;
+            }
+        }
+
+        // shows can have more seasons than fit, so move them until the one on show
+        // does, and the one after it, to tap that.
+        const float left = 400.f;
+        const float right = 1220.f - TextWidth(vg, 14.f, count) - 20.f;
+        float sx = left - std::max(0.f, width_to_season - (right - left));
+        m_season_rects.clear();
+        nvgSave(vg);
+        nvgIntersectScissor(vg, left, 100.f, right - left, 40.f);
+        for (s64 i = 0; i < std::ssize(m_seasons); i++) {
+            const auto& [label, w] = labels[i];
             const Vec4 v{sx, 104.f, w, 32.f};
-            m_season_rects.emplace_back(v);
+            // only what can be seen of it can be tapped.
+            const auto visible_x = std::clamp(v.x, left, right);
+            m_season_rects.emplace_back(visible_x, v.y, std::clamp(v.x + w, left, right) - visible_x, v.h);
             if (i == m_season) {
                 gfx::drawRect(vg, v, theme->GetColour(ThemeEntryID_SELECTED_BACKGROUND), 16.f);
             }
             gfx::drawText(vg, v.x + w / 2.f, v.y + 16.f, 15.f, theme->GetColour(i == m_season ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT_INFO), label.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             sx += w + 8.f;
         }
-        const auto watched = std::ranges::count_if(m_list, [&s](s64 i) { return s.episodes[i].progress.watched; });
-        const auto count = Format("%ld of %ld watched"_i18n, static_cast<long>(watched), static_cast<long>(m_list.size()));
-        gfx::drawText(vg, 1220.f, 120.f, 14.f, theme->GetColour(ThemeEntryID_TEXT_INFO), count.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        nvgRestore(vg);
 
         nvgSave(vg);
-        nvgIntersectScissor(vg, 390.f, 146.f, 850.f, BOTTOM - 146.f);
+        nvgIntersectScissor(vg, 390.f, LIST_TOP, 850.f, BOTTOM - LIST_TOP);
         for (s64 i = 0; i < std::ssize(m_list); i++) {
             const auto v = RowRect(i);
-            if (v.y > BOTTOM || v.y + v.h < 146.f) {
+            if (v.y > BOTTOM || v.y + v.h < LIST_TOP) {
                 continue;
             }
             const auto& e = s.episodes[m_list[i]];
@@ -988,6 +1023,9 @@ struct ShowMenu final : MenuBase {
     }
 
 private:
+    // where the list of episodes starts.
+    static constexpr float LIST_TOP = 146.f;
+
     auto RowRect(s64 i) const -> Vec4 {
         return {400.f, 150.f + i * 92.f - m_yoff, 820.f, 84.f};
     }
@@ -1027,7 +1065,9 @@ private:
         if (const auto next = m_show.GetNextUp()) {
             PlayEpisode(m_show, next - m_show.episodes.data(), false);
         } else if (!m_show.episodes.empty()) {
-            PlayEpisode(m_show, 0, true);
+            // the specials come first (season 0), but aren't where a show starts.
+            const auto first = std::ranges::find_if(m_show.episodes, [](const auto& e) { return e.season > 0; });
+            PlayEpisode(m_show, first != m_show.episodes.end() ? std::distance(m_show.episodes.begin(), first) : 0, true);
         }
     }
 
@@ -1422,7 +1462,14 @@ void Menu::OnFocusGained() {
 }
 
 void Menu::SetHints() {
-    RemoveActions();
+    // only what is set here: as a tab, the rest (L, R, Y, + and -) is the main menu's.
+    for (const auto button : {Button::A, Button::B, Button::X, Button::L2, Button::R2}) {
+        RemoveAction(button);
+    }
+    if (!IsTab()) {
+        RemoveAction(Button::Y);
+    }
+
     // Back only when entered via Menus (not as the left, center or right tab).
     if (!IsTab()) {
         SetAction(Button::B, Action{"Back"_i18n, [this]() { SetPop(); }});
@@ -1442,10 +1489,13 @@ void Menu::SetHints() {
             }
         }}),
         std::make_pair(Button::X, Action{"Options"_i18n, [this]() { DisplayOptions(); }}),
-        std::make_pair(Button::Y, Action{"Search"_i18n, [this]() { Search(); }}),
         std::make_pair(Button::L2, Action{[this]() { SetLibrary(m_library - 1); }}),
         std::make_pair(Button::R2, Action{[this]() { SetLibrary(m_library + 1); }})
     );
+    // it's in the options as well.
+    if (!IsTab()) {
+        SetAction(Button::Y, Action{"Search"_i18n, [this]() { Search(); }});
+    }
     if (!m_search.empty()) {
         SetAction(Button::B, Action{"Clear search"_i18n, [this]() {
             m_search.clear();
@@ -1851,14 +1901,18 @@ void Menu::DisplayOptions() {
         }
 
         options->Add<SidebarEntryCallback>("Search"_i18n, [this]() { Search(); }, true);
-        // by id, the libraries are copied again when an option changes.
-        options->Add<SidebarEntryCallback>("Refresh library"_i18n, [id = lib->id]() {
-            lib::Scan(id);
-            App::Notify("Looking for new videos"_i18n);
+        // the one on show by then, as it can be changed in these options.
+        options->Add<SidebarEntryCallback>("Refresh library"_i18n, [this]() {
+            if (const auto lib = Current()) {
+                lib::Scan(lib->id);
+                App::Notify("Looking for new videos"_i18n);
+            }
         }, true, "Finds the videos that were added or removed."_i18n);
-        options->Add<SidebarEntryCallback>("Refresh all info"_i18n, [id = lib->id]() {
-            lib::Scan(id, true);
-            App::Notify("Getting the details again"_i18n);
+        options->Add<SidebarEntryCallback>("Refresh all info"_i18n, [this]() {
+            if (const auto lib = Current()) {
+                lib::Scan(lib->id, true);
+                App::Notify("Getting the details again"_i18n);
+            }
         }, true, "Gets the details and images of everything again, after a change of language for example."_i18n);
     }
 
@@ -1896,7 +1950,7 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
     if (touch->is_touching && touch->is_scroll) {
         const auto rows = (std::ssize(m_tiles) + COLUMNS - 1) / COLUMNS;
         const auto max = std::max(0.f, GridTop() + rows * TILE_ROW - BOTTOM + 10.f);
-        m_yoff = std::clamp(m_touch_yoff - static_cast<float>(touch->cur.y - touch->initial.y), 0.f, max);
+        m_yoff = std::clamp(m_touch_yoff - (static_cast<float>(touch->cur.y) - static_cast<float>(touch->initial.y)), 0.f, max);
     }
 
     if (touch->is_clicked) {
@@ -1906,6 +1960,10 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
                 SetLibrary(i);
                 return;
             }
+        }
+        // the rest goes on behind the hints, which were tapped then.
+        if (touch->cur.y < TOP || touch->cur.y >= BOTTOM) {
+            return;
         }
         for (s64 i = 0; i < std::ssize(m_cards); i++) {
             if (touch->in_range(CardRect(i))) {

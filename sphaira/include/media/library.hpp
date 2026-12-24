@@ -5,7 +5,7 @@
 // the menus only ever read a copy of what it found.
 
 #include <switch.h>
-#include <atomic>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -177,7 +177,7 @@ void SetOffline(const std::string& path, const std::string& offline);
 // a show's key) is tmdb_id from now on.
 void Identify(u32 id, const std::string& key, s64 tmdb_id);
 // blocks, call it from a thread of its own. it stops early once cancel is set.
-auto Search(Type type, const std::string& query, int year, const std::string& language, const std::atomic_bool* cancel = nullptr) -> std::vector<SearchResult>;
+auto Search(Type type, const std::string& query, int year, const std::string& language, std::stop_token token = {}) -> std::vector<SearchResult>;
 
 // the language TMDb gives details in for this library.
 auto GetLanguage(const Library& library) -> std::string;

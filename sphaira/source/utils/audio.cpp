@@ -148,11 +148,37 @@ struct GTAViceCityFile final : File {
     }
 };
 
+// text with no encoding is latin-1, though many programs write utf-8 anyway.
+auto convert_latin1(const std::string& str) -> std::string {
+    bool is_utf8 = true;
+    for (size_t i = 0; i < str.size() && is_utf8;) {
+        u32 code;
+        const auto units = decode_utf8(&code, (const u8*)str.c_str() + i);
+        is_utf8 = units > 0;
+        i += std::max<ssize_t>(units, 1);
+    }
+
+    if (is_utf8) {
+        return str;
+    }
+
+    std::string out;
+    for (const u8 c : str) {
+        if (c < 0x80) {
+            out += c;
+        } else {
+            out += 0xC0 | (c >> 6);
+            out += 0x80 | (c & 0x3F);
+        }
+    }
+    return out;
+}
+
 auto convert_utf16(const ID3v2_TextFrameData* data) -> std::string{
     const size_t len = std::max(data->size - 1, 0);
 
     if (!len || data->encoding != ID3v2_ENCODING_UNICODE) {
-        return {data->text, len};
+        return convert_latin1({data->text, len});
     }
 
     if ((u64)data->text & 0x1) {
@@ -266,6 +292,10 @@ struct CustomBase : Base {
 
     // taken from sys-tune.
     Result Create(int channel_count, int sample_rate, const Decode& decode) {
+        // the most that a voice can have. checked first, as the destructor removes
+        // the pool and the voice once there is a driver.
+        R_UNLESS(channel_count > 0 && channel_count <= 6, 0x1);
+
         auto player = plsrPlayerGetInstance();
         R_UNLESS(player, 0x1);
         m_drv = &player->driver;
@@ -301,7 +331,8 @@ struct CustomBase : Base {
         }
 
         audrvVoiceStart(m_drv, m_voice_id);
-        m_sample_count = AudioSampleSize / BufferCount / sizeof(s16);
+        // the pool has room for this many samples of every channel, in each buffer.
+        m_sample_count = std::min<int>(AudioSampleSize / BufferCount / sizeof(s16), MinSampleCount);
 
         log_write("[AUDIO] pool size: %u sample_count: %d\n", AudioPoolSize, m_sample_count);
 
@@ -460,6 +491,10 @@ struct DrWAV final : CustomBase {
     Result LoadFile(fs::Fs* fs, const fs::FsPath& path, u32 flags) override {
         R_TRY(m_file.Open(fs, path));
         const auto rc = drwav_init_with_metadata(&m_wav, OnRead, OnSeek, OnTell, &m_file, 0, nullptr);
+        if (!rc) {
+            // may have been freed already, but it's still set, so uninit would free it again.
+            m_wav.pMetadata = nullptr;
+        }
         R_UNLESS(rc, 0x5);
 
         drwav_uint64 length_pcm;
@@ -541,6 +576,10 @@ struct DrMP3 final : CustomBase {
     Result LoadFile(fs::Fs* fs, const fs::FsPath& path, u32 flags) override {
         R_TRY(m_file->Open(fs, path));
         const auto rc = drmp3_init(&m_mp3, OnRead, OnSeek, OnTell, OnMeta, this, nullptr);
+        if (!rc) {
+            // was freed already, but it's still set, so uninit would free it again.
+            m_mp3.pData = nullptr;
+        }
         R_UNLESS(rc, 0x1);
 
         // todo: this is kinda slow.

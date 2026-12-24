@@ -759,8 +759,10 @@ void Menu::SaveProgress() {
     const auto& id = item.id;
     const auto duration = m_player->GetInfo().duration;
     const auto position = m_player->GetPosition();
+    // it also ends early when the file can't be read any more, such as when the
+    // server or the drive it is on goes away: it was not watched then.
+    const auto finished = position >= duration - RESUME_MARGIN || (m_player->IsEnded() && position >= duration * 0.9);
     if (item.on_progress && duration > 0.0) {
-        const auto finished = m_player->IsEnded() || position >= duration - RESUME_MARGIN;
         item.on_progress(finished ? duration : position, duration, finished);
     }
 
@@ -769,7 +771,7 @@ void Menu::SaveProgress() {
     }
 
     const auto key = GetProgressKey(id);
-    if (!m_player->IsEnded() && position > RESUME_MARGIN && position < duration - RESUME_MARGIN) {
+    if (!finished && position > RESUME_MARGIN) {
         ini_putl("progress", key.c_str(), static_cast<long>(position), PROGRESS_PATH);
     } else if (ini_getl("progress", key.c_str(), 0, PROGRESS_PATH)) {
         // it was watched, so it starts from the beginning the next time.
@@ -1334,7 +1336,17 @@ void Menu::DrawSong(NVGcontext* vg, Theme* theme) {
     if (info.album[0]) {
         artist += (artist.empty() ? "" : " · ") + std::string{info.album};
     }
-    m_scroll_title.Draw(vg, true, BAR.x, COVER.y + COVER.h + 28.f, BAR.w, 28.f, align, White(1.f), title);
+    const auto title_y = COVER.y + COVER.h + 28.f;
+    float bounds[4]{};
+    nvgFontSize(vg, 28.f);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+    gfx::textBounds(vg, 0.f, 0.f, bounds, title.c_str());
+    if (bounds[2] - bounds[0] <= BAR.w) {
+        gfx::drawText(vg, CENTRE.x, title_y, 28.f, White(1.f), title.c_str(), align);
+    } else {
+        // only scrolls from the left.
+        m_scroll_title.Draw(vg, true, BAR.x, title_y, BAR.w, 28.f, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, White(1.f), title);
+    }
     gfx::drawText(vg, CENTRE.x, COVER.y + COVER.h + 66.f, 20.f, White(0.65f), artist.c_str(), align);
 }
 

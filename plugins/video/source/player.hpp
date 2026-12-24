@@ -127,6 +127,8 @@ private:
     bool m_seek_pending{};
     double m_seek_position{};
     bool m_is_eof{};
+    // the queue is full without any audio in it, see GetStatus().
+    bool m_is_audio_starved{};
     double m_buffered{};
     int m_audio_track{-1};
     int m_subtitle_track{-1};

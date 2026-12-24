@@ -107,14 +107,23 @@ void SphVideoPlayer::GetStatus(SphVideoStatus& out) {
 
     const auto has_audio = m_audio_track >= 0;
     const auto has_video = m_video_stream >= 0;
-    out.is_audio_finished = !has_audio || (m_audio_queue.is_done && !m_samples.count);
+
+    // audio that ends well before the video does: its end is only read once some
+    // of the video that fills the queue was played, which waits for the audio.
+    if (m_audio_queue.packets.count || m_samples.count) {
+        m_is_audio_starved = false;
+    } else if (IsFull()) {
+        m_is_audio_starved = true;
+    }
+
+    out.is_audio_finished = !has_audio || ((m_audio_queue.is_done || m_is_audio_starved) && !m_samples.count);
     const auto is_video_finished = !has_video || (m_video_queue.is_done && !m_frames.count);
 
     if (out.is_audio_finished && is_video_finished) {
         out.state = SphVideoState_Ended;
     } else {
         const auto needs_video = has_video && !m_video_queue.is_done && !m_frames.count;
-        const auto needs_audio = has_audio && !m_audio_queue.is_done && !m_samples.count;
+        const auto needs_audio = !out.is_audio_finished && !m_samples.count;
         out.is_buffering = needs_video || needs_audio;
     }
 }
@@ -384,6 +393,7 @@ void SphVideoPlayer::StartSeek(double position) {
     m_seek_pending = true;
     m_seek_position = position;
     m_is_eof = false;
+    m_is_audio_starved = false;
     m_buffered = position;
     m_show_first = true;
     m_lag = 0;

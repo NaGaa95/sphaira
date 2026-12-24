@@ -175,6 +175,41 @@ auto ParseNumber(std::string_view str, size_t& out) -> bool {
     return true;
 }
 
+// the part of a file that a Range header asks for: "bytes=first-last", without the
+// last for all that follows, or without the first for as many bytes of its end.
+// false for anything else, which is then answered with the whole file.
+auto ParseRange(std::string_view value, u64 size, u64& first, u64& last) -> bool {
+    constexpr std::string_view prefix{"bytes="};
+    const auto dash = value.find('-');
+    if (!value.starts_with(prefix) || dash == std::string_view::npos) {
+        return false;
+    }
+
+    size_t from{}, to{};
+    const auto from_str = value.substr(prefix.size(), dash - prefix.size());
+    const auto to_str = value.substr(dash + 1);
+
+    if (from_str.empty()) {
+        if (!ParseNumber(to_str, to) || !to) {
+            return false;
+        }
+        first = size - std::min<u64>(to, size);
+        last = size - 1;
+        return true;
+    }
+
+    if (!ParseNumber(from_str, from) || from >= size) {
+        return false;
+    }
+    if (!to_str.empty() && (!ParseNumber(to_str, to) || to < from)) {
+        return false;
+    }
+
+    first = from;
+    last = to_str.empty() ? size - 1 : std::min<u64>(to, size - 1);
+    return true;
+}
+
 // waits for the socket, in slices, so that the thread can still be stopped.
 auto WaitReady(int fd, short events, const std::atomic_bool& stop, int timeout_ms = IO_TIMEOUT_MS) -> bool {
     for (int waited = 0; waited < timeout_ms; waited += POLL_SLICE_MS) {
@@ -510,7 +545,9 @@ void Server::HandleConnection(int fd) {
     // ?dl=1 is what the save button asks for.
     const auto attachment = FindParam(query, "dl", '&') == "1";
 
-    const auto serve_item = [this, fd, attachment](std::string_view index_str, bool thumbnail) {
+    const auto range = FindHeader(head, "Range");
+
+    const auto serve_item = [this, fd, attachment, range](std::string_view index_str, bool thumbnail) {
         size_t index{};
         if (!ParseNumber(index_str, index) || index >= m_items.size()) {
             const auto head_str = BuildHeader("404 Not Found", "text/plain", 0, "");
@@ -521,7 +558,7 @@ void Server::HandleConnection(int fd) {
         if (thumbnail) {
             HandleThumbnail(fd, m_items[index]);
         } else {
-            HandleFile(fd, m_items[index], attachment);
+            HandleFile(fd, m_items[index], attachment, range);
         }
     };
 
@@ -621,8 +658,12 @@ auto Server::BuildGalleryPage(size_t page) const -> std::string {
 
         out += "<div class=\"t\"><a class=\"p\" href=\"/file/";
         out += index;
+        // the browser keeps thumbnails, but an index is of another capture the next
+        // time that it's shared, so the name is added. the server ignores it.
         out += "\"><img loading=\"lazy\" src=\"/thumb/";
         out += index;
+        out += "?";
+        out += Escape(item.file);
         out += "\" alt=\"\">";
 
         if (item.video) {
@@ -682,7 +723,7 @@ void Server::HandleThumbnail(int fd, const Item& item) {
     }
 }
 
-void Server::HandleFile(int fd, const Item& item, bool attachment) {
+void Server::HandleFile(int fd, const Item& item, bool attachment, std::string_view range) {
     // the name ends up inside a quoted header value.
     std::string name;
     for (const auto c : item.file) {
@@ -701,9 +742,18 @@ void Server::HandleFile(int fd, const Item& item, bool attachment) {
         if (R_SUCCEEDED(stream.Open(item.file_id))) {
             u64 size{};
             if (R_SUCCEEDED(stream.GetSize(std::addressof(size))) && size) {
-                const auto head = BuildHeader("200 OK", "video/mp4", size, extra);
+                // an iphone only plays a clip that it can ask for in parts.
+                extra += "\r\nAccept-Ranges: bytes";
+
+                u64 first{}, last{size - 1};
+                const auto partial = ParseRange(range, size, first, last);
+                if (partial) {
+                    extra += "\r\nContent-Range: bytes " + std::to_string(first) + "-" + std::to_string(last) + "/" + std::to_string(size);
+                }
+
+                const auto head = BuildHeader(partial ? "206 Partial Content" : "200 OK", "video/mp4", last - first + 1, extra);
                 if (SendAll(fd, head, m_stop)) {
-                    SendMovie(fd, stream, size);
+                    SendMovie(fd, stream, first, last + 1);
                 }
                 return;
             }
@@ -725,19 +775,20 @@ void Server::HandleFile(int fd, const Item& item, bool attachment) {
     }
 }
 
-void Server::SendMovie(int fd, caps::MovieStream& stream, u64 size) {
+void Server::SendMovie(int fd, caps::MovieStream& stream, u64 offset, u64 end) {
     // reads have to be aligned, and the last one is zero padded out to the
     // alignment, so only what the stream says is real gets sent.
     std::vector<u8> buf(caps::MovieStream::ALIGNMENT);
 
-    for (u64 offset = 0; offset < size;) {
+    while (offset < end) {
+        const auto skip = offset % caps::MovieStream::ALIGNMENT;
         u64 read{};
-        if (R_FAILED(stream.Read(offset, buf.data(), buf.size(), std::addressof(read))) || !read) {
+        if (R_FAILED(stream.Read(offset - skip, buf.data(), buf.size(), std::addressof(read))) || read <= skip) {
             return;
         }
 
-        const auto chunk = std::min<u64>(read, size - offset);
-        if (!SendAll(fd, buf.data(), chunk, m_stop)) {
+        const auto chunk = std::min<u64>(read - skip, end - offset);
+        if (!SendAll(fd, buf.data() + skip, chunk, m_stop)) {
             return;
         }
 

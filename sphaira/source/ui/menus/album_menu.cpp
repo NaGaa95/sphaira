@@ -481,6 +481,9 @@ void Menu::Sort() {
 void Menu::OnLayoutChange() {
     m_index = 0;
     grid::Menu::OnLayoutChange(m_list, m_layout.Get());
+    if (!m_view.empty()) {
+        SetIndex(0);
+    }
 }
 
 void Menu::FreeEntry(Entry& e) {
@@ -710,8 +713,33 @@ void Menu::DeleteSelected() {
         return e.name.empty();
     });
 
+    // the count of each game is shown, and those with nothing left aren't.
+    for (auto& game : m_games) {
+        game.count = std::ranges::count_if(m_entries, [&game](const Entry& e) {
+            return e.file_id.application_id == game.application_id;
+        });
+    }
+    std::erase_if(m_games, [](const auto& e) {
+        return !e.count;
+    });
+    if (m_filter && !FindGame(m_filter)) {
+        m_filter = 0;
+    }
+
     // the indices in the view no longer mean anything.
+    const auto last_index = m_index;
     ApplyFilter();
+
+    // stay close to what was deleted.
+    if (!m_view.empty()) {
+        const auto index = std::min<s64>(last_index, m_view.size() - 1);
+        const auto row = m_list->GetRow();
+        const auto page = m_list->GetPage();
+        if (index >= page) {
+            m_list->SetYoff((((index - page) + row) / row) * m_list->GetMaxY());
+        }
+        SetIndex(index);
+    }
 
     App::PushErrorBox(rc, "Failed to delete one or more files"_i18n);
 }

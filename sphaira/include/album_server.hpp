@@ -76,8 +76,8 @@ private:
     void HandleAuth(int fd, std::string_view pin);
     void HandleThumbnail(int fd, const Item& item);
     // attachment asks the browser to save rather than display it.
-    void HandleFile(int fd, const Item& item, bool attachment);
-    void SendMovie(int fd, caps::MovieStream& stream, u64 size);
+    void HandleFile(int fd, const Item& item, bool attachment, std::string_view range);
+    void SendMovie(int fd, caps::MovieStream& stream, u64 offset, u64 end);
 
     auto BuildGalleryPage(size_t page) const -> std::string;
 

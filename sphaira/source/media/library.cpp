@@ -160,6 +160,23 @@ auto IsEpisodeToken(std::string_view s, int& season, int& episode) -> bool {
     return false;
 }
 
+// "E05", "Ep05".
+auto IsEpisodeNumber(std::string_view s, int& episode) -> bool {
+    const auto lower = Lower(s);
+    int e{}, n{};
+    if ((std::sscanf(lower.c_str(), "e%d%n", &e, &n) != 1 && std::sscanf(lower.c_str(), "ep%d%n", &e, &n) != 1) || n != static_cast<int>(lower.size())) {
+        return false;
+    }
+    episode = e;
+    return true;
+}
+
+// what "05" can come after.
+auto IsEpisodeWord(std::string_view s) -> bool {
+    const auto lower = Lower(s);
+    return lower == "ep" || lower == "episode" || lower == "épisode" || lower == "Épisode" || lower == "folge" || lower == "episodio";
+}
+
 auto IsSeasonFolder(std::string_view name) -> bool {
     const auto lower = Lower(name);
     int n{};
@@ -251,8 +268,8 @@ auto Parent(const std::string& path, int up) -> std::string {
             return {};
         }
         if (i == up) {
-            const auto name = p.substr(slash + 1);
-            return std::string{name.find(':') == std::string_view::npos ? name : std::string_view{}};
+            // a mount ("ums0:") has no slash before it, so it was handled above.
+            return std::string{p.substr(slash + 1)};
         }
         p = p.substr(0, slash);
     }
@@ -582,12 +599,18 @@ void LoadLocked() {
 // set when a request could not reach TMDb, the scan then stops asking. a search
 // of identify runs on its own thread, and has its own.
 thread_local bool t_offline{};
+// same, stops the requests of a search without waiting for them.
+thread_local const std::stop_token* t_stop{};
+
+auto GetStopToken() -> std::stop_token {
+    return t_stop ? *t_stop : g_stop.get_token();
+}
 
 auto TmdbGet(const std::string& path, const std::string& query) -> yyjson_doc* {
     const auto url = std::string{API_URL} + path + "?api_key=" SPHAIRA_TMDB_API_KEY + (query.empty() ? "" : "&" + query);
     const auto result = curl::Api().ToMemory(
         curl::Url{url},
-        curl::StopToken{g_stop.get_token()},
+        curl::StopToken{GetStopToken()},
         curl::Header{{"Accept", "application/json"}}
     );
     if (!result.success) {
@@ -617,7 +640,7 @@ auto GetImage(const std::string& tmdb_path, const char* size) -> std::string {
     const auto result = curl::Api().ToFile(
         curl::Url{std::string{IMAGE_URL} + size + tmdb_path},
         curl::Path{path},
-        curl::StopToken{g_stop.get_token()}
+        curl::StopToken{GetStopToken()}
     );
     if (!result.success) {
         if (!result.code) {
@@ -910,19 +933,13 @@ void Walk(fs::FsStdio& fs, const std::string& folder, int depth, FoundFiles& out
     }
 }
 
-// nothing if a folder of the library could not be opened, or the scan was
-// stopped: the library is then kept as it is.
+// nothing if the scan was stopped: the library is then kept as it is.
 auto FindFiles(const Library& lib) -> std::optional<FoundFiles> {
     fs::FsStdio fs;
     FoundFiles out;
     for (const auto& folder : lib.folders) {
-        // a folder that cannot be opened is not empty: its drive is not there,
-        // and what the library knows of it is kept until it is.
-        fs::Dir dir;
-        if (R_FAILED(fs.OpenDirectory(folder, FsDirOpenMode_ReadDirs, &dir))) {
-            return std::nullopt;
-        }
-        dir.Close();
+        // one that cannot be opened is not empty: its drive is not there, and what
+        // the library knows of it is kept until it is (see FoundFiles::failed).
         Walk(fs, folder, 0, out);
     }
     if (g_exit) {
@@ -945,21 +962,40 @@ void ApplyFiles(Library& lib, const FoundFiles& found_files) {
     for (const auto& f : files) {
         found.emplace(f.path);
     }
-    // what was in a folder that could not be read is kept.
-    for (const auto& m : lib.movies) {
-        for (const auto& folder : found_files.failed) {
-            if (m.path.starts_with(folder + "/")) {
-                found.emplace(m.path);
-            }
+    // what was in a folder that could not be read is kept, and so is what was
+    // downloaded: it plays without the server. not from a folder that isn't in the
+    // library any more.
+    fs::FsNativeSd sd;
+    const auto is_in = [](const std::string& path, const std::vector<std::string>& folders) {
+        return std::ranges::any_of(folders, [&path](const std::string& folder) {
+            return path.starts_with(folder.ends_with('/') ? folder : folder + '/');
+        });
+    };
+    // what is only kept as it was downloaded.
+    std::unordered_set<std::string> downloaded;
+    const auto keep = [&](const std::string& path, const std::string& offline) {
+        if (found.contains(path)) {
+            return;
         }
+        if (is_in(path, found_files.failed)) {
+            found.emplace(path);
+        } else if (!offline.empty() && is_in(path, lib.folders) && sd.FileExists(offline)) {
+            found.emplace(path);
+            downloaded.emplace(path);
+        }
+    };
+    // its file on the server may be another one now, such as of a better quality.
+    const auto replace = [&downloaded](auto& item, const FoundFile& f) {
+        downloaded.erase(item.path);
+        item.path = f.path;
+        item.size = f.size;
+    };
+    for (const auto& m : lib.movies) {
+        keep(m.path, m.offline);
     }
     for (const auto& show : lib.shows) {
         for (const auto& e : show.episodes) {
-            for (const auto& folder : found_files.failed) {
-                if (e.path.starts_with(folder + "/")) {
-                    found.emplace(e.path);
-                }
-            }
+            keep(e.path, e.offline);
         }
     }
 
@@ -970,10 +1006,18 @@ void ApplyFiles(Library& lib, const FoundFiles& found_files) {
             known.emplace(m.path);
         }
         for (const auto& f : files) {
-            if (known.contains(f.path)) {
+            // found more than once if a folder is inside of another one.
+            if (!known.emplace(f.path).second) {
                 continue;
             }
             const auto parsed = ParseName(f.path, Type::Movies);
+            const auto old = std::ranges::find_if(lib.movies, [&](const Movie& m) {
+                return downloaded.contains(m.path) && m.name == parsed.title && m.name_year == parsed.year;
+            });
+            if (old != lib.movies.end()) {
+                replace(*old, f);
+                continue;
+            }
             lib.movies.push_back({.path = f.path, .size = f.size, .added = now, .name = parsed.title, .name_year = parsed.year});
         }
         return;
@@ -991,7 +1035,8 @@ void ApplyFiles(Library& lib, const FoundFiles& found_files) {
         }
     }
     for (const auto& f : files) {
-        if (known.contains(f.path)) {
+        // same as above.
+        if (!known.emplace(f.path).second) {
             continue;
         }
         const auto parsed = ParseName(f.path, Type::Shows);
@@ -1000,6 +1045,13 @@ void ApplyFiles(Library& lib, const FoundFiles& found_files) {
         if (it == lib.shows.end()) {
             lib.shows.push_back({.key = key, .name = parsed.title, .name_year = parsed.year});
             it = std::prev(lib.shows.end());
+        }
+        const auto old = std::ranges::find_if(it->episodes, [&](const Episode& e) {
+            return downloaded.contains(e.path) && e.season == parsed.season && e.episode == parsed.episode;
+        });
+        if (old != it->episodes.end()) {
+            replace(*old, f);
+            continue;
         }
         it->episodes.push_back({.path = f.path, .size = f.size, .added = now, .season = parsed.season, .episode = parsed.episode});
         SortEpisodes(*it);
@@ -1514,11 +1566,14 @@ void Identify(u32 id, const std::string& key, s64 tmdb_id) {
     Publish();
 }
 
-auto Search(Type type, const std::string& query, int year, const std::string& language, const std::atomic_bool* cancel) -> std::vector<SearchResult> {
+auto Search(Type type, const std::string& query, int year, const std::string& language, std::stop_token token) -> std::vector<SearchResult> {
     std::vector<SearchResult> out;
     if (!HasKey() || query.empty()) {
         return out;
     }
+
+    t_stop = &token;
+    ON_SCOPE_EXIT(t_stop = nullptr);
 
     auto docs = SearchRaw(type, query, year, language);
     if (docs.empty()) {
@@ -1530,7 +1585,7 @@ auto Search(Type type, const std::string& query, int year, const std::string& la
     size_t i, max;
     yyjson_val* v;
     yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(docs[0]), "results"), i, max, v) {
-        if (out.size() >= 8 || (cancel && *cancel)) {
+        if (out.size() >= 8 || token.stop_requested()) {
             break;
         }
         out.push_back({
@@ -1588,6 +1643,30 @@ auto ParseName(const std::string& path, Type type) -> Parsed {
                 at = i;
                 break;
             }
+            // "S01 E02", "S01 - E02".
+            const auto lower = Lower(tokens[i]);
+            int season{}, n{};
+            if (std::sscanf(lower.c_str(), "s%d%n", &season, &n) == 1 && n == static_cast<int>(lower.size())) {
+                const auto next = i + 1 < tokens.size() && tokens[i + 1] == "-" ? i + 2 : i + 1;
+                if (next < tokens.size() && IsEpisodeNumber(tokens[next], out.episode)) {
+                    out.season = season;
+                    at = i;
+                    break;
+                }
+            }
+        }
+        // "E05", "Ep 05", "Episode 5", "Season 2 Episode 5".
+        for (size_t i = 0; i < tokens.size() && at == tokens.size(); i++) {
+            if (IsEpisodeNumber(tokens[i], out.episode)) {
+                at = i;
+            } else if (IsEpisodeWord(tokens[i]) && i + 1 < tokens.size() && std::isdigit(static_cast<unsigned char>(tokens[i + 1][0]))) {
+                out.episode = std::atoi(tokens[i + 1].c_str());
+                at = i;
+            }
+            if (at == i && i >= 2 && IsSeasonFolder(tokens[i - 2]) && std::isdigit(static_cast<unsigned char>(tokens[i - 1][0]))) {
+                out.season = std::atoi(tokens[i - 1].c_str());
+                at = i - 2;
+            }
         }
         // "Show - 05", as anime often is, or "05 - Title" in the show's folder.
         const auto is_number = [](const std::string& t) {
@@ -1608,20 +1687,21 @@ auto ParseName(const std::string& path, Type type) -> Parsed {
         }
         out.title = ParseTitle(Join(tokens, 0, at), out.year);
 
-        // the episodes of a show are often in its folder, or in a season of it.
-        if (out.title.empty()) {
-            auto folder = Parent(path, 1);
-            if (IsSeasonFolder(folder)) {
-                int season{};
-                if (out.season < 0) {
-                    if (std::sscanf(Lower(folder).c_str(), "%*[^0-9]%d", &season) == 1) {
-                        out.season = season;
-                    } else if (Lower(folder) == "specials") {
-                        out.season = 0;
-                    }
+        // the episodes of a show are often in its folder, or in a season of it: the
+        // names of these may be the only ones with the season, or the title.
+        auto folder = Parent(path, 1);
+        if (IsSeasonFolder(folder)) {
+            int season{};
+            if (out.season < 0) {
+                if (std::sscanf(Lower(folder).c_str(), "%*[^0-9]%d", &season) == 1) {
+                    out.season = season;
+                } else if (Lower(folder) == "specials") {
+                    out.season = 0;
                 }
-                folder = Parent(path, 2);
             }
+            folder = Parent(path, 2);
+        }
+        if (out.title.empty()) {
             out.title = ParseTitle(folder, out.year);
         }
         if (out.season < 0) {
