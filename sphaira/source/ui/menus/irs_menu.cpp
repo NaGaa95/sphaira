@@ -171,7 +171,7 @@ Menu::Menu(u32 flags) : MenuBase{"Irs"_i18n, flags} {
                 m_config.trimming_format = index;
                 UpdateConfig(&m_config);
             }
-        }, m_config.orig_format);
+        }, m_config.trimming_format);
 
             options->Add<SidebarEntryBool>("External Light Filter"_i18n, m_config.is_external_light_filter_enabled, [this](bool& enable){
                 m_config.is_external_light_filter_enabled = enable;

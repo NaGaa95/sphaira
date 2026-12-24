@@ -70,6 +70,8 @@ struct ProgressBox final : Widget {
     // the user chose Yes on the cancel prompt. stays set if the work finished
     // while the prompt was open, which ShouldExit() can't tell apart.
     auto WasCancelled() const -> bool;
+    // true whilst the done callback of a box that the user cancelled is called.
+    static auto IsCancelledCallback() -> bool;
 
     void AddCancelEvent(UEvent* event);
     void RemoveCancelEvent(const UEvent* event);

@@ -14,6 +14,7 @@ struct Config {
 Result ShowInternal(Config& cfg, const char* header, const char* guide, const char* initial, s64 len_min, s64 len_max) {
     SwkbdConfig c;
     R_TRY(swkbdCreate(&c, 0));
+    ON_SCOPE_EXIT(swkbdClose(&c));
     swkbdConfigMakePresetDefault(&c);
     swkbdConfigSetInitialCursorPos(&c, 1);
     swkbdConfigSetType(&c, cfg.numpad ? SwkbdType_NumPad : SwkbdType_All);

@@ -36,6 +36,12 @@ auto List::ClampY(float y, s64 count) const -> float {
 }
 
 void List::OnUpdate(Controller* controller, TouchInfo* touch, s64 index, s64 count, const TouchCallback& callback) {
+    // a swipe ended while something else was on top, or along with a button press.
+    if (m_y_prog && !touch->is_scroll && !touch->is_end) {
+        m_yoff = m_layout == Layout::GRID ? ClampY(m_yoff + m_y_prog, count) : ClampX(m_yoff + m_y_prog, count);
+        m_y_prog = 0;
+    }
+
     switch (m_layout) {
         case Layout::HOME:
             OnUpdateHome(controller, touch, index, count, callback);

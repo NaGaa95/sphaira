@@ -180,6 +180,10 @@ std::string init(long index) {
         case SetLanguage_ZHTW: lang_name = "zh-Hant"; break;
         case SetLanguage_ZHHANS: lang_name = "zh-Hans"; break;
         case SetLanguage_ZHHANT: lang_name = "zh-Hant"; break;
+        // only the console has these, they aren't in the list above.
+        case SetLanguage_FRCA: lang_name = "fr"; break;
+        case SetLanguage_ES419: lang_name = "es"; break;
+        case SetLanguage_PTBR: lang_name = "pt"; break;
         default: break;
     }
 

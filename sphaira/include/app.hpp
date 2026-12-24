@@ -84,7 +84,7 @@ public:
     static void NotifyClear(ui::NotifEntry::Side side = ui::NotifEntry::Side::RIGHT);
     static void NotifyFlashLed();
 
-    // if R_FAILED(rc), pushes error box. returns rc passed in.
+    // if R_FAILED(rc), pushes error box, unless the user cancelled it. returns rc passed in.
     static Result PushErrorBox(Result rc, const std::string& message);
     // same, with extra detail shown under the message, such as the path that failed.
     static Result PushErrorBox(Result rc, const std::string& message, const std::string& detail);

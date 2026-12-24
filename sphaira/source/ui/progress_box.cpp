@@ -12,9 +12,13 @@
 
 #include <cstring>
 #include <cmath>
+#include <utility>
 
 namespace sphaira::ui {
 namespace {
+
+// only used from the main thread, where boxes are destroyed.
+bool g_is_cancelled_callback{};
 
 void threadFunc(void* arg) {
     auto d = static_cast<ProgressBox::ThreadData*>(arg);
@@ -83,7 +87,11 @@ ProgressBox::~ProgressBox() {
     }
 
     if (m_done) {
-        m_done(m_thread_data.result);
+        // being cancelled can surface as any error, such as a failed download.
+        const auto cancelled = m_cancelled && R_FAILED(m_thread_data.result);
+        const auto old = std::exchange(g_is_cancelled_callback, cancelled);
+        m_done(cancelled ? Result_TransferCancelled : m_thread_data.result);
+        g_is_cancelled_callback = old;
     }
 
     App::SetBoostMode(false);
@@ -385,6 +393,10 @@ auto ProgressBox::ShouldExit() -> bool {
 
 auto ProgressBox::WasCancelled() const -> bool {
     return m_cancelled;
+}
+
+auto ProgressBox::IsCancelledCallback() -> bool {
+    return g_is_cancelled_callback;
 }
 
 auto ProgressBox::ShouldExitResult() -> Result {

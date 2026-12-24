@@ -476,7 +476,8 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
     const auto install_result = pbox->CopyFile(&fs, staged_nro, exe_path);
     if (R_FAILED(install_result)) {
         log_write("[UPD] install failed, restoring backup\n");
-        const auto restore_result = pbox->CopyFile(&fs, backup_nro, exe_path);
+        // not through pbox, as a cancel is what may have stopped the install.
+        const auto restore_result = fs.copy_entire_file(exe_path, backup_nro);
         if (R_FAILED(restore_result)) {
             log_write("[UPD] backup restore failed: 0x%X\n", R_VALUE(restore_result));
         }
@@ -493,7 +494,7 @@ auto InstallUpdate(ProgressBox* pbox, const std::string url, const std::string v
         : 0;
     if (R_FAILED(installed_nacp_result) || !nro_is_sphaira(installed_nacp) || installed_version != staged_version) {
         log_write("[UPD] installed update failed verification, restoring backup\n");
-        const auto restore_result = pbox->CopyFile(&fs, backup_nro, exe_path);
+        const auto restore_result = fs.copy_entire_file(exe_path, backup_nro);
         if (R_FAILED(restore_result)) {
             log_write("[UPD] backup restore failed: 0x%X\n", R_VALUE(restore_result));
         }

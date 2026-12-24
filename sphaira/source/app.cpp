@@ -883,15 +883,24 @@ void App::NotifyFlashLed() {
     }
 }
 
+namespace {
+
+// the user cancelling something isn't an error to report.
+auto IsUserCancel(Result rc) -> bool {
+    return rc == Result_TransferCancelled && ui::ProgressBox::IsCancelledCallback();
+}
+
+} // namespace
+
 Result App::PushErrorBox(Result rc, const std::string& message) {
-    if (R_FAILED(rc)) {
+    if (R_FAILED(rc) && !IsUserCancel(rc)) {
         App::Push<ui::ErrorBox>(rc, message);
     }
     return rc;
 }
 
 Result App::PushErrorBox(Result rc, const std::string& message, const std::string& detail) {
-    if (R_FAILED(rc)) {
+    if (R_FAILED(rc) && !IsUserCancel(rc)) {
         App::Push<ui::ErrorBox>(rc, message, detail);
     }
     return rc;
@@ -1372,6 +1381,7 @@ void App::Poll() {
     HidTouchScreenState state{};
     hidGetTouchScreenStates(&state, 1);
     m_touch_info.is_clicked = false;
+    m_touch_info.is_end = false;
 
 #if defined(__SWITCH2__)
     UpdateJoyConMouse(state);
@@ -1593,7 +1603,10 @@ void App::Update() {
 
         if (m_widgets.back()->ShouldPop()) {
             log_write("popping widget\n");
+            // taken off the stack before it's destroyed, as that may push another one.
+            auto widget = std::move(m_widgets.back());
             m_widgets.pop_back();
+            widget.reset();
             popped_at_least1 = true;
         } else {
             break;
@@ -3385,6 +3398,7 @@ App::~App() {
             SCOPED_TIMESTAMP("widget exit");
             ui::menu::mediaplayer::StopBackground();
             while (!m_widgets.empty()) {
+                auto widget = std::move(m_widgets.back());
                 m_widgets.pop_back();
             }
 #ifdef ENABLE_VIDEO
