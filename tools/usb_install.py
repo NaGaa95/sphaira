@@ -55,6 +55,10 @@ def file_transfer_loop(usb: Usb, file: BufferedReader, flags: int) -> None:
         # respond back with the length of the data and the crc32c.
         usb.send_result(RESULT_OK, len(buf), crc32c.crc32c(buf))
 
+        # handle zero-length read requests
+        if size == 0:
+            continue
+
         # send the data.
         usb.write(buf)
 
