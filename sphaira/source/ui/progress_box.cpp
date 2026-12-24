@@ -454,7 +454,8 @@ auto ProgressBox::CopyFile(fs::Fs* fs_src, fs::Fs* fs_dst, const fs::FsPath& src
         }, single_threaded ? thread::Mode::SingleThreaded : thread::Mode::MultiThreaded
     ));
 
-    R_SUCCEED();
+    // the copy is only done, and the source only safe to delete, if this worked.
+    return dst_file.Close();
 }
 
 auto ProgressBox::CopyFile(fs::Fs* fs, const fs::FsPath& src_path, const fs::FsPath& dst_path, bool single_threaded) -> Result {

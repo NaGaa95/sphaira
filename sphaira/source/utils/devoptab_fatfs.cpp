@@ -128,7 +128,8 @@ FIL* get_current_file(File* file) {
     auto off = file->off;
     for (u32 i = 0; i < file->file_count; i++) {
         auto fil = &file->files[i];
-        if (off <= f_size(fil)) {
+        // at the end of a part, the data goes on in the next one.
+        if (off < f_size(fil)) {
             return fil;
         }
         off -= f_size(fil);
@@ -312,8 +313,8 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
         UINT bytes_read;
         auto fil = get_current_file(file);
         if (!fil) {
-            log_write("[FATFS] failed to get fil\n");
-            return -EIO;
+            // end of the last part.
+            break;
         }
 
         if (FR_OK != f_read(fil, ptr, len, &bytes_read)) {
@@ -324,6 +325,7 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
             break;
         }
 
+        ptr += bytes_read;
         len -= bytes_read;
         file->off += bytes_read;
         total_bytes_read += bytes_read;

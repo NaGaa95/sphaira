@@ -14,6 +14,7 @@
 
 #include <cstring>
 #include <array>
+#include <charconv>
 #include <memory>
 #include <algorithm>
 
@@ -58,15 +59,24 @@ auto TruncateUtf8(std::string str, size_t len) -> std::string {
     return str;
 }
 
+// gets the id out of "name [id][v0][BASE].nsp", where the name can have brackets as well.
 void ParseId(std::string_view path, u64& id_out) {
+    constexpr size_t ID_LENGTH = 16;
     id_out = 0;
 
-    const auto start = path.find_first_of('[');
-    const auto end = path.find_first_of(']', start);
-    if (start != std::string_view::npos && end != std::string_view::npos && end > start + 1) {
-        // doesn't alloc because of SSO which is 32 bytes.
-        const std::string hex_str{path.substr(start + 1, end - start - 1)};
-        id_out = std::stoull(hex_str, nullptr, 16);
+    for (auto start = path.find('['); start != path.npos; start = path.find('[', start + 1)) {
+        const auto hex_str = path.substr(start + 1, ID_LENGTH);
+        if (hex_str.length() != ID_LENGTH || !path.substr(start + 1 + ID_LENGTH).starts_with(']')) {
+            continue;
+        }
+
+        u64 id;
+        const auto end = hex_str.data() + hex_str.length();
+        const auto [ptr, ec] = std::from_chars(hex_str.data(), end, id, 16);
+        if (ec == std::errc{} && ptr == end) {
+            id_out = id;
+            return;
+        }
     }
 }
 
@@ -116,8 +126,14 @@ private:
     Entry* FindEntry(u64 app_id);
     Result LoadMetaEntries(Entry& entry) const;
 
+    // games can be installed, updated and deleted while this is mounted.
+    void RefreshEntries();
+    void RefreshContents(Entry& entry) const;
+
 private:
     std::vector<Entry> m_entries{};
+    // nothing is refreshed while a file or folder is open, as it points to its entry.
+    u32 m_open_count{};
     keys::Keys m_keys{};
     bool m_title_init{};
     bool m_es_init{};
@@ -154,6 +170,55 @@ Result Device::LoadMetaEntries(Entry& entry) const {
     }
 
     R_SUCCEED();
+}
+
+void Device::RefreshEntries() {
+    if (m_open_count) {
+        return;
+    }
+
+    std::vector<NsApplicationRecord> records;
+    if (R_FAILED(title::ForEachApplicationRecord([&records](std::span<const NsApplicationRecord> chunk) {
+        records.insert(records.end(), chunk.begin(), chunk.end());
+    }))) {
+        log_write("[GAME] failed to list the games\n");
+        return;
+    }
+
+    title::PushAsync(records);
+
+    std::vector<Entry> entries;
+    entries.reserve(records.size());
+    for (const auto& e : records) {
+        const auto it = std::ranges::find_if(m_entries, [&e](const auto& entry) {
+            return entry.app_id == e.application_id;
+        });
+        if (it != m_entries.end()) {
+            entries.emplace_back(std::move(*it));
+        } else {
+            entries.emplace_back(game::Entry{e.application_id, e.last_event});
+        }
+    }
+    m_entries = std::move(entries);
+}
+
+void Device::RefreshContents(Entry& entry) const {
+    if (m_open_count || entry.contents.empty()) {
+        return;
+    }
+
+    title::MetaEntries entry_status{};
+    if (R_FAILED(title::GetMetaEntries(entry.app_id, entry_status, title::ContentFlag_All))) {
+        return;
+    }
+
+    const auto is_same = std::ranges::equal(entry_status, entry.contents, [](const auto& status, const auto& content) {
+        return !std::memcmp(&status, &content.status, sizeof(status));
+    });
+    if (!is_same) {
+        entry.contents.clear();
+        LoadMetaEntries(entry);
+    }
 }
 
 game::NspEntry* Device::FindNspFromEntry(Entry& entry, u64 id) const {
@@ -244,17 +309,7 @@ bool Device::Mount() {
         keys::parse_keys(m_keys, true);
     }
 
-    if (m_entries.empty()) {
-        m_entries.reserve(1000);
-
-        title::ForEachApplicationRecord([this](std::span<const NsApplicationRecord> records) {
-            title::PushAsync(records);
-
-            for (const auto& e : records) {
-                m_entries.emplace_back(game::Entry{e.application_id, e.last_event});
-            }
-        });
-    }
+    RefreshEntries();
 
     log_write("[GAME] mounted with %zu entries\n", m_entries.size());
     m_mounted = true;
@@ -286,12 +341,14 @@ int Device::devoptab_open(void *fileStruct, const char *path, int flags, int mod
     }
 
     file->nsp = nsp;
+    m_open_count++;
     return 0;
 }
 
 int Device::devoptab_close(void *fd) {
     auto file = static_cast<File*>(fd);
     std::memset(file, 0, sizeof(*file));
+    m_open_count--;
 
     return 0;
 }
@@ -342,6 +399,8 @@ int Device::devoptab_diropen(void* fd, const char *path) {
     auto dir = static_cast<Dir*>(fd);
 
     if (!std::strcmp(path, "/")) {
+        RefreshEntries();
+        m_open_count++;
         return 0;
     } else {
         u64 app_id{}, id{};
@@ -358,7 +417,9 @@ int Device::devoptab_diropen(void* fd, const char *path) {
             return -ENOENT;
         }
 
+        RefreshContents(*entry);
         dir->entry = entry;
+        m_open_count++;
         return 0;
     }
 }
@@ -446,6 +507,7 @@ int Device::devoptab_dirnext(void* fd, char *filename, struct stat *filestat) {
 int Device::devoptab_dirclose(void* fd) {
     auto dir = static_cast<Dir*>(fd);
     std::memset(dir, 0, sizeof(*dir));
+    m_open_count--;
 
     return 0;
 }

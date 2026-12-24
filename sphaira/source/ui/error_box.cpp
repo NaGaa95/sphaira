@@ -204,6 +204,7 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_PluginFailedToDownload: return "SphairaError_PluginFailedToDownload";
         case Result_TextFileTooLarge: return "SphairaError_TextFileTooLarge";
         case Result_EsTicketNotFound: return "SphairaError_EsTicketNotFound";
+        case Result_TransferSourceEndedEarly: return "SphairaError_TransferSourceEndedEarly";
     }
 
     return "";

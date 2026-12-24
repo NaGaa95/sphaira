@@ -400,6 +400,11 @@ auto IsSamePath(std::string_view a, std::string_view b) -> bool {
     return a.length() == b.length() && !strncasecmp(a.data(), b.data(), a.length());
 }
 
+// on a server, two files can have names that only differ by their case.
+auto IsSameFile(fs::Fs* fs, const fs::FsPath& a, const fs::FsPath& b) -> bool {
+    return fs->IsNative() ? a == b : !std::strcmp(a, b);
+}
+
 auto IsExtension(std::string_view ext1, std::string_view ext2) -> bool {
     return ext1.length() == ext2.length() && !strncasecmp(ext1.data(), ext2.data(), ext1.length());
 }
@@ -420,6 +425,10 @@ void SignalChange() {
 FsView::FsView(Base* menu, const std::shared_ptr<fs::Fs>& fs, const fs::FsPath& path, const FsEntry& entry, ViewSide side) : m_menu{menu}, m_side{side} {
     this->SetActions(
         std::make_pair(Button::L2, Action{[this](){
+            if (m_entries_current.empty()) {
+                return;
+            }
+
             if (!m_menu->m_selected.Empty()) {
                 m_menu->ResetSelection();
             }
@@ -1077,7 +1086,7 @@ void FsView::UnzipFiles(fs::FsPath dir_path) {
             App::Notify("Extract success!"_i18n);
         }
 
-        Scan(m_path);
+        SortAndFindLastFile(true);
         log_write("did extract\n");
     });
 }
@@ -1087,36 +1096,34 @@ void FsView::ZipFiles(fs::FsPath zip_out) {
 
     // set to current path.
     if (zip_out.empty()) {
-        if (std::size(targets) == 1) {
-            const auto name = targets[0].name;
-            const auto ext = std::strrchr(targets[0].name, '.');
-            fs::FsPath file_path;
-            if (!ext) {
-                std::snprintf(file_path, sizeof(file_path), "%s.zip", name);
-            } else {
-                std::snprintf(file_path, sizeof(file_path), "%.*s.zip", (int)(ext - name), name);
-            }
-            zip_out = fs::AppendPath(m_path, file_path);
-            log_write("zip out: %s name: %s file_path: %s\n", zip_out.s, name, file_path.s);
-        } else {
-            // loop until we find an unused file name.
-            for (u64 i = 0; ; i++) {
-                fs::FsPath file_path = "Archive.zip";
-                if (i) {
-                    std::snprintf(file_path, sizeof(file_path), "Archive (%zu).zip", i);
-                }
+        zip_out = m_path;
+    }
 
-                zip_out = fs::AppendPath(m_path, file_path);
-                if (!m_fs->FileExists(zip_out)) {
-                    break;
-                }
+    std::string base;
+    if (zip_out.ends_with("/") || m_fs->DirExists(zip_out)) {
+        // only a folder was given, so name the zip after what is in it.
+        std::string_view name = "Archive";
+        if (std::size(targets) == 1) {
+            name = targets[0].name;
+            if (const auto ext = name.rfind('.'); targets[0].IsFile() && ext && ext != name.npos) {
+                name = name.substr(0, ext);
             }
         }
+        base = fs::AppendPath(zip_out, name).toString();
     } else {
-        if (!std::string_view(zip_out).ends_with(".zip")) {
-            zip_out += ".zip";
+        base = zip_out.toString();
+        if (base.ends_with(".zip")) {
+            base.resize(base.length() - std::strlen(".zip"));
         }
     }
+
+    // find an unused file name. a file already there is never written over, it could
+    // even be the one that is being compressed.
+    zip_out = base + ".zip";
+    for (u64 i = 1; m_fs->FileExists(zip_out); i++) {
+        zip_out = base + " (" + std::to_string(i) + ").zip";
+    }
+    log_write("zip out: %s\n", zip_out.s);
 
     App::Push<ui::ProgressBox>(0, "Compressing "_i18n, "", [this, zip_out, targets](auto pbox) -> Result {
         const auto t = std::time(NULL);
@@ -1137,9 +1144,13 @@ void FsView::ZipFiles(fs::FsPath zip_out) {
 
         auto zfile = zipOpen2_64(zip_out, APPEND_STATUS_CREATE, nullptr, &file_func);
         R_UNLESS(zfile, Result_ZipOpen2_64);
-        ON_SCOPE_EXIT(zipClose(zfile, "sphaira v" APP_DISPLAY_VERSION));
 
-        const auto zip_add = [&](const fs::FsPath& file_path) -> Result {
+        const auto zip_add = [&](const fs::FsPath& file_path, s64 size) -> Result {
+            // the zip may be inside of the folder that is being compressed.
+            if (file_path == zip_out) {
+                R_SUCCEED();
+            }
+
             // the file name needs to be relative to the current directory.
             const char* file_name_in_zip = file_path.s + std::strlen(m_path);
 
@@ -1155,34 +1166,61 @@ void FsView::ZipFiles(fs::FsPath zip_out) {
 
             pbox->NewTransfer(file_name_in_zip);
 
-            if (ZIP_OK != zipOpenNewFileInZip(zfile, file_name_in_zip, &zip_info, NULL, 0, NULL, 0, NULL, Z_DEFLATED, Z_DEFAULT_COMPRESSION)) {
+            // the size isn't known when listing the files of a mount.
+            if (!m_fs->IsNative()) {
+                fs::File f;
+                R_TRY(m_fs->OpenFile(file_path, FsOpenMode_Read, &f));
+                R_TRY(f.GetSize(&size));
+            }
+
+            // the sizes of files of 4GB or more need more room.
+            const auto zip64 = size >= UINT32_MAX;
+            if (ZIP_OK != zipOpenNewFileInZip64(zfile, file_name_in_zip, &zip_info, NULL, 0, NULL, 0, NULL, Z_DEFLATED, Z_DEFAULT_COMPRESSION, zip64)) {
                 log_write("failed to add zip for %s\n", file_path.s);
                 R_THROW(Result_ZipOpenNewFileInZip);
             }
-            ON_SCOPE_EXIT(zipCloseFileInZip(zfile));
 
-            return thread::TransferZip(pbox, zfile, m_fs.get(), file_path, nullptr, is_hdd_fs ? thread::Mode::SingleThreaded : thread::Mode::SingleThreadedIfSmaller);
+            // the end of the file is only written when it is closed.
+            const auto rc = thread::TransferZip(pbox, zfile, m_fs.get(), file_path, nullptr, is_hdd_fs ? thread::Mode::SingleThreaded : thread::Mode::SingleThreadedIfSmaller);
+            const auto close_result = zipCloseFileInZip(zfile);
+            R_TRY(rc);
+            R_UNLESS(ZIP_OK == close_result, Result_ZipWriteInFileInZip);
+            R_SUCCEED();
         };
 
-        for (auto& e : targets) {
-            pbox->SetTitle(e.GetName());
-            if (e.IsFile()) {
-                const auto file_path = GetNewPath(e);
-                R_TRY(zip_add(file_path));
-            } else {
-                FsDirCollections collections;
-                get_collections(GetNewPath(e), e.name, collections);
+        const auto zip_all = [&]() -> Result {
+            for (auto& e : targets) {
+                pbox->SetTitle(e.GetName());
+                if (e.IsFile()) {
+                    R_TRY(zip_add(GetNewPath(e), e.file_size));
+                } else {
+                    FsDirCollections collections;
+                    R_TRY(get_collections(GetNewPath(e), e.name, collections, true));
 
-                for (const auto& collection : collections) {
-                    for (const auto& file : collection.files) {
-                        const auto file_path = fs::AppendPath(collection.path, file.name);
-                        R_TRY(zip_add(file_path));
+                    for (const auto& collection : collections) {
+                        for (const auto& file : collection.files) {
+                            R_TRY(zip_add(fs::AppendPath(collection.path, file.name), file.file_size));
+                        }
                     }
                 }
             }
+
+            R_SUCCEED();
+        };
+
+        // the zip can't be read without the list of its files, written on close.
+        auto rc = zip_all();
+        const auto close_result = zipClose(zfile, "sphaira v" APP_DISPLAY_VERSION);
+        if (R_SUCCEEDED(rc) && ZIP_OK != close_result) {
+            rc = Result_ZipWriteInFileInZip;
         }
 
-        R_SUCCEED();
+        // don't leave half a zip behind.
+        if (R_FAILED(rc)) {
+            m_fs->DeleteFile(zip_out);
+        }
+
+        return rc;
     }, [this](Result rc){
         App::PushErrorBox(rc, "Compress failed!"_i18n);
 
@@ -1190,7 +1228,7 @@ void FsView::ZipFiles(fs::FsPath zip_out) {
             App::Notify("Compress success!"_i18n);
         }
 
-        Scan(m_path);
+        SortAndFindLastFile(true);
         log_write("did compress\n");
     });
 }
@@ -1205,7 +1243,8 @@ auto FsView::Scan(fs::FsPath new_path, bool is_walk_up) -> Result {
     }
 
     log_write("new scan path: %s\n", new_path.s);
-    if (!is_walk_up && !m_path.empty() && !m_entries_current.empty()) {
+    // not when the same folder is only listed again, as there is no going back from that.
+    if (!is_walk_up && !m_path.empty() && !m_entries_current.empty() && !(new_path == m_path)) {
         const LastFile f(GetEntry().name, m_index, m_list->GetYoff(), m_entries_current.size());
         m_previous_highlighted_file.emplace_back(f);
     }
@@ -1371,29 +1410,33 @@ void FsView::SortAndFindLastFile(bool scan) {
 void FsView::SetIndexFromLastFile(const LastFile& last_file) {
     SetIndex(0);
 
-    s64 index = -1;
+    if (m_entries_current.empty()) {
+        return;
+    }
+
+    // stay close to where it was if it's gone, such as after it was deleted.
+    s64 index = std::clamp<s64>(last_file.index, 0, m_entries_current.size() - 1);
     for (u64 i = 0; i < m_entries_current.size(); i++) {
         if (last_file.name == GetEntry(i).name) {
             index = i;
             break;
         }
     }
-    if (index >= 0) {
-        if (index == last_file.index && m_entries_current.size() == last_file.entries_count) {
-            m_list->SetYoff(last_file.offset);
-            log_write("index is the same as last time\n");
+
+    if (index == last_file.index && m_entries_current.size() == last_file.entries_count) {
+        m_list->SetYoff(last_file.offset);
+        log_write("index is the same as last time\n");
+    } else {
+        // file position changed!
+        log_write("file position changed\n");
+        // guesstimate where the position is
+        if (index >= 8) {
+            m_list->SetYoff(((index - 8) + 1) * m_list->GetMaxY());
         } else {
-            // file position changed!
-            log_write("file position changed\n");
-            // guesstimate where the position is
-            if (index >= 8) {
-                m_list->SetYoff(((index - 8) + 1) * m_list->GetMaxY());
-            } else {
-                m_list->SetYoff(0);
-            }
+            m_list->SetYoff(0);
         }
-        SetIndex(index);
     }
+    SetIndex(index);
 }
 
 void FsView::OnDeleteCallback() {
@@ -1465,14 +1508,16 @@ void FsView::OnPasteCallback() {
     // check if we only have 1 file / folder and is cut (rename)
     if (m_menu->m_selected.SameFs(this) && m_menu->m_selected.m_files.size() == 1 && m_menu->m_selected.m_type == SelectedType::Cut) {
         const auto& entry = m_menu->m_selected.m_files[0];
-        const auto full_path = GetNewPath(m_menu->m_selected.m_path, entry.name);
+        const auto src_path = GetNewPath(m_menu->m_selected.m_path, entry.name);
+        const auto dst_path = GetNewPath(entry);
 
-        if (entry.IsDir()) {
-            m_fs->RenameDirectory(full_path, GetNewPath(entry));
-        } else {
-            m_fs->RenameFile(full_path, GetNewPath(entry));
+        // pasting it where it already is does nothing.
+        Result rc{};
+        if (!IsSameFile(m_fs.get(), src_path, dst_path)) {
+            rc = entry.IsDir() ? m_fs->RenameDirectory(src_path, dst_path) : m_fs->RenameFile(src_path, dst_path);
         }
 
+        App::PushErrorBox(rc, "Failed to paste one or more files"_i18n);
         m_menu->RefreshViews();
     } else {
         App::Push<ProgressBox>(0, "Pasting"_i18n, "", [this](auto pbox) -> Result {
@@ -1481,6 +1526,7 @@ void FsView::OnPasteCallback() {
             const auto is_same_fs = selected.SameFs(this);
 
             if (selected.SameFs(this) && selected.m_type == SelectedType::Cut) {
+                Result result{};
                 for (const auto& p : selected.m_files) {
                     pbox->Yield();
                     R_TRY(pbox->ShouldExitResult());
@@ -1488,15 +1534,22 @@ void FsView::OnPasteCallback() {
                     const auto src_path = GetNewPath(selected.m_path, p.name);
                     const auto dst_path = GetNewPath(m_path, p.name);
 
+                    // pasting it where it already is does nothing.
+                    if (IsSameFile(m_fs.get(), src_path, dst_path)) {
+                        continue;
+                    }
+
                     pbox->SetTitle(p.name);
                     pbox->NewTransfer(i18n::Reorder("Pasting ", src_path));
 
-                    if (p.IsDir()) {
-                        m_fs->RenameDirectory(src_path, dst_path);
-                    } else {
-                        m_fs->RenameFile(src_path, dst_path);
+                    // one that can't be moved, such as if there is already a file of
+                    // that name, doesn't stop the others.
+                    const auto rc = p.IsDir() ? m_fs->RenameDirectory(src_path, dst_path) : m_fs->RenameFile(src_path, dst_path);
+                    if (R_FAILED(rc) && R_SUCCEEDED(result)) {
+                        result = rc;
                     }
                 }
+                R_TRY(result);
             } else {
                 FsDirCollections collections;
 
@@ -1536,6 +1589,11 @@ void FsView::OnPasteCallback() {
                     const auto src_path = GetNewPath(selected.m_path, p.name);
                     const auto dst_path = GetNewPath(p);
 
+                    // copying a file over itself would destroy it on some servers.
+                    if (is_same_fs && IsSameFile(m_fs.get(), src_path, dst_path)) {
+                        continue;
+                    }
+
                     if (p.IsDir()) {
                         pbox->SetTitle(p.name);
                         pbox->NewTransfer(i18n::Reorder("Creating ", dst_path));
@@ -1570,6 +1628,11 @@ void FsView::OnPasteCallback() {
 
                         const auto src_path = GetNewPath(c.path, p.name);
                         const auto dst_path = GetNewPath(base_dst_path, p.name);
+
+                        // same as above.
+                        if (is_same_fs && IsSameFile(m_fs.get(), src_path, dst_path)) {
+                            continue;
+                        }
 
                         pbox->SetTitle(p.name);
                         pbox->NewTransfer(i18n::Reorder("Copying ", src_path));
@@ -1774,7 +1837,10 @@ void FsView::SetFs(const std::shared_ptr<fs::Fs>& fs, const fs::FsPath& new_path
     m_entries_index_search.clear();
     m_entries_current = {};
     m_previous_highlighted_file.clear();
-    m_menu->m_selected.Reset();
+    // files selected in the other view (split screen) can still be pasted here.
+    if (m_menu->m_selected.m_view == this) {
+        m_menu->m_selected.Reset();
+    }
     m_selected_count = 0;
     m_fs_entry = new_entry;
     m_fs = fs;
@@ -1927,7 +1993,7 @@ void FsView::DisplayOptions() {
                 }
 
                 if (R_SUCCEEDED(rc)) {
-                    Scan(m_path);
+                    SortAndFindLastFile(true);
                 } else {
                     const auto msg = std::string("Failed to rename file: ") + entry.name;
                     App::PushErrorBox(rc, msg);
@@ -1971,7 +2037,7 @@ void FsView::DisplayOptions() {
                 auto entry = options->Add<SidebarEntryCallback>("Install"_i18n, [this](){
                     InstallFiles();
                 });
-                entry->Depends(App::GetInstallEnable, i18n::get(App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
+                entry->Depends(App::GetInstallEnable, i18n::get("enable_install_info", App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
             }
         }
 
@@ -1980,7 +2046,7 @@ void FsView::DisplayOptions() {
                 auto entry = options->Add<SidebarEntryCallback>("Install Forwarder"_i18n, [this](){;
                     InstallForwarder();
                 });
-                entry->Depends(App::GetInstallEnable, i18n::get(App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
+                entry->Depends(App::GetInstallEnable, i18n::get("enable_install_info", App::INSTALL_DEPENDS_STR), App::ShowEnableInstallPrompt);
             }
         }
     }
@@ -2088,11 +2154,11 @@ void FsView::DisplayAdvancedOptions() {
                 }
 
                 m_fs->CreateDirectoryRecursivelyWithPath(full_path);
-                if (R_SUCCEEDED(m_fs->CreateFile(full_path, 0, 0))) {
+                if (const auto rc = m_fs->CreateFile(full_path, 0, 0); R_SUCCEEDED(rc)) {
                     log_write("created file: %s\n", full_path.s);
-                    Scan(m_path);
+                    SortAndFindLastFile(true);
                 } else {
-                    log_write("failed to create file: %s\n", full_path.s);
+                    App::PushErrorBox(rc, "Create File"_i18n);
                 }
             }
         });
@@ -2110,11 +2176,11 @@ void FsView::DisplayAdvancedOptions() {
                     full_path = fs::AppendPath(m_path, out);
                 }
 
-                if (R_SUCCEEDED(m_fs->CreateDirectoryRecursively(full_path))) {
+                if (const auto rc = m_fs->CreateDirectoryRecursively(full_path); R_SUCCEEDED(rc)) {
                     log_write("created dir: %s\n", full_path.s);
-                    Scan(m_path);
+                    SortAndFindLastFile(true);
                 } else {
-                    log_write("failed to create dir: %s\n", full_path.s);
+                    App::PushErrorBox(rc, "Folder create failed!"_i18n);
                 }
             }
         });
@@ -2469,10 +2535,10 @@ void Base::RefreshViews() {
     ResetSelection();
 
     if (IsSplitScreen()) {
-        view_left->Scan(view_left->m_path);
-        view_right->Scan(view_right->m_path);
+        view_left->SortAndFindLastFile(true);
+        view_right->SortAndFindLastFile(true);
     } else {
-        view->Scan(view->m_path);
+        view->SortAndFindLastFile(true);
     }
 }
 

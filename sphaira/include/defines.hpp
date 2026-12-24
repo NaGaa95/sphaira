@@ -733,6 +733,10 @@ enum class SphairaResult : Result {
     TextFileTooLarge,
 
     EsTicketNotFound,
+
+    // the file being read ended before the size it was said to have, such as when
+    // the connection to a network drive drops.
+    TransferSourceEndedEarly,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -916,6 +920,7 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(PluginFailedToDownload),
     MAKE_SPHAIRA_RESULT_ENUM(TextFileTooLarge),
     MAKE_SPHAIRA_RESULT_ENUM(EsTicketNotFound),
+    MAKE_SPHAIRA_RESULT_ENUM(TransferSourceEndedEarly),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

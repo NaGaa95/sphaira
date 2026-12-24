@@ -246,7 +246,9 @@ struct File {
     Result Write(s64 off, const void* buf, u64 write_size, u32 option);
     Result SetSize(s64 sz);
     Result GetSize(s64* out);
-    void Close();
+    // the end of what was written may only be stored here (network, saves), so check
+    // the result where that matters. the destructor closes it as well.
+    Result Close();
 
     fs::Fs* m_fs{};
     FsFile m_native{};

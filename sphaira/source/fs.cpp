@@ -73,7 +73,8 @@ constexpr std::string_view READONLY_FILES[]{
 
 bool is_read_only_root(std::string_view path) {
     for (auto p : READONLY_ROOT_FOLDERS) {
-        if (path.starts_with(p)) {
+        // the folder and what is in it, but not others such as "/backups".
+        if (path.starts_with(p) && (path.length() == p.length() || path[p.length()] == '/')) {
             return true;
         }
     }
@@ -323,11 +324,12 @@ Result CreateFile(const FsPathReal& path, u64 size, u32 option, bool ignore_read
         R_TRY(fsdevGetLastResult());
         return Result_FsStdioFailedToCreate;
     }
-    ON_SCOPE_EXIT(close(fd));
 
-    if (size) {
-        R_UNLESS(!ftruncate(fd, size), Result_FsStdioFailedToTruncate);
-    }
+    // on a network drive, an empty file is only made once it is closed.
+    const auto truncated = !size || !ftruncate(fd, size);
+    const auto closed = !close(fd);
+    R_UNLESS(truncated, Result_FsStdioFailedToTruncate);
+    R_UNLESS(closed, Result_FsStdioFailedToCreate);
 
     R_SUCCEED();
 }
@@ -378,25 +380,37 @@ Result DeleteDirectory(const FsPathReal& path, bool ignore_read_only) {
     R_SUCCEED();
 }
 
-// ftw / ntfw isn't found by linker...
 Result DeleteDirectoryRecursively(const FsPath& path, bool ignore_read_only) {
     R_UNLESS(ignore_read_only || !is_read_only(path), Result_FsReadOnly);
 
-    #if 0
-    // const auto unlink_cb = [](const char *fpath, const struct stat *sb, int typeflag, struct FTW *ftwbuf) -> int {
-    const auto unlink_cb = [](const char *fpath, const struct stat *sb, int typeflag) -> int {
-        return remove(fpath);
-    };
-    // todo: check for reasonable max fd limit
-    // if (nftw(path, unlink_cb, 16, FTW_DEPTH)) {
-    if (ftw(path, unlink_cb, 16)) {
-        R_TRY(fsdevGetLastResult());
-        return Result_FsUnknownStdioError;
+    // fully listed before anything in it is deleted.
+    std::vector<std::pair<std::string, bool>> entries;
+    {
+        auto dir = opendir(path);
+        if (!dir) {
+            R_TRY(fsdevGetLastResult());
+            return Result_FsStdioFailedToOpenDirectory;
+        }
+        ON_SCOPE_EXIT(closedir(dir));
+
+        while (auto d = readdir(dir)) {
+            if (std::strcmp(d->d_name, ".") && std::strcmp(d->d_name, "..")) {
+                entries.emplace_back(d->d_name, d->d_type == DT_DIR);
+            }
+        }
     }
-    R_SUCCEED();
-    #else
-    R_THROW(0xFFFF);
-    #endif
+
+    for (const auto& [name, is_dir] : entries) {
+        // use heap as to not explode the stack
+        const auto full_path = std::make_unique<FsPath>(AppendPath(path, name));
+        if (is_dir) {
+            R_TRY(DeleteDirectoryRecursively(*full_path, ignore_read_only));
+        } else {
+            R_TRY(DeleteFile(*full_path, ignore_read_only));
+        }
+    }
+
+    return DeleteDirectory(path, ignore_read_only);
 }
 
 Result RenameFile(const FsPathReal& src, const FsPathReal& dst, bool ignore_read_only) {
@@ -589,26 +603,27 @@ Result File::GetSize(s64* out) {
     R_SUCCEED();
 }
 
-void File::Close() {
-    if (!m_fs) {
-        return;
-    }
+Result File::Close() {
+    R_UNLESS(m_fs, 0x0);
 
     if (m_fs->IsNative()) {
         if (serviceIsActive(&m_native.s)) {
             fsFileClose(&m_native);
-            if (m_mode & FsOpenMode_Write) {
-                m_fs->Commit();
-            }
             m_native = {};
+            if (m_mode & FsOpenMode_Write) {
+                R_TRY(m_fs->Commit());
+            }
         }
     } else {
         if (m_stdio) {
             log_write("[FS] closing stdio file\n");
-            std::fclose(m_stdio);
+            const auto result = std::fclose(m_stdio);
             m_stdio = {};
+            R_UNLESS(!result, Result_FsStdioFailedToWrite);
         }
     }
+
+    R_SUCCEED();
 }
 
 Result OpenDirectory(fs::Fs* fs, const FsPathReal& path, u32 mode, Dir* d) {

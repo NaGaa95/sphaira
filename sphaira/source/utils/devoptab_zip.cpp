@@ -17,12 +17,14 @@ namespace {
 
 #define LOCAL_HEADER_SIG 0x4034B50
 #define FILE_HEADER_SIG 0x2014B50
-#define DATA_DESCRIPTOR_SIG 0x8074B50
 #define END_RECORD_SIG 0x6054B50
+
+// compressed files can only be inflated in order, so to seek, everything up to
+// there is inflated again. more than this would take too long.
+constexpr s64 MAX_INFLATE_SKIP = 1024 * 1024 * 64;
 
 enum mmz_Flag {
     mmz_Flag_Encrypted = 1 << 0,
-    mmz_Flag_DataDescriptor = 1 << 3,
     mmz_Flag_StrongEncrypted = 1 << 6,
 };
 
@@ -46,15 +48,6 @@ typedef struct mmz_LocalHeader {
     uint16_t filename_len;
     uint16_t extrafield_len;
 } mmz_LocalHeader;
-#pragma pack(pop)
-
-#pragma pack(push,1)
-typedef struct mmz_DataDescriptor {
-    uint32_t sig;
-    uint32_t crc32;
-    uint32_t compressed_size;
-    uint32_t uncompressed_size;
-} mmz_DataDescriptor;
 #pragma pack(pop)
 
 // 46 bytes (0x2E)
@@ -117,6 +110,7 @@ struct Zfile {
     Bytef* buffer; // buffer that compressed data is read into.
     size_t buffer_size; // size of the above buffer.
     size_t compressed_off; // offset of the compressed file.
+    size_t inflated_off; // offset of the inflated file.
 };
 
 struct File {
@@ -207,6 +201,9 @@ private:
     int devoptab_dirclose(void* fd) override;
     int devoptab_lstat(const char *path, struct stat *st) override;
 
+    // inflates the next len bytes, less at the end of the file.
+    ssize_t inflate_data(File* file, void* data, size_t len);
+
 private:
     std::unique_ptr<common::LruBufferedData> source;
     const DirectoryEntry root;
@@ -240,21 +237,9 @@ int Device::devoptab_open(void *fileStruct, const char *path, int flags, int mod
         return -ENOENT;
     }
 
+    // the sizes are those of the central directory. the local header has none if
+    // there is a data descriptor (zips made as a stream), which is after the data.
     offset += sizeof(local_hdr) + local_hdr.filename_len + local_hdr.extrafield_len;
-
-    // todo: does a decs take prio over file header?
-    if (local_hdr.flags & mmz_Flag_DataDescriptor) {
-        mmz_DataDescriptor data_desc{};
-        if (R_FAILED(this->source->Read2(&data_desc, offset, sizeof(data_desc)))) {
-            return -ENOENT;
-        }
-
-        if (data_desc.sig != DATA_DESCRIPTOR_SIG) {
-            return -ENOENT;
-        }
-
-        offset += sizeof(data_desc);
-    }
 
     if (entry->compression_type == mmz_Compression_Deflate) {
         auto& zfile = file->zfile;
@@ -291,6 +276,41 @@ int Device::devoptab_close(void *fd) {
     return 0;
 }
 
+ssize_t Device::inflate_data(File* file, void* data, size_t len) {
+    auto& zfile = file->zfile;
+    zfile.z.next_out = (Bytef*)data;
+    zfile.z.avail_out = len;
+
+    // run until we have inflated enough data.
+    while (zfile.z.avail_out) {
+        // check if we need to fetch more data.
+        if (!zfile.z.avail_in) {
+            const auto clen = std::min<size_t>(zfile.buffer_size, file->entry->compressed_size - zfile.compressed_off);
+            if (clen && R_FAILED(this->source->Read2(zfile.buffer, file->data_off + zfile.compressed_off, clen))) {
+                return -EIO;
+            }
+
+            zfile.compressed_off += clen;
+            zfile.z.next_in = zfile.buffer;
+            zfile.z.avail_in = clen;
+        }
+
+        const auto rc = inflate(&zfile.z, Z_SYNC_FLUSH);
+        if (rc == Z_STREAM_END) {
+            break;
+        }
+
+        if (rc != Z_OK) {
+            log_write("[ZLIB] failed to inflate: %d %s\n", rc, zfile.z.msg);
+            return -EIO;
+        }
+    }
+
+    len -= zfile.z.avail_out;
+    zfile.inflated_off += len;
+    return len;
+}
+
 ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
     auto file = static_cast<File*>(fd);
     len = std::min(len, file->entry->uncompressed_size - file->off);
@@ -305,33 +325,33 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
         }
     } else if (file->entry->compression_type == mmz_Compression_Deflate) {
         auto& zfile = file->zfile;
-        zfile.z.next_out = (Bytef*)ptr;
-        zfile.z.avail_out = len;
 
-        // run until we have inflated enough data.
-        while (zfile.z.avail_out) {
-            // check if we need to fetch more data.
-            if (!zfile.z.next_in || !zfile.z.avail_in) {
-                const auto clen = std::min(zfile.buffer_size, file->entry->compressed_size - zfile.compressed_off);
-                if (R_FAILED(this->source->Read2(zfile.buffer, file->data_off + zfile.compressed_off, clen))) {
-                    return -ENOENT;
-                }
+        // the data was already inflated, so start again.
+        if (file->off < zfile.inflated_off) {
+            inflateReset(&zfile.z);
+            zfile.z.next_in = nullptr;
+            zfile.z.avail_in = 0;
+            zfile.compressed_off = 0;
+            zfile.inflated_off = 0;
+        }
 
-                zfile.compressed_off += clen;
-                zfile.z.next_in = zfile.buffer;
-                zfile.z.avail_in = clen;
-            }
-
-            const auto rc = inflate(&zfile.z, Z_SYNC_FLUSH);
-            if (Z_OK != rc) {
-                if (Z_STREAM_END == rc) {
-                    len -= zfile.z.avail_out;
-                } else {
-                    log_write("[ZLIB] failed to inflate: %d %s\n", rc, zfile.z.msg);
-                    return -ENOENT;
+        // skip what is before the data.
+        if (file->off > zfile.inflated_off) {
+            std::vector<u8> skip(1024 * 64);
+            while (file->off > zfile.inflated_off) {
+                const auto ret = inflate_data(file, skip.data(), std::min(skip.size(), file->off - zfile.inflated_off));
+                if (ret <= 0) {
+                    return -EIO;
                 }
             }
         }
+
+        const auto ret = inflate_data(file, ptr, len);
+        if (ret < 0) {
+            return ret;
+        }
+
+        len = ret;
     }
 
     file->off += len;
@@ -340,36 +360,27 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
 
 ssize_t Device::devoptab_seek(void *fd, off_t pos, int dir) {
     auto file = static_cast<File*>(fd);
+    const s64 size = file->entry->uncompressed_size;
 
-    // seek like normal.
-    if (file->entry->compression_type == mmz_Compression_None) {
-        if (dir == SEEK_CUR) {
-            pos += file->off;
-        } else if (dir == SEEK_END) {
-            pos = file->entry->uncompressed_size;
-        }
-    } else if (file->entry->compression_type == mmz_Compression_Deflate) {
-        // limited seek options.
-        // todo: support seeking to end and then back to orig position.
-        if (dir == SEEK_SET) {
-            if (pos == 0) {
-                inflateReset(&file->zfile.z);
-            } else if (pos != file->off) {
-                // seeking to the end is fine as it may be used to calc size.
-                if (pos != file->entry->uncompressed_size) {
-                    // random access seek is not supported.
-                    pos = file->off;
-                }
-            }
-        } else if (dir == SEEK_CUR) {
-            // random access seek is not supported.
-            pos = file->off;
-        } else if (dir == SEEK_END) {
-            pos = file->entry->uncompressed_size;
+    if (dir == SEEK_CUR) {
+        pos += file->off;
+    } else if (dir == SEEK_END) {
+        pos = size;
+    }
+
+    pos = std::clamp<s64>(pos, 0, size);
+
+    // the end is always fine, as it is used to get the size.
+    if (file->entry->compression_type == mmz_Compression_Deflate && pos != size) {
+        const s64 inflated_off = file->zfile.inflated_off;
+        const s64 skip = pos >= inflated_off ? pos - inflated_off : pos;
+        if (skip > MAX_INFLATE_SKIP) {
+            log_write("[ZIP] seek is too far: %zd\n", skip);
+            return file->off;
         }
     }
 
-    return file->off = std::clamp<u64>(pos, 0, file->entry->uncompressed_size);
+    return file->off = pos;
 }
 
 int Device::devoptab_fstat(void *fd, struct stat *st) {
@@ -456,43 +467,43 @@ auto BuildPath(const std::string& path) -> std::string {
     return "/" + path;
 }
 
-void Parse(const FileTableEntries& entries, u32& index, DirectoryEntry& out) {
-    for (; index < entries.size(); index++) {
-        const auto path = BuildPath(entries[index].path);
-
-        // check if this path belongs to this dir.
-        if (!path.starts_with(out.path)) {
-            return;
-        }
-
-        if (path.ends_with('/')) {
-            auto& new_entry = out.dir_child.emplace_back();
-            new_entry.path = path.substr(0, path.length() - 1);
-
-            u32 new_index = index + 1;
-            Parse(entries, new_index, new_entry);
-            index = new_index - 1;
-        } else {
-            // check if this file actually belongs to this folder.
-            const auto idx = path.find_first_of('/', out.path.length() + 1);
-            const auto sub = path.substr(0, idx);
-
-            if (idx != path.npos && out.path != sub) {
-                auto& new_entry = out.dir_child.emplace_back();
-                new_entry.path = sub;
-                Parse(entries, index, new_entry);
-            } else {
-                auto& new_entry = out.file_child.emplace_back(entries[index]);
-                new_entry.path = path;
-            }
+// returns the folder with that path inside of parent, which is added if needed.
+auto GetDirectory(DirectoryEntry& parent, const std::string& path) -> DirectoryEntry& {
+    // the entries of a folder are usually next to each other, so search from the end.
+    for (auto it = parent.dir_child.rbegin(); it != parent.dir_child.rend(); it++) {
+        if (it->path == path) {
+            return *it;
         }
     }
+
+    auto& new_entry = parent.dir_child.emplace_back();
+    new_entry.path = path;
+    return new_entry;
 }
 
 void Parse(const FileTableEntries& entries, DirectoryEntry& out) {
-    u32 index = 0;
     out.path = "/"; // add root folder.
-    Parse(entries, index, out);
+
+    for (const auto& e : entries) {
+        const auto path = BuildPath(e.path);
+
+        // go down to the folder of this entry. zips may not have entries for their
+        // folders, and the ones they have can be in any order.
+        auto dir = &out;
+        size_t pos = 1;
+        for (auto end = path.find('/', pos); end != path.npos; end = path.find('/', pos)) {
+            if (end != pos) {
+                dir = &GetDirectory(*dir, path.substr(0, end));
+            }
+            pos = end + 1;
+        }
+
+        // folders end with a slash, so they were added above.
+        if (pos < path.length()) {
+            auto& new_entry = dir->file_child.emplace_back(e);
+            new_entry.path = path;
+        }
+    }
 }
 
 Result find_central_dir_offset(common::LruBufferedData* source, s64 size, mmz_EndRecord* record) {

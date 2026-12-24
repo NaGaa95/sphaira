@@ -20,6 +20,10 @@ constexpr u64 SMALL_BUFFER_SIZE = 1024 * 512;
 // used for everything else.
 constexpr u64 NORMAL_BUFFER_SIZE = 1024*1024*4;
 
+// every wait is bounded and checks its condition again afterwards, so that a
+// thread which ended or failed never leaves another one waiting on it.
+constexpr u64 WAIT_TIMEOUT = 1e+8; // 100ms.
+
 struct ThreadBuffer {
     ThreadBuffer() {
         buf.reserve(NORMAL_BUFFER_SIZE);
@@ -118,7 +122,7 @@ struct ThreadData {
         read_result = result;
 
         // wake up decompress thread as it may be waiting on data that never comes.
-        condvarWakeOne(std::addressof(can_decompress));
+        condvarWakeAll(std::addressof(can_decompress));
 
         if (R_FAILED(result)) {
             ueventSignal(GetDoneEvent());
@@ -128,8 +132,10 @@ struct ThreadData {
     void SetDecompressResult(Result result) {
         decompress_result = result;
 
-        // wake up write thread as it may be waiting on data that never comes.
-        condvarWakeOne(std::addressof(can_write));
+        // wake up write thread as it may be waiting on data that never comes,
+        // and read thread as it may be waiting on space that never comes.
+        condvarWakeAll(std::addressof(can_write));
+        condvarWakeAll(std::addressof(can_read));
 
         if (R_FAILED(result)) {
             ueventSignal(GetDoneEvent());
@@ -139,14 +145,21 @@ struct ThreadData {
     void SetWriteResult(Result result) {
         write_result = result;
 
-        // wake up decompress thread as it may be waiting on data that never comes.
-        condvarWakeOne(std::addressof(can_decompress_write));
+        // wake up decompress thread as it may be waiting on space that never comes,
+        // and pull() as it may be waiting on data that never comes.
+        condvarWakeAll(std::addressof(can_decompress_write));
+        condvarWakeAll(std::addressof(can_pull));
 
         ueventSignal(GetDoneEvent());
     }
 
     void SetPullResult(Result result) {
         pull_result = result;
+
+        // the data that is left won't be pulled.
+        pull_running = false;
+        condvarWakeAll(std::addressof(can_pull_write));
+
         if (R_FAILED(result)) {
             ueventSignal(GetDoneEvent());
         }
@@ -216,6 +229,8 @@ private:
     std::atomic_bool read_running{true};
     std::atomic_bool decompress_running{true};
     std::atomic_bool write_running{true};
+    // stays set if there is no pull.
+    std::atomic_bool pull_running{true};
 };
 
 ThreadData::ThreadData(ui::ProgressBox* _pbox, s64 size, const ReadCallback& _rfunc, const DecompressCallback& _dfunc, const WriteCallback& _wfunc, u64 buffer_size)
@@ -259,40 +274,36 @@ void ThreadData::WakeAllThreads() {
     condvarWakeAll(std::addressof(can_decompress_write));
     condvarWakeAll(std::addressof(can_pull));
     condvarWakeAll(std::addressof(can_pull_write));
-
-    mutexUnlock(std::addressof(read_mutex));
-    mutexUnlock(std::addressof(write_mutex));
-    mutexUnlock(std::addressof(pull_mutex));
 }
 
 Result ThreadData::SetDecompressBuf(std::vector<u8>& buf, s64 off, s64 size) {
     buf.resize(size);
 
-    mutexLock(std::addressof(read_mutex));
-    if (!read_buffers.ringbuf_free()) {
-        if (!write_running) {
+    SCOPED_MUTEX(std::addressof(read_mutex));
+    while (!read_buffers.ringbuf_free()) {
+        R_TRY(GetResults());
+        if (!decompress_running) {
             R_SUCCEED();
         }
-        R_TRY(condvarWait(std::addressof(can_read), std::addressof(read_mutex)));
+        condvarWaitTimeout(std::addressof(can_read), std::addressof(read_mutex), WAIT_TIMEOUT);
     }
 
-    ON_SCOPE_EXIT(mutexUnlock(std::addressof(read_mutex)));
     R_TRY(GetResults());
     read_buffers.ringbuf_push(buf, off);
     return condvarWakeOne(std::addressof(can_decompress));
 }
 
 Result ThreadData::GetDecompressBuf(std::vector<u8>& buf_out, s64& off_out) {
-    mutexLock(std::addressof(read_mutex));
-    if (!read_buffers.ringbuf_size()) {
+    SCOPED_MUTEX(std::addressof(read_mutex));
+    while (!read_buffers.ringbuf_size()) {
+        R_TRY(GetResults());
         if (!read_running) {
             buf_out.resize(0);
             R_SUCCEED();
         }
-        R_TRY(condvarWait(std::addressof(can_decompress), std::addressof(read_mutex)));
+        condvarWaitTimeout(std::addressof(can_decompress), std::addressof(read_mutex), WAIT_TIMEOUT);
     }
 
-    ON_SCOPE_EXIT(mutexUnlock(std::addressof(read_mutex)));
     R_TRY(GetResults());
     read_buffers.ringbuf_pop(buf_out, off_out);
     return condvarWakeOne(std::addressof(can_read));
@@ -301,31 +312,31 @@ Result ThreadData::GetDecompressBuf(std::vector<u8>& buf_out, s64& off_out) {
 Result ThreadData::SetWriteBuf(std::vector<u8>& buf, s64 size) {
     buf.resize(size);
 
-    mutexLock(std::addressof(write_mutex));
-    if (!write_buffers.ringbuf_free()) {
-        if (!decompress_running) {
+    SCOPED_MUTEX(std::addressof(write_mutex));
+    while (!write_buffers.ringbuf_free()) {
+        R_TRY(GetResults());
+        if (!write_running) {
             R_SUCCEED();
         }
-        R_TRY(condvarWait(std::addressof(can_decompress_write), std::addressof(write_mutex)));
+        condvarWaitTimeout(std::addressof(can_decompress_write), std::addressof(write_mutex), WAIT_TIMEOUT);
     }
 
-    ON_SCOPE_EXIT(mutexUnlock(std::addressof(write_mutex)));
     R_TRY(GetResults());
     write_buffers.ringbuf_push(buf, 0);
     return condvarWakeOne(std::addressof(can_write));
 }
 
 Result ThreadData::GetWriteBuf(std::vector<u8>& buf_out, s64& off_out) {
-    mutexLock(std::addressof(write_mutex));
-    if (!write_buffers.ringbuf_size()) {
+    SCOPED_MUTEX(std::addressof(write_mutex));
+    while (!write_buffers.ringbuf_size()) {
+        R_TRY(GetResults());
         if (!decompress_running) {
             buf_out.resize(0);
             R_SUCCEED();
         }
-        R_TRY(condvarWait(std::addressof(can_write), std::addressof(write_mutex)));
+        condvarWaitTimeout(std::addressof(can_write), std::addressof(write_mutex), WAIT_TIMEOUT);
     }
 
-    ON_SCOPE_EXIT(mutexUnlock(std::addressof(write_mutex)));
     R_TRY(GetResults());
     write_buffers.ringbuf_pop(buf_out, off_out);
     return condvarWakeOne(std::addressof(can_decompress_write));
@@ -334,27 +345,33 @@ Result ThreadData::GetWriteBuf(std::vector<u8>& buf_out, s64& off_out) {
 Result ThreadData::SetPullBuf(std::vector<u8>& buf, s64 size) {
     buf.resize(size);
 
-    mutexLock(std::addressof(pull_mutex));
-    if (!pull_buffer.empty()) {
-        R_TRY(condvarWait(std::addressof(can_pull_write), std::addressof(pull_mutex)));
+    SCOPED_MUTEX(std::addressof(pull_mutex));
+    while (!pull_buffer.empty()) {
+        R_TRY(GetResults());
+        if (!pull_running) {
+            R_SUCCEED();
+        }
+        condvarWaitTimeout(std::addressof(can_pull_write), std::addressof(pull_mutex), WAIT_TIMEOUT);
     }
 
-    ON_SCOPE_EXIT(mutexUnlock(std::addressof(pull_mutex)));
     R_TRY(GetResults());
-
     pull_buffer.swap(buf);
     return condvarWakeOne(std::addressof(can_pull));
 }
 
 Result ThreadData::GetPullBuf(void* data, s64 size, u64* bytes_read) {
-    mutexLock(std::addressof(pull_mutex));
-    if (pull_buffer.empty()) {
-        R_TRY(condvarWait(std::addressof(can_pull), std::addressof(pull_mutex)));
+    SCOPED_MUTEX(std::addressof(pull_mutex));
+    while (pull_buffer.empty()) {
+        R_TRY(GetResults());
+        if (!write_running) {
+            // everything was pulled.
+            *bytes_read = 0;
+            R_SUCCEED();
+        }
+        condvarWaitTimeout(std::addressof(can_pull), std::addressof(pull_mutex), WAIT_TIMEOUT);
     }
 
-    ON_SCOPE_EXIT(mutexUnlock(std::addressof(pull_mutex)));
     R_TRY(GetResults());
-
     *bytes_read = size = std::min<s64>(size, pull_buffer.size() - pull_buffer_offset);
     std::memcpy(data, pull_buffer.data() + pull_buffer_offset, size);
     pull_buffer_offset += size;
@@ -387,7 +404,7 @@ Result ThreadData::readFuncInternal() {
     std::vector<u8> buf;
     buf.reserve(this->read_buffer_size);
 
-    while (this->read_offset < this->write_size && R_SUCCEEDED(this->GetResults())) {
+    while (this->read_offset < this->write_size && this->pull_running && R_SUCCEEDED(this->GetResults())) {
         // read more data
         const auto buffer_offset = this->read_offset.load();
         s64 read_size = this->read_buffer_size;
@@ -395,9 +412,8 @@ Result ThreadData::readFuncInternal() {
         u64 bytes_read{};
         buf.resize(read_size);
         R_TRY(this->Read(buf.data(), read_size, std::addressof(bytes_read)));
-        if (!bytes_read) {
-            break;
-        }
+        // there is more to come, what was written so far is not the whole file.
+        R_UNLESS(bytes_read, Result_TransferSourceEndedEarly);
 
         ueventSignal(GetReadProgressEvent());
         auto buf_size = bytes_read;
@@ -418,11 +434,12 @@ Result ThreadData::decompressFuncInternal() {
     temp_buf.reserve(this->read_buffer_size);
     const auto temp_buf_flush_max = this->read_buffer_size / 2;
 
-    while (this->decompress_offset < this->write_size && R_SUCCEEDED(this->GetResults())) {
+    // ends once everything was read, rather than at a size: what dfunc outputs may
+    // be smaller or larger than what it is given.
+    while (R_SUCCEEDED(this->GetResults())) {
         s64 decompress_buf_off{};
         R_TRY(this->GetDecompressBuf(buf, decompress_buf_off));
         if (buf.empty()) {
-            log_write("exiting decompress func early because no data was received\n");
             break;
         }
 
@@ -476,12 +493,12 @@ Result ThreadData::writeFuncInternal() {
     std::vector<u8> buf;
     buf.reserve(this->read_buffer_size);
 
-    while (this->write_offset < this->write_size && R_SUCCEEDED(this->GetResults())) {
+    // same as above, ends once everything was decompressed.
+    while (R_SUCCEEDED(this->GetResults())) {
         s64 dummy_off;
         R_TRY(this->GetWriteBuf(buf, dummy_off));
         const auto size = buf.size();
         if (!size) {
-            log_write("exiting write func early because no data was received\n");
             break;
         }
 
@@ -549,9 +566,8 @@ Result TransferInternal(ui::ProgressBox* pbox, s64 size, const ReadCallback& rfu
             u64 bytes_read;
             const auto rsize = std::min<s64>(buf.size(), size - offset);
             R_TRY(rfunc(buf.data(), offset, rsize, &bytes_read));
-            if (!bytes_read) {
-                break;
-            }
+            // there is more to come, what was written so far is not the whole file.
+            R_UNLESS(bytes_read, Result_TransferSourceEndedEarly);
 
             R_TRY(wfunc(buf.data(), offset, bytes_read));
 
@@ -719,7 +735,7 @@ Result TransferUnzip(ui::ProgressBox* pbox, void* zfile, fs::Fs* fs, const fs::F
     // validate crc32 (if set in the info).
     R_UNLESS(!crc32 || crc32 == crc32_out, 0x8);
 
-    R_SUCCEED();
+    return f.Close();
 }
 
 Result TransferZip(ui::ProgressBox* pbox, void* zfile, fs::Fs* fs, const fs::FsPath& path, u32* crc32, Mode mode) {
