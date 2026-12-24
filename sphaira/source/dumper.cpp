@@ -371,6 +371,8 @@ Result DumpToFile(ui::ProgressBox* pbox, fs::Fs* fs, const fs::FsPath& root, Bas
                     }
                 ));
             }
+
+            R_TRY(file.Close());
         }
 
         fs->DeleteFile(base_path);
@@ -505,6 +507,10 @@ Result DumpToDevNull(ui::ProgressBox* pbox, BaseSource* source, std::span<const 
 } // namespace
 
 void DumpGetLocation(const std::string& title, u32 location_flags, const OnLocation& on_loc, const CustomTransfer& custom_transfer) {
+    if constexpr (!platform::SupportsUsbHost) {
+        location_flags &= ~DumpLocationFlag_UsbS2S;
+    }
+
     DumpLocation out;
     ui::PopupList::Items items;
     std::vector<DumpEntry> dump_entries;
@@ -551,7 +557,11 @@ Result Dump(ui::ProgressBox* pbox, const std::shared_ptr<BaseSource>& source, co
     } else if (location.entry.type == DumpLocationType_Usb) {
         R_TRY(DumpToUsb(pbox, source.get(), paths, custom_transfer));
     } else if (location.entry.type == DumpLocationType_UsbS2S) {
-        R_TRY(DumpToUsbS2S(pbox, source.get(), paths));
+        if constexpr (platform::SupportsUsbHost) {
+            R_TRY(DumpToUsbS2S(pbox, source.get(), paths));
+        } else {
+            R_THROW(Result_PlatformUnsupported);
+        }
     } else if (location.entry.type == DumpLocationType_DevNull) {
         R_TRY(DumpToDevNull(pbox, source.get(), paths, custom_transfer));
     }

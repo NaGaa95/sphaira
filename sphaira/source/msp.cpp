@@ -466,7 +466,7 @@ Result Install(ui::ProgressBox* pbox, yati::source::Base* source, s64 source_siz
     if (R_FAILED(cleanup_result)) {
         log_write("[MSP] installed successfully but failed to remove staging directory: 0x%X\n", R_VALUE(cleanup_result));
     }
-    title::Clear();
+    title::Invalidate(manifest.title_id);
     log_write("[MSP] installed mod for %016lX\n", manifest.title_id);
     R_SUCCEED();
 }

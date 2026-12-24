@@ -47,7 +47,7 @@ def file_transfer_loop(usb: Usb, file: BufferedReader, flags: int) -> None:
         try:
             file.seek(off)
             buf = file.read(size)
-        except BlockingIOError as e:
+        except OSError as e:
             print("Error: failed to read: {} at: {} size: {} error: {}".format(e.filename, off, size, str(e)))
             usb.send_result(RESULT_ERROR)
             continue
@@ -55,8 +55,9 @@ def file_transfer_loop(usb: Usb, file: BufferedReader, flags: int) -> None:
         # respond back with the length of the data and the crc32c.
         usb.send_result(RESULT_OK, len(buf), crc32c.crc32c(buf))
 
-        # handle zero-length read requests
-        if size == 0:
+        # sphaira doesn't read an empty reply, so sending one would hang. that is for a
+        # read of 0 bytes, or one past the end of a file that is cut short.
+        if len(buf) == 0:
             continue
 
         # send the data.
@@ -70,7 +71,7 @@ def wait_for_input(usb: Usb, file_index: int) -> None:
         [path, internal_path] = paths[file_index]
         flags: int = FLAG_NONE
 
-        if path.endswith(".rar"):
+        if path.lower().endswith(".rar"):
             with rarfile.RarFile(path, part_only=True) as rf:
                 info = rf.getinfo(internal_path)
                 with rf.open(internal_path) as file:
@@ -95,11 +96,11 @@ def wait_for_input(usb: Usb, file_index: int) -> None:
 
 def add_file_to_install_list(path: str) -> None:
     # if the type if a rar, check if it contains a support ext internally.
-    if path.endswith(".rar"):
+    if path.lower().endswith(".rar"):
         if has_rar_support:
             with rarfile.RarFile(path, part_only=True) as rf:
                 for f in rf.infolist():
-                    if f.filename.endswith(INSTALLABLE_EXTS):
+                    if f.filename.lower().endswith(INSTALLABLE_EXTS):
                         print("Adding file: {} type: RAR".format(f.filename))
                         paths.append([path, f.filename])
                         break
@@ -107,7 +108,7 @@ def add_file_to_install_list(path: str) -> None:
             print("Warning: rar support disabled as rarfile is not installed")
             print("To enable rar support, enable with `pip install rarfile` and install unrar")
 
-    elif path.endswith(INSTALLABLE_EXTS):
+    elif path.lower().endswith(INSTALLABLE_EXTS):
         print("Adding file: {} type: FILE".format(path))
         paths.append([path, path])
 
@@ -125,11 +126,16 @@ if __name__ == '__main__':
     if os.path.isfile(path):
         add_file_to_install_list(path)
     elif os.path.isdir(path):
-        for f in glob.glob(path + "/**/*.*", recursive=True):
+        # escaped, as a folder named after a title id has brackets in it.
+        for f in glob.glob(glob.escape(path) + "/**/*.*", recursive=True):
             if os.path.isfile(f):
                 add_file_to_install_list(f)
     else:
         raise ValueError('must be a file!')
+
+    if not paths:
+        print("nothing to install, found no {} file".format(" / ".join(INSTALLABLE_EXTS)))
+        sys.exit(1)
 
     usb = Usb()
 

@@ -869,7 +869,10 @@ class WebUSBFileTransfer {
 
                 // send result and data.
                 await this.send_result(RESULT_OK, buf.length, crc32c_got);
-                await this.write(buf);
+                // an empty reply is never read by sphaira, sending one would hang.
+                if (buf.length) {
+                    await this.write(buf);
+                }
 
                 // Update progress tracking
                 this.markCoverage(file, off, size);

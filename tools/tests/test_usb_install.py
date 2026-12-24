@@ -78,6 +78,20 @@ class TestUsbInstall(unittest.TestCase):
 					found = True
 			self.assertTrue(found)
 
+	def test_empty_reads(self):
+		import io
+		from usb_install import file_transfer_loop
+
+		# a read of 0 bytes, one past the end of the file, and a normal one.
+		requests = [[16, 0, 0], [100, 8, 0], [0, 4, 0], [0, 0, 0]]
+		usb = FakeUsb(b"")
+		usb.get_send_data_header = lambda: requests.pop(0)
+		file_transfer_loop(usb, io.BytesIO(b"0123456789"), 0)
+
+		# all are answered, but nothing is sent for those that are empty.
+		self.assertEqual([size for _, size, _ in usb.results], [0, 0, 4, 0])
+		self.assertEqual(usb.writes, [b"0123"])
+
 	def test_directory_install(self):
 		from usb_install import add_file_to_install_list, paths, wait_for_input
 		paths.clear()

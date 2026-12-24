@@ -528,6 +528,8 @@ void Menu::ScanHomebrew() {
     FsSaveDataInfoReader reader;
     if (R_FAILED(fsOpenSaveDataInfoReaderWithFilter(&reader, space_id, &filter))) {
         log_write("[SAVE] failed to open reader\n");
+        SetIndex(0);
+        return;
     }
     ON_SCOPE_EXIT(fsSaveDataInfoReaderClose(&reader));
 
@@ -615,6 +617,9 @@ void Menu::FreeEntries() {
 void Menu::OnLayoutChange() {
     m_index = 0;
     grid::Menu::OnLayoutChange(m_list, m_layout.Get());
+    if (!m_entries.empty()) {
+        SetIndex(0);
+    }
 }
 
 void Menu::DisplayOptions() {
@@ -754,6 +759,11 @@ void Menu::BackupSaves(std::vector<std::reference_wrapper<Entry>>& entries, u32 
         App::Push<ProgressBox>(0, "Backup"_i18n, "", [this, entries, location, flags](auto pbox) -> Result {
             return BackupSaveInternal(pbox, location, entries, flags);
         }, [](Result rc){
+            // also returned when the keyboard for the name was closed.
+            if (rc == Result_TransferCancelled) {
+                return;
+            }
+
             App::PushErrorBox(rc, "Backup failed!"_i18n);
 
             if (R_SUCCEEDED(rc)) {
@@ -836,7 +846,10 @@ void Menu::RestoreSave() {
                                 pbox->SetActionName("Restore"_i18n);
                                 return RestoreSaveInternal(pbox, m_entries[m_index], file_path);
                             }, [this](Result rc){
-                                App::PushErrorBox(rc, "Restore failed!"_i18n);
+                                // also when it was cancelled: only a part of the save may be there then.
+                                if (R_FAILED(rc)) {
+                                    App::Push<ErrorBox>(rc, "Restore failed!"_i18n);
+                                }
 
                                 if (R_SUCCEEDED(rc)) {
                                     App::Notify("Restore successfull!"_i18n);
@@ -850,7 +863,7 @@ void Menu::RestoreSave() {
     });
 }
 
-auto Menu::BuildSavePath(const Entry& e, u32 flags) const -> fs::FsPath {
+Result Menu::BuildSavePath(const Entry& e, u32 flags, fs::FsPath& out) const {
     const auto t = std::time(NULL);
     const auto tm = std::localtime(&t);
     const auto base = BuildSaveBasePath(e);
@@ -876,18 +889,22 @@ auto Menu::BuildSavePath(const Entry& e, u32 flags) const -> fs::FsPath {
     }
 
     if (flags & BackupFlag_SetName) {
-        std::string out;
-        while (out.empty()) {
-            const auto header = i18n::Reorder("Set name for ", e.GetName());
-            if (R_FAILED(swkbd::ShowText(out, header.c_str(), "Set backup name"_i18n.c_str(), name, 1, 128))) {
-                out.clear();
-            }
+        std::string text;
+        const auto header = i18n::Reorder("Set name for ", e.GetName());
+        if (R_FAILED(swkbd::ShowText(text, header.c_str(), "Set backup name"_i18n.c_str(), name, 1, 128)) || text.empty()) {
+            R_THROW(Result_TransferCancelled);
         }
 
-        name = out;
+        // restore only lists zips.
+        name = text;
+        title::utilsReplaceIllegalCharacters(name, false);
+        if (!std::string_view{name}.ends_with(".zip")) {
+            name += ".zip";
+        }
     }
 
-    return fs::AppendPath(base, name);
+    out = fs::AppendPath(base, name);
+    R_SUCCEED();
 }
 
 Result Menu::RestoreSaveInternal(ProgressBox* pbox, const Entry& e, const fs::FsPath& path) {
@@ -1078,7 +1095,7 @@ Result Menu::BackupSaveInternal(ProgressBox* pbox, const dump::DumpLocation& loc
     for (auto& e : entries) {
         // ensure that we have title name and icon loaded.
         LoadControlEntry(e);
-        paths.emplace_back(BuildSavePath(e, flags));
+        R_TRY(BuildSavePath(e, flags, paths.emplace_back()));
     }
 
     const auto compressed = m_compress_save_backup.Get();
@@ -1148,11 +1165,10 @@ Result Menu::BackupSaveInternal(ProgressBox* pbox, const dump::DumpLocation& loc
             dump::FileFuncWriter(writer, &file_func);
         }
 
-        {
-            auto zfile = zipOpen2_64(path, APPEND_STATUS_CREATE, nullptr, &file_func);
-            R_UNLESS(zfile, Result_ZipOpen2_64);
-            ON_SCOPE_EXIT(zipClose(zfile, "sphaira v" APP_DISPLAY_VERSION));
+        auto zfile = zipOpen2_64(path, APPEND_STATUS_CREATE, nullptr, &file_func);
+        R_UNLESS(zfile, Result_ZipOpen2_64);
 
+        const auto zip_all = [&]() -> Result {
             // add save meta.
             {
                 const NXSaveMeta meta{
@@ -1194,9 +1210,13 @@ Result Menu::BackupSaveInternal(ProgressBox* pbox, const dump::DumpLocation& loc
                     log_write("failed to add zip for %s\n", file_path.s);
                     R_THROW(Result_ZipOpenNewFileInZip);
                 }
-                ON_SCOPE_EXIT(zipCloseFileInZip(zfile));
 
-                return thread::TransferZip(pbox, zfile, &save_fs, file_path);
+                // the end of the file is only written when it is closed.
+                const auto rc = thread::TransferZip(pbox, zfile, &save_fs, file_path);
+                const auto close_result = zipCloseFileInZip(zfile);
+                R_TRY(rc);
+                R_UNLESS(ZIP_OK == close_result, Result_ZipWriteInFileInZip);
+                R_SUCCEED();
             };
 
             // loop through every save file and store to zip.
@@ -1206,7 +1226,15 @@ Result Menu::BackupSaveInternal(ProgressBox* pbox, const dump::DumpLocation& loc
                     R_TRY(zip_add(file_path));
                 }
             }
-        }
+
+            R_SUCCEED();
+        };
+
+        // the zip can't be read without the list of its files, written on close.
+        const auto rc = zip_all();
+        const auto close_result = zipClose(zfile, "sphaira v" APP_DISPLAY_VERSION);
+        R_TRY(rc);
+        R_UNLESS(ZIP_OK == close_result, Result_ZipWriteInFileInZip);
 
         // if we dumped the save to ram, flush the data to file.
         if (!file_download) {

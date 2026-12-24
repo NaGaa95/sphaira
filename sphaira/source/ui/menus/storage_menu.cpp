@@ -161,6 +161,7 @@ Menu::Menu(u32 flags) : MenuBase{"Data Management"_i18n, flags} {
             if (!HasEntry()) {
                 return;
             }
+            m_viewed_id = GetEntry().game.app_id;
             App::Push<game::meta::Menu>(GetEntry().game);
         }}),
         std::make_pair(Button::X, Action{"Options"_i18n, [this](){
@@ -247,6 +248,8 @@ void Menu::OnFocusGained() {
 
     if (m_dirty) {
         ScanRecords();
+    } else {
+        RefreshViewed();
     }
 }
 
@@ -565,6 +568,12 @@ void Menu::OnScanComplete() {
 
     // records without installed content (archived games, or a game card that
     // isn't inserted) don't use any space, so drop them from the list.
+    for (auto& e : m_entries) {
+        if (e.size_total <= 0 && e.game.image) {
+            nvgDeleteImage(App::GetVg(), e.game.image);
+            e.game.image = 0;
+        }
+    }
     std::erase_if(m_entries, [](const auto& e) {
         return e.size_total <= 0;
     });
@@ -585,6 +594,50 @@ void Menu::OnScanComplete() {
         }
     }
 
+    SetIndex(index);
+}
+
+void Menu::RefreshViewed() {
+    const auto it = std::ranges::find_if(m_entries, [this](const auto& e) {
+        return m_viewed_id && e.game.app_id == m_viewed_id;
+    });
+    if (it == m_entries.end()) {
+        return;
+    }
+
+    const std::array old_sizes{it->size_base, it->size_update, it->size_dlc, it->size_sd, it->size_nand};
+    m_games_sd -= it->size_sd;
+    m_games_nand -= it->size_nand;
+    CalculateSize(*it);
+    m_games_sd += it->size_sd;
+    m_games_nand += it->size_nand;
+
+    if (old_sizes == std::array{it->size_base, it->size_update, it->size_dlc, it->size_sd, it->size_nand}) {
+        return;
+    }
+
+    if (m_cache_dirty && !m_scanning) {
+        SaveCache();
+    }
+
+    // still listed if there is something left of it.
+    auto index = m_index;
+    FilterAndSort();
+    for (u32 i = 0; i < m_view.size(); i++) {
+        if (m_entries[m_view[i]].game.app_id == m_viewed_id) {
+            index = i;
+            break;
+        }
+    }
+
+    index = std::clamp<s64>(index, 0, std::max<s64>(m_view.size(), 1) - 1);
+    const auto row = m_list->GetRow();
+    const auto page = m_list->GetPage();
+    if (index >= page) {
+        m_list->SetYoff((((index - page) + row) / row) * m_list->GetMaxY());
+    } else {
+        m_list->SetYoff(0);
+    }
     SetIndex(index);
 }
 

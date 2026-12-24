@@ -324,6 +324,8 @@ struct Yati {
     Result GetLatestVersion(const CnmtCollection& cnmt, u32& version_out, bool& skip);
     Result ShouldSkip(const CnmtCollection& cnmt, bool& skip);
     Result ImportTickets(std::span<TikCollection> tickets);
+    // for ticket only, once the title is installed. it may be on either storage.
+    Result ImportInstalledTickets(const CnmtCollection& cnmt, std::span<TikCollection> tickets);
     Result RemoveInstalledNcas(const CnmtCollection& cnmt);
     Result RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_version_num);
 
@@ -1350,6 +1352,32 @@ Result Yati::ImportTickets(std::span<TikCollection> tickets) {
     R_SUCCEED();
 }
 
+Result Yati::ImportInstalledTickets(const CnmtCollection& cnmt, std::span<TikCollection> tickets) {
+    for (size_t i = 0; i < std::size(NCM_STORAGE_IDS); i++) {
+        bool has{};
+        if (R_FAILED(ncmContentMetaDatabaseHas(std::addressof(ncm_db[i]), std::addressof(has), std::addressof(cnmt.key))) || !has) {
+            continue;
+        }
+
+        // the headers tell which tickets it needs, and with which key generation.
+        for (const auto& collection : cnmt.ncas) {
+            // only set in the collection once it is installed.
+            NcmContentId content_id{};
+            keys::parse_hex_key(std::addressof(content_id), collection.name.c_str());
+
+            nca::Header header;
+            if (R_SUCCEEDED(ncmContentStorageReadContentIdFile(std::addressof(ncm_cs[i]), std::addressof(header), sizeof(header), std::addressof(content_id), 0))) {
+                crypto::cryptoAes128Xts(std::addressof(header), std::addressof(header), keys.header_key, 0, 0x200, sizeof(header), false);
+                R_TRY(HasRequiredTicket(header, tickets));
+            }
+        }
+
+        return ImportTickets(tickets);
+    }
+
+    R_SUCCEED();
+}
+
 Result Yati::RemoveInstalledNcas(const CnmtCollection& cnmt) {
     const auto app_id = ncm::GetAppId(cnmt.key);
 
@@ -1514,6 +1542,11 @@ Result InstallInternal(ui::ProgressBox* pbox, source::Base* source, const contai
         R_TRY(yati->ShouldSkip(cnmt, skip));
 
         if (skip) {
+            // the title is usually installed when only its tickets are wanted.
+            if (yati->config.ticket_only) {
+                R_TRY(yati->ImportInstalledTickets(cnmt, tickets));
+            }
+
             log_write("skipping install!\n");
             continue;
         }

@@ -80,6 +80,13 @@ u32 Usb::GetFlags() const {
 }
 
 Result Usb::Read(void* buf, u64 off, u32 size, u64* bytes_read) {
+    // there is nothing to ask for, such as the file table of an empty xci partition.
+    // the pc would answer with an empty transfer, which this side never reads.
+    if (!size) {
+        *bytes_read = 0;
+        R_SUCCEED();
+    }
+
     const auto send_header = SendDataPacket::Build(off, size, 0);
     ResultPacket recv_header;
     R_TRY(SendAndVerify(&send_header, sizeof(send_header), &recv_header))

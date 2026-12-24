@@ -292,6 +292,8 @@ auto nro_get_icon_internal(fs::File* f, u64 size, u64 offset) -> std::vector<u8>
 }
 
 auto launch_internal(const std::string& path, const std::string& argv) -> Result {
+    // the loader's own limits (g_nextNroPath and g_nextArgv), which are not checked.
+    R_UNLESS(path.size() < FS_MAX_PATH && argv.size() < NRO_MAX_ARGS, Result_OwoBadArgs);
     R_TRY(envSetNextLoad(path.c_str(), argv.c_str()));
 
     log_write("set launch with path: %s argv: %s\n", path.c_str(), argv.c_str());
@@ -413,7 +415,7 @@ auto nro_get_xenosphere_layout(const fs::FsPath& path) -> XenosphereLayout {
         return XenosphereLayout::None;
     }
     std::memcpy(&data, head, sizeof(data));
-    if (data.header.magic != NROHEADER_MAGIC || (data.start.unused >> 24) != 0xEA) {
+    if (data.header.magic != NROHEADER_MAGIC) {
         return XenosphereLayout::None;
     }
     const u64 offset = data.start.mod_offset;
@@ -421,10 +423,13 @@ auto nro_get_xenosphere_layout(const fs::FsPath& path) -> XenosphereLayout {
         return XenosphereLayout::None;
     }
     const u64 size = std::min<u64>(MOD0_READ_SIZE, data.header.size - offset);
-    if (offset + size <= bytes_read) {
-        return parse_mod0({head + offset, size}).xenosphere_layout;
-    }
-    return nro_read_module_info(f, data).xenosphere_layout;
+    const auto layout = offset + size <= bytes_read
+        ? parse_mod0({head + offset, size}).xenosphere_layout
+        : nro_read_module_info(f, data).xenosphere_layout;
+
+    // Low39 is for 64-bit nros, the other layouts are for 32-bit ones.
+    const auto is_32bit = (data.start.unused >> 24) == 0xEA;
+    return is_32bit == (layout != XenosphereLayout::Low39) ? layout : XenosphereLayout::None;
 }
 
 auto nro_is_sphaira(const NacpStruct& nacp) -> bool {

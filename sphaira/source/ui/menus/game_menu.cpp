@@ -772,14 +772,18 @@ Menu::Menu(u32 flags) : grid::Menu{"Games"_i18n, flags} {
 
                 // completely deletes the application record and all data.
                 options->Add<SidebarEntryCallback>("Delete"_i18n, [this](){
-                    const auto buf = i18n::Reorder("Are you sure you want to delete ", m_entries[m_index].GetName()) + "?";
+                    const auto targets = GetSelectedEntries();
+                    const auto single = targets.size() == 1;
+                    const auto buf = single
+                        ? i18n::Reorder("Are you sure you want to delete ", targets.front().GetName()) + "?"
+                        : "Are you sure you want to delete the selected entries?"_i18n;
                     App::Push<OptionBox>(
                         buf,
                         "Back"_i18n, "Delete"_i18n, 0, [this](auto op_index){
                             if (op_index && *op_index) {
                                 DeleteGames();
                             }
-                        }, m_entries[m_index].image
+                        }, single ? targets.front().image : 0
                     );
                 }, true);
 
@@ -1667,6 +1671,9 @@ void Menu::FreeEntries() {
 void Menu::OnLayoutChange() {
     m_index = 0;
     grid::Menu::OnLayoutChange(m_list, m_layout.Get());
+    if (!m_entries.empty()) {
+        SetIndex(0);
+    }
 }
 
 void Menu::DeleteGames() {
@@ -1854,7 +1861,10 @@ Result GetMetaEntries(const Entry& e, title::MetaEntries& out, u32 flags) {
     return title::GetMetaEntries(e.app_id, out, flags);
 }
 
-Result GetNcmMetaFromMetaStatus(const NsApplicationContentMetaStatus& status, NcmMetaData& out) {
+namespace {
+
+// every version of the content that is registered on its storage, usually one.
+Result GetNcmKeysFromMetaStatus(const NsApplicationContentMetaStatus& status, NcmMetaData& out, std::vector<NcmContentMetaKey>& keys) {
     out.cs = &title::GetNcmCs(status.storageID);
     out.db = &title::GetNcmDb(status.storageID);
     out.app_id = ncm::GetAppId(status.meta_type, status.application_id);
@@ -1870,7 +1880,7 @@ Result GetNcmMetaFromMetaStatus(const NsApplicationContentMetaStatus& status, Nc
 
     s32 meta_total{};
     s32 meta_entries_written{};
-    std::vector<NcmContentMetaKey> keys(1);
+    keys.resize(1);
     R_TRY(ncmContentMetaDatabaseList(out.db, &meta_total, &meta_entries_written, keys.data(), keys.size(), (NcmContentMetaType)status.meta_type, out.app_id, id_min, id_max, NcmContentInstallType_Full));
 
     if (meta_total > 1) {
@@ -1891,6 +1901,14 @@ Result GetNcmMetaFromMetaStatus(const NsApplicationContentMetaStatus& status, Nc
         }
     }
 
+    R_SUCCEED();
+}
+
+} // namespace
+
+Result GetNcmMetaFromMetaStatus(const NsApplicationContentMetaStatus& status, NcmMetaData& out) {
+    std::vector<NcmContentMetaKey> keys;
+    R_TRY(GetNcmKeysFromMetaStatus(status, out, keys));
     R_UNLESS(!keys.empty(), Result_GameEmptyMetaEntries);
 
     // not every installer removes the old version of an update, use the one that ns lists.
@@ -1942,16 +1960,21 @@ void DeleteMetaEntries(u64 app_id, int image, const std::string& name, const tit
             pbox->NewTransfer(transfer_str).UpdateTransfer(i, std::size(entries));
 
             NcmMetaData meta;
-            R_TRY(GetNcmMetaFromMetaStatus(status, meta));
+            std::vector<NcmContentMetaKey> keys;
+            R_TRY(GetNcmKeysFromMetaStatus(status, meta, keys));
 
             // only delete form non read-only storage.
             if (status.storageID == NcmStorageId_BuiltInUser || status.storageID == NcmStorageId_SdCard) {
-                R_TRY(ncm::DeleteKey(meta.cs, meta.db, &meta.key));
+                // an older version of an update that another installer left goes as well:
+                // the record is removed for all of them, so nothing would list it any more.
+                for (const auto& key : keys) {
+                    R_TRY(ncm::DeleteKey(meta.cs, meta.db, &key));
+                }
             }
 
             // find and remove record.
-            std::erase_if(records, [&meta](auto& e){
-                return meta.key.id == e.key.id;
+            std::erase_if(records, [&status](auto& e){
+                return status.application_id == e.key.id;
             });
         }
 

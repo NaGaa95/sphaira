@@ -85,6 +85,9 @@ private:
     void ScanSizeStep();
     void OnScanComplete();
     void CalculateSize(Entry& e);
+    // measures the game that was just viewed again, as its content can be
+    // deleted or archived from there.
+    void RefreshViewed();
     // cpu boost is held for the duration of the scan rather than toggled
     // every frame.
     void SetBoost(bool enable);
@@ -124,6 +127,8 @@ private:
 
     s64 m_index{};
     std::unique_ptr<List> m_list{};
+    // the last game whose content was viewed.
+    u64 m_viewed_id{};
 
     // index of the next entry in m_entries to be sized.
     std::size_t m_scan_index{};

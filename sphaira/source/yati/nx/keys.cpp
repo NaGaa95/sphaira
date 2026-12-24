@@ -96,10 +96,15 @@ Result parse_keys(Keys& out, bool read_from_file) {
     R_TRY(splCryptoGenerateAesKey(header_kek, HEADER_KEY_SRC + 0x10, out.header_key + 0x10));
 
     if (read_from_file) {
-        // get eticket device key, needed for decrypting personalised tickets.
+        // get eticket device key, only needed for decrypting personalised tickets.
+        // it is missing if prodinfo was blanked, and stays encrypted if prod.keys is
+        // not this console's: es::GetTitleKey() checks it, the rest works without.
         R_TRY(setcalInitialize());
         ON_SCOPE_EXIT(setcalExit());
-        R_TRY(setcalGetEticketDeviceKey(std::addressof(out.eticket_device_key)));
+        if (const auto rc = setcalGetEticketDeviceKey(std::addressof(out.eticket_device_key)); R_FAILED(rc)) {
+            log_write("failed to get the eticket device key: 0x%X\n", rc);
+            out.eticket_device_key = {};
+        }
 
         // it doesn't matter if this fails, its just that title decryption will also fail.
         if (ini_browse(cb, std::addressof(out), "/switch/prod.keys")) {
@@ -117,7 +122,6 @@ Result parse_keys(Keys& out, bool read_from_file) {
                     if (public_exponent == 0) {
                         log_write("eticket device id is NULL\n");
                     }
-                    R_THROW(Result_KeyFailedDecyptETicketDeviceKey);
                 } else {
                     log_write("eticket match\n");
                 }

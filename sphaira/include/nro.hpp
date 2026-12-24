@@ -13,6 +13,9 @@ namespace sphaira {
 
 inline constexpr u32 NroAbiCurrentRevision = 1;
 
+// what the homebrew loader has room for, with the path and the null.
+inline constexpr size_t NRO_MAX_ARGS = 2048;
+
 // from the "OUN0" record libounce (the Switch 2 libnx) adds to the MOD0 header.
 enum class NroTarget : u8 {
     // no record: libnx, or an older Switch 2 devkit.

@@ -153,6 +153,17 @@ class TestLibrary(unittest.TestCase):
 		self.assertFalse(lib.has("B [0100000000000002][v0][BASE].nsp"))
 		self.assertFalse(lib.has("testfile.bin"))
 
+	def test_only_titles_count(self):
+		from usb_export import Library
+
+		# an nca or a part of a game card dump is named after its title, but isn't it.
+		lib = Library()
+		self.assertFalse(lib.add("A [0100000000000001][v0][BASE]/00112233445566778899aabbccddeeff.nca"))
+		self.assertTrue(lib.add("A [0100000000000001][v0][BASE].nsp"))
+		self.assertFalse(lib.has("A [0100000000000001][v0][BASE]/00112233445566778899aabbccddeeff.nca"))
+		self.assertFalse(lib.has("A [0100000000000001][v0] (Initial Data).bin"))
+		self.assertTrue(lib.has("A [0100000000000001][v0][BASE].nsz"))
+
 	def test_add_keeps_highest_version(self):
 		from usb_export import Library
 

@@ -55,9 +55,14 @@ protected:
     virtual Result GetTransferResult(UsbSessionEndpoint ep, u32 xfer_id, u32 *out_requested_size, u32 *out_transferred_size) = 0;
 
 private:
+    // page aligned, which delete has to be told about.
+    struct AlignedDeleter {
+        void operator()(u8* data) const;
+    };
+
     u64 m_transfer_timeout{};
     UEvent m_uevent{};
-    std::unique_ptr<u8*> m_aligned{};
+    std::unique_ptr<u8[], AlignedDeleter> m_aligned{};
 };
 
 } // namespace sphaira::usb

@@ -164,8 +164,8 @@ Menu::Menu(Entry& entry) : MenuBase{entry.GetName(), MenuFlag_None}, m_entry{ent
     const Vec4 v{485, GetY() + 1.f + 42.f, 720, 60};
     m_list = std::make_unique<List>(1, 8, m_pos, v);
 
+    // kept, as exporting needs it as well.
     es::Initialize();
-    ON_SCOPE_EXIT(es::Exit());
 
     // pre-fetch all ticket rights ids.
     es::GetCommonTickets(m_common_tickets);
@@ -180,6 +180,7 @@ Menu::Menu(Entry& entry) : MenuBase{entry.GetName(), MenuFlag_None}, m_entry{ent
 }
 
 Menu::~Menu() {
+    es::Exit();
 }
 
 void Menu::Update(Controller* controller, TouchInfo* touch) {
@@ -238,7 +239,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
 
         if (is_installed) {
             const auto& e = m_entries[m_index];
-            char req_vers_buf[128];
+            char req_vers_buf[128]{};
             const auto ver = e.content_meta.extened.application.required_system_version;
             switch (e.status.meta_type) {
                 case NcmContentMetaType_Application:  std::snprintf(req_vers_buf, sizeof(req_vers_buf), "Required System Version: %u.%u.%u"_i18n.c_str(), SYSVER_MAJOR(ver), SYSVER_MINOR(ver), SYSVER_MICRO(ver)); break;

@@ -28,6 +28,9 @@ inline constexpr bool SupportsContentMetaEdit = !IsSwitch2;
 inline constexpr bool SupportsGameCard = !IsSwitch2;
 // usb install, libounce has not adapted usb:ds yet.
 inline constexpr bool SupportsUsbInstall = !IsSwitch2;
+// usb:hs, which the export to another console needs. under kaiHEN asking for it
+// never returns, and blocks every later homebrew until the console restarts.
+inline constexpr bool SupportsUsbHost = !IsSwitch2;
 // Joy-Con 2 has no ir camera.
 inline constexpr bool SupportsIrs = !IsSwitch2;
 // themezer themes are for the Switch 1 home menu.

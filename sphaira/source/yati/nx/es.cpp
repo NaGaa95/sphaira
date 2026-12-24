@@ -214,7 +214,7 @@ Result GetPersonalisedTicketAndCertificate(const FsRightsId& rights_id, std::vec
             R_THROW(0x1);
         }
 
-        for (u32 i = 0; i < size - 0x400; i += 0x400) {
+        for (u32 i = 0; i + 0x400 <= size; i += 0x400) {
             SigType type;
             std::memcpy(&type, tik_buf.data() + i, sizeof(type));
 
@@ -371,6 +371,8 @@ Result GetTitleKey(keys::KeyEntry& out, const TicketData& data, const keys::Keys
         std::memcpy(std::addressof(out), data.title_key_block, sizeof(out));
     } else if (data.title_key_type == es::TitleKeyType_Personalized) {
         auto rsa_key = (const es::EticketRsaDeviceKey*)keys.eticket_device_key.key;
+        // keys::parse_keys() carries on without the device key, this can't.
+        R_UNLESS(std::byteswap(rsa_key->public_exponent) == 0x10001, Result_KeyFailedDecyptETicketDeviceKey);
         log_write("personalised ticket\n");
         log_write("\tissuer: %s\n", data.issuer);
         log_write("\tmaster_key_revision: %u\n", data.master_key_revision);

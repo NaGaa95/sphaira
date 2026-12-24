@@ -12,6 +12,12 @@ from usb_common import *
 # library, so there is no need to open the file or have prod.keys.
 TITLE_KEY_RE = re.compile(r'\[([0-9A-Fa-f]{16})\]\s*\[v(\d+)\]')
 LIBRARY_EXTENSIONS = ('.nsp', '.nsz')
+TITLE_EXTENSIONS = LIBRARY_EXTENSIONS + ('.xci', '.xcz')
+
+# an nca, or a part of a game card such as its certificate, is named after its
+# title as well.
+def is_title_file(name: str) -> bool:
+    return name.lower().endswith(TITLE_EXTENSIONS)
 
 def parse_title_key(name: str) -> Optional[tuple[str, int]]:
     match = TITLE_KEY_RE.search(name)
@@ -29,7 +35,7 @@ class Library:
         return len(self.__versions)
 
     def add(self, name: str) -> bool:
-        key = parse_title_key(name)
+        key = parse_title_key(name) if is_title_file(name) else None
         if (key is None):
             return False
 
@@ -39,7 +45,7 @@ class Library:
         return True
 
     def has(self, name: str) -> bool:
-        key = parse_title_key(name)
+        key = parse_title_key(name) if is_title_file(name) else None
         if (key is None):
             return False
 
@@ -104,7 +110,7 @@ def wait_for_input(usb: Usb, path: Path, expected_size: int = 0) -> bool:
                 file.seek(off)
                 file.write(buf)
                 usb.send_result(RESULT_OK)
-            except BlockingIOError as e:
+            except OSError as e:
                 print("Error: failed to write: {} at: {} size: {} error: {}".format(e.filename, off, size, str(e)))
                 usb.send_result(RESULT_ERROR)
 

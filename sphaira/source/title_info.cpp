@@ -62,6 +62,7 @@ private:
 
 Mutex g_mutex{};
 Mutex g_stale_mutex{};
+Mutex g_gamecard_mutex{};
 // app_ids whose nxtc title cache entry is out of date, persisted across
 // title::Init()/Exit() so invalidations from Homebrew/File Browser are kept.
 std::vector<u64> g_stale{};
@@ -115,6 +116,18 @@ auto& GetNcmEntry(u8 storage_id) {
     if (it == std::end(ncm_entries)) {
         log_write("unable to find valid ncm entry: %u\n", storage_id);
         return ncm_entries[0];
+    }
+
+    // opened again once it no longer answers, that is for another card than the
+    // one that was in when it was opened.
+    if (storage_id == NcmStorageId_GameCard) {
+        SCOPED_MUTEX(&g_gamecard_mutex);
+        s32 total, written;
+        NcmApplicationContentMetaKey key;
+        if (R_FAILED(ncmContentMetaDatabaseListApplication(&it->db, &total, &written, &key, 1, NcmContentMetaType_Unknown))) {
+            it->Close();
+            it->Open();
+        }
     }
 
     return *it;
@@ -629,7 +642,8 @@ auto Get(u64 app_id, bool* cached) -> ThreadResultData* {
 
 Result GetSupportedLanguageFlag(u64 app_id, u32* out) {
     // fast path: already loaded by the title thread.
-    if (auto data = GetAsync(app_id); data && data->status == NacpLoadStatus::Loaded) {
+    // the flag isn't in the title cache, so it may not be known.
+    if (auto data = GetAsync(app_id); data && data->status == NacpLoadStatus::Loaded && data->supported_language_flag) {
         *out = data->supported_language_flag;
         R_SUCCEED();
     }
