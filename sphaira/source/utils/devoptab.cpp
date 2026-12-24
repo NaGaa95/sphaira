@@ -260,6 +260,7 @@ void DevoptabForm::SetupButtons(bool type_change) {
     }
 
     const auto callback = this->Add<SidebarEntryCallback>("Save"_i18n, [this](){
+        const auto old_name = m_config.name;
         m_config.name = m_name->GetValue();
         m_config.url = m_url->GetValue();
         m_config.user = m_user->GetValue();
@@ -271,6 +272,14 @@ void DevoptabForm::SetupButtons(bool type_change) {
         const auto ini_path = BuildIniPathFromType(m_type);
 
         fs::FsNativeSd().CreateDirectoryRecursively(MOUNT_PATH);
+        // the name is the section, so a renamed entry would otherwise be left as it was.
+        if (!old_name.empty() && old_name != m_config.name) {
+            ini_puts(old_name.c_str(), nullptr, nullptr, ini_path);
+            // those that this form doesn't have, such as the uid of nfs.
+            for (const auto& [key, value] : m_config.extra) {
+                ini_puts(m_config.name.c_str(), key.c_str(), value.c_str(), ini_path);
+            }
+        }
         ini_puts(m_config.name.c_str(), "url", m_config.url.c_str(), ini_path);
         ini_puts(m_config.name.c_str(), "user", m_config.user.c_str(), ini_path);
         ini_puts(m_config.name.c_str(), "pass", m_config.pass.c_str(), ini_path);

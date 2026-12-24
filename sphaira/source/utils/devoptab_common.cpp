@@ -107,12 +107,17 @@ int devoptab_close(struct _reent *r, void *fd) {
     SCOPED_RWLOCK(&g_rwlock, false);
     SCOPED_MUTEX(&file->device->mutex);
 
+    int ret = 0;
     if (file->fd) {
-        file->device->mount_device->devoptab_close(file->fd);
+        ret = file->device->mount_device->devoptab_close(file->fd);
         free(file->fd);
     }
 
     std::memset(file, 0, sizeof(*file));
+    if (ret < 0) {
+        return set_errno(r, -ret);
+    }
+
     return r->_errno = 0;
 }
 
@@ -837,7 +842,7 @@ bool MountNetworkDevice2(std::unique_ptr<MountDevice>&& device, const MountConfi
     entry->device.config = config;
 
     if (!entry->device.mount_device) {
-        log_write("[DEVOPTAB] Failed to create device for %s\n", config.url.c_str());
+        log_write("[DEVOPTAB] Failed to create device for %s\n", sphaira::curl::RedactUrl(config.url).c_str());
         return false;
     }
 
@@ -985,6 +990,16 @@ void PushPullThreadData::Cancel() {
     condvarWakeOne(&can_push);
 }
 
+bool PushPullThreadData::Finish() {
+    Cancel();
+
+    if (started) {
+        threadWaitForExit(&thread);
+    }
+
+    return !error;
+}
+
 bool PushPullThreadData::IsRunning() {
     SCOPED_MUTEX(&mutex);
     return !finished && !error;
@@ -1097,6 +1112,19 @@ size_t PullThreadData::pull_thread_callback(char *ptr, size_t size, size_t nmemb
     return data->PullData(ptr, size * nmemb, true);
 }
 
+// what a server answers to an upload, such as "Created". it is not used.
+static size_t discard_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    return size * nmemb;
+}
+
+bool PushPullThreadData::IsBlocked() const {
+    if (finished) {
+        return false;
+    }
+
+    return is_upload ? buffer.empty() : buffer.size() + CURL_MAX_WRITE_SIZE > MAX_BUFFER_SIZE;
+}
+
 size_t PushPullThreadData::progress_callback(void *clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow) {
     auto *data = static_cast<PushPullThreadData*>(clientp);
     bool should_pause;
@@ -1110,29 +1138,30 @@ size_t PushPullThreadData::progress_callback(void *clientp, curl_off_t dltotal, 
             return 1;
         }
 
-        // nothing yet.
-        if (!dlnow && !ulnow) {
+        // nothing yet. an upload may have been paused before there was anything to
+        // send, in which case it has to go on once there is.
+        if (!dlnow && !ulnow && (!data->is_upload || data->buffer.empty())) {
             return 0;
         }
 
-        // workout if this is a download or upload.
-        const auto is_download = dlnow > 0;
-
-        if (is_download) {
-            // no more data wanted, usually this is handled by curl using ranges.
-            // however, if we did a seek, then we want to cancel early.
-            if (data->finished) {
-                log_write("[PUSH:PULL] progress_callback: cancelling download, finished set\n");
-                return 1;
-            }
-
-            // pause if the buffer is full, otherwise continue.
-            should_pause = data->buffer.size() >= MAX_BUFFER_SIZE;
-        } else {
-            // pause if we have no data to send, otherwise continue.
-            // do not pause if finished as curl may have internal data pending to send.
-            should_pause = !data->finished && data->buffer.empty();
+        // give the other side a moment before pausing: curl only looks about once a
+        // second if a paused transfer can go on, which is slow if that is needed for
+        // every buffer, such as when the drive is slower than the network.
+        // this must stay short, as servers give up on a client that blocks for long.
+        for (int i = 0; i < 4 && data->IsBlocked() && !data->stop_token.stop_requested(); i++) {
+            condvarWaitTimeout(data->is_upload ? &data->can_pull : &data->can_push, &data->mutex, 5e+7);
         }
+
+        // no more data wanted, usually this is handled by curl using ranges.
+        // however, if we did a seek, then we want to cancel early.
+        // NOTE: an upload has something to download as well, what the server answers.
+        if (!data->is_upload && data->finished) {
+            log_write("[PUSH:PULL] progress_callback: cancelling download, finished set\n");
+            return 1;
+        }
+
+        // do not pause if finished as curl may have internal data pending to send.
+        should_pause = data->IsBlocked();
     }
 
     // curl_easy_pause(CONT) actually calls the read/write callback again immediately.
@@ -1219,9 +1248,9 @@ bool MountCurlDevice::Mount() {
 
         auto url = config.url;
         if (url.starts_with("webdav://") || url.starts_with("webdavs://")) {
-            log_write("[CURL] updating host: %s\n", url.c_str());
+            log_write("[CURL] updating host: %s\n", sphaira::curl::RedactUrl(url).c_str());
             url.replace(0, std::strlen("webdav"), "http");
-            log_write("[CURL] updated host: %s\n", url.c_str());
+            log_write("[CURL] updated host: %s\n", sphaira::curl::RedactUrl(url).c_str());
         }
 
         // if (url.starts_with("sftp://")) {
@@ -1237,7 +1266,25 @@ bool MountCurlDevice::Mount() {
             return false;
         }
 
-        if (config.port > 0) {
+        // the port field is filled in with the default port of the protocol. left at
+        // that, it must not replace the port of a url that has one, nor that of https.
+        const auto keep_url_port = [this]() {
+            if (config.port != 80 && config.port != 21) {
+                return false;
+            }
+
+            char* port{};
+            const auto has_port = curl_url_get(curlu, CURLUPART_PORT, &port, 0) == CURLUE_OK;
+            curl_free(port);
+
+            char* scheme{};
+            const auto is_https = curl_url_get(curlu, CURLUPART_SCHEME, &scheme, 0) == CURLUE_OK && !std::strcmp(scheme, "https");
+            curl_free(scheme);
+
+            return has_port || is_https;
+        };
+
+        if (config.port > 0 && !keep_url_port()) {
             rc = curl_url_set(curlu, CURLUPART_PORT, std::to_string(config.port).c_str(), flags);
             if (rc != CURLUE_OK) {
                 log_write("[CURL] curl_url_set() port failed: %s\n", curl_url_strerror_wrap(rc));
@@ -1327,12 +1374,16 @@ PushThreadData* MountCurlDevice::CreatePushData(CURL* curl, const std::string& u
     curl_set_common_options(curl, url);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, PushThreadData::push_thread_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)data);
+    // an error page is not the file.
+    curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+    // offsets are those of the file itself, not of a compressed one.
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, nullptr);
 
     if (offset > 0) {
-        char range[64];
-        std::snprintf(range, sizeof(range), "%zu-", offset);
-        log_write("[PUSH:PULL] Requesting range: %s\n", range);
-        curl_easy_setopt(curl, CURLOPT_RANGE, range);
+        // same request as a range, but it fails if the server sends the whole file
+        // instead, which would be taken as the data at the offset.
+        log_write("[PUSH:PULL] Requesting from offset: %zu\n", offset);
+        curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE, static_cast<curl_off_t>(offset));
     }
 
     if (R_FAILED(data->CreateAndStart())) {
@@ -1351,10 +1402,15 @@ PullThreadData* MountCurlDevice::CreatePullData(CURL* curl, const std::string& u
         return nullptr;
     }
 
+    data->is_upload = true;
+
     curl_set_common_options(curl, url);
     curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
     curl_easy_setopt(curl, CURLOPT_READFUNCTION, PullThreadData::pull_thread_callback);
     curl_easy_setopt(curl, CURLOPT_READDATA, (void *)data);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard_callback);
+    // see Finish().
+    curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
 
     if (append) {
         log_write("[PUSH:PULL] Setting append mode for upload\n");
@@ -1539,7 +1595,7 @@ std::string MountCurlDevice::build_url(const std::string& _path, bool is_dir) {
     }
     ON_SCOPE_EXIT(curl_free(encoded_url));
 
-    log_write("[CURL] encoded url: %s\n", encoded_url);
+    log_write("[CURL] encoded url: %s\n", sphaira::curl::RedactUrl(encoded_url).c_str());
     return encoded_url;
 }
 
@@ -1595,7 +1651,7 @@ void UmountAllNeworkDevices() {
             continue;
         }
 
-        log_write("[DEVOPTAB] Unmounting %s URL: %s\n", entry->mount.s, entry->device.config.url.c_str());
+        log_write("[DEVOPTAB] Unmounting %s URL: %s\n", entry->mount.s, sphaira::curl::RedactUrl(entry->device.config.url).c_str());
         entry.reset();
     }
 }
@@ -1608,7 +1664,7 @@ void UmountNeworkDevice(const fs::FsPath& mount) {
     });
 
     if (it != g_entries.end()) {
-        log_write("[DEVOPTAB] Unmounting %s URL: %s\n", (*it)->mount.s, (*it)->device.config.url.c_str());
+        log_write("[DEVOPTAB] Unmounting %s URL: %s\n", (*it)->mount.s, sphaira::curl::RedactUrl((*it)->device.config.url).c_str());
         it->reset();
     } else {
         log_write("[DEVOPTAB] No such mount %s\n", mount.s);

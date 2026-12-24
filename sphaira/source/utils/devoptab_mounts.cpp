@@ -38,6 +38,7 @@ private:
     int devoptab_open(void *fileStruct, const char *path, int flags, int mode) override;
     int devoptab_close(void *fd) override;
     ssize_t devoptab_read(void *fd, char *ptr, size_t len) override;
+    ssize_t devoptab_write(void *fd, const char *ptr, size_t len) override;
     ssize_t devoptab_seek(void *fd, off_t pos, int dir) override;
     int devoptab_fstat(void *fd, struct stat *st) override;
     int devoptab_unlink(const char *path) override;
@@ -54,6 +55,15 @@ private:
     int devoptab_fsync(void *fd) override;
     int devoptab_utimes(const char *path, const struct timeval times[2]) override;
 };
+
+// what the calls below pass on fails with -1 and errno, but -errno is expected here.
+template<typename T>
+auto ToResult(T ret) -> T {
+    if (ret < 0) {
+        return errno > 0 ? -errno : -EIO;
+    }
+    return ret;
+}
 
 // converts "/[SMB] pi:/folder/file.txt" to "pi:"
 auto FixPath(const char* path) -> std::pair<fs::FsPath, std::string_view> {
@@ -88,8 +98,9 @@ int Device::devoptab_open(void *fileStruct, const char *_path, int flags, int mo
 
     file->fd = open(path, flags, mode);
     if (file->fd < 0) {
-        log_write("[MOUNTS] devoptab_open: failed to open %s: %s\n", path.s, std::strerror(errno));
-        return -errno;
+        const auto ret = ToResult(file->fd);
+        log_write("[MOUNTS] devoptab_open: failed to open %s: %s\n", path.s, std::strerror(-ret));
+        return ret;
     }
 
     return 0;
@@ -97,24 +108,30 @@ int Device::devoptab_open(void *fileStruct, const char *_path, int flags, int mo
 
 int Device::devoptab_close(void *fd) {
     auto file = static_cast<File*>(fd);
+    const auto ret = ToResult(close(file->fd));
     std::memset(file, 0, sizeof(*file));
 
-    return 0;
+    return ret;
 }
 
 ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
     auto file = static_cast<File*>(fd);
-    return read(file->fd, ptr, len);
+    return ToResult(read(file->fd, ptr, len));
+}
+
+ssize_t Device::devoptab_write(void *fd, const char *ptr, size_t len) {
+    auto file = static_cast<File*>(fd);
+    return ToResult(write(file->fd, ptr, len));
 }
 
 ssize_t Device::devoptab_seek(void *fd, off_t pos, int dir) {
     auto file = static_cast<File*>(fd);
-    return lseek(file->fd, pos, dir);
+    return ToResult(lseek(file->fd, pos, dir));
 }
 
 int Device::devoptab_fstat(void *fd, struct stat *st) {
     auto file = static_cast<File*>(fd);
-    return fstat(file->fd, st);
+    return ToResult(fstat(file->fd, st));
 }
 
 int Device::devoptab_unlink(const char *_path) {
@@ -124,7 +141,7 @@ int Device::devoptab_unlink(const char *_path) {
         return -ENOENT;
     }
 
-    return unlink(path);
+    return ToResult(unlink(path));
 }
 
 int Device::devoptab_rename(const char *_oldName, const char *_newName) {
@@ -135,7 +152,7 @@ int Device::devoptab_rename(const char *_oldName, const char *_newName) {
         return -ENOENT;
     }
 
-    return rename(oldName, newName);
+    return ToResult(rename(oldName, newName));
 }
 
 int Device::devoptab_mkdir(const char *_path, int mode) {
@@ -145,7 +162,7 @@ int Device::devoptab_mkdir(const char *_path, int mode) {
         return -ENOENT;
     }
 
-    return mkdir(path, mode);
+    return ToResult(mkdir(path, mode));
 }
 
 int Device::devoptab_rmdir(const char *_path) {
@@ -155,7 +172,7 @@ int Device::devoptab_rmdir(const char *_path) {
         return -ENOENT;
     }
 
-    return rmdir(path);
+    return ToResult(rmdir(path));
 }
 
 int Device::devoptab_diropen(void* fd, const char *_path) {
@@ -178,8 +195,9 @@ int Device::devoptab_diropen(void* fd, const char *_path) {
     } else {
         dir->dir = opendir(path);
         if (!dir->dir) {
-            log_write("[MOUNTS] devoptab_diropen: failed to open dir %s: %s\n", path.s, std::strerror(errno));
-            return -errno;
+            const auto ret = ToResult(-1);
+            log_write("[MOUNTS] devoptab_diropen: failed to open dir %s: %s\n", path.s, std::strerror(-ret));
+            return ret;
         }
 
         return 0;
@@ -252,7 +270,7 @@ int Device::devoptab_lstat(const char *_path, struct stat *st) {
         st->st_nlink = 1;
         st->st_mode = S_IFDIR | S_IRUSR | S_IRGRP | S_IROTH;
     } else {
-        return lstat(path, st);
+        return ToResult(lstat(path, st));
     }
 
     return -ENOENT;
@@ -260,7 +278,7 @@ int Device::devoptab_lstat(const char *_path, struct stat *st) {
 
 int Device::devoptab_ftruncate(void *fd, off_t len) {
     auto file = static_cast<File*>(fd);
-    return ftruncate(file->fd, len);
+    return ToResult(ftruncate(file->fd, len));
 }
 
 int Device::devoptab_statvfs(const char *_path, struct statvfs *buf) {
@@ -270,12 +288,12 @@ int Device::devoptab_statvfs(const char *_path, struct statvfs *buf) {
         return -ENOENT;
     }
 
-    return statvfs(path, buf);
+    return ToResult(statvfs(path, buf));
 }
 
 int Device::devoptab_fsync(void *fd) {
     auto file = static_cast<File*>(fd);
-    return fsync(file->fd);
+    return ToResult(fsync(file->fd));
 }
 
 int Device::devoptab_utimes(const char *_path, const struct timeval times[2]) {
@@ -285,7 +303,7 @@ int Device::devoptab_utimes(const char *_path, const struct timeval times[2]) {
         return -ENOENT;
     }
 
-    return utimes(path, times);
+    return ToResult(utimes(path, times));
 }
 
 } // namespace

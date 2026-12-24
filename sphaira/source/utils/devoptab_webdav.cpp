@@ -3,6 +3,7 @@
 
 #include "log.hpp"
 #include "defines.hpp"
+#include "download.hpp"
 #include <fcntl.h>
 #include <curl/curl.h>
 
@@ -60,6 +61,10 @@ struct File {
     size_t off;
     size_t last_off;
     bool write_mode;
+    // for a file that nothing was written to: it is made if it doesn't exist.
+    bool create;
+    // same, but it is made empty even if it exists.
+    bool truncate;
 };
 
 struct Dir {
@@ -222,11 +227,11 @@ std::pair<bool, long> Device::webdav_custom_command(const std::string& path, con
     ON_SCOPE_EXIT(curl_slist_free_all(header_list));
 
     for (const auto& header : headers) {
-        log_write("[WEBDAV] Header: %s\n", header.c_str());
+        log_write("[WEBDAV] Header: %s\n", sphaira::curl::RedactUrl(header).c_str());
         header_list = curl_slist_append(header_list, header.c_str());
     }
 
-    log_write("[WEBDAV] %s %s\n", cmd.c_str(), url.c_str());
+    log_write("[WEBDAV] %s %s\n", cmd.c_str(), path.c_str());
     curl_set_common_options(this->curl, url);
     curl_easy_setopt(this->curl, CURLOPT_HTTPHEADER, header_list);
     curl_easy_setopt(this->curl, CURLOPT_CUSTOMREQUEST, cmd.c_str());
@@ -518,6 +523,8 @@ int Device::devoptab_open(void *fileStruct, const char *path, int flags, int mod
     log_write("[WEBDAV] Opening file: %s\n", path);
     file->entry = new FileEntry{path, st};
     file->write_mode = (flags & (O_WRONLY | O_RDWR));
+    file->create = flags & O_CREAT;
+    file->truncate = flags & O_TRUNC;
 
     return 0;
 }
@@ -526,9 +533,25 @@ int Device::devoptab_close(void *fd) {
     auto file = static_cast<File*>(fd);
 
     log_write("[WEBDAV] Closing file: %s\n", file->entry->path.c_str());
+    auto failed = false;
+
+    // uploads start with the first write, which an empty file doesn't have.
+    if (file->write_mode && !file->push_pull_thread_data) {
+        struct stat st;
+        if (file->truncate || (file->create && webdav_stat(file->entry->path, &st) == -ENOENT)) {
+            file->push_pull_thread_data = CreatePullData(this->transfer_curl, webdav_url(file->entry->path, false));
+            failed = !file->push_pull_thread_data;
+        }
+    }
+
+    // the end of an upload is still being sent, and it is only then that the server answers.
+    if (file->write_mode && file->push_pull_thread_data) {
+        failed = !file->push_pull_thread_data->Finish();
+    }
+
     delete file->push_pull_thread_data;
     delete file->entry;
-    return 0;
+    return failed ? -EIO : 0;
 }
 
 ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
@@ -561,6 +584,13 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
     }
 
     const auto ret = file->push_pull_thread_data->PullData(ptr, len);
+    if (!ret) {
+        // there is more to come, so the transfer failed. the next read starts it again.
+        log_write("[WEBDAV] Download ended early at: %zu\n", file->off);
+        delete file->push_pull_thread_data;
+        file->push_pull_thread_data = nullptr;
+        return -EIO;
+    }
     file->off += ret;
     file->last_off = file->off;
 
@@ -735,6 +765,12 @@ int Device::devoptab_ftruncate(void *fd, off_t len) {
         log_write("[WEBDAV] Attempt to truncate a read-only file\n");
         return -EBADF;
     }
+
+    // a file is made at its size, the data then comes once it is opened again.
+    if (len) {
+        file->create = false;
+    }
+    file->truncate = !len;
 
     file->entry->st.st_size = len;
     return 0;

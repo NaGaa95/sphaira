@@ -78,6 +78,10 @@ struct File {
     size_t last_off;
     bool write_mode;
     bool append_mode;
+    // for a file that nothing was written to: it is made if it doesn't exist.
+    bool create;
+    // same, but it is made empty even if it exists.
+    bool truncate;
 };
 
 struct Dir {
@@ -258,13 +262,16 @@ std::pair<bool, long> Device::ftp_quote(std::span<const std::string> commands, b
     }
 
     const auto res = curl_easy_perform(this->curl);
-    if (res != CURLE_OK) {
+
+    long response_code = 0;
+    curl_easy_getinfo(this->curl, CURLINFO_RESPONSE_CODE, &response_code);
+
+    // a command that the server refused also ends it, with the reason as the code.
+    if (res != CURLE_OK && (res != CURLE_QUOTE_ERROR || response_code < 400)) {
         log_write("[FTP] curl_easy_perform() failed: %s\n", curl_easy_strerror(res));
         return {false, 0};
     }
 
-    long response_code = 0;
-    curl_easy_getinfo(this->curl, CURLINFO_RESPONSE_CODE, &response_code);
     return {true, response_code};
 }
 
@@ -397,8 +404,14 @@ int Device::ftp_mkdir(const std::string& path) {
         case 250: // Requested file action okay, completed.
         case 200: // Command okay.
             break;
-        case 550: // Requested action not taken. File unavailable (e.g., file not found, no access).
+        case 550: { // Requested action not taken. File unavailable (e.g., file not found, no access).
+            // most servers answer this as well if the directory already exists.
+            struct stat st;
+            if (!ftp_stat(path, &st, true) && S_ISDIR(st.st_mode)) {
+                return -EEXIST;
+            }
             return -ENOENT; // Parent directory does not exist or no permission.
+        }
         case 521: // Directory already exists.
             return -EEXIST;
         default:
@@ -470,6 +483,8 @@ int Device::devoptab_open(void *fileStruct, const char *path, int flags, int mod
     file->entry = new FileEntry{path, st};
     file->write_mode = (flags & (O_WRONLY | O_RDWR));
     file->append_mode = (flags & O_APPEND);
+    file->create = flags & O_CREAT;
+    file->truncate = flags & O_TRUNC;
 
     if (file->append_mode) {
         file->off = st.st_size;
@@ -482,9 +497,25 @@ int Device::devoptab_open(void *fileStruct, const char *path, int flags, int mod
 int Device::devoptab_close(void *fd) {
     auto file = static_cast<File*>(fd);
 
+    auto failed = false;
+
+    // uploads start with the first write, which an empty file doesn't have.
+    if (file->write_mode && !file->push_pull_thread_data) {
+        struct stat st;
+        if (file->truncate || (file->create && ftp_stat(file->entry->path, &st, false) == -ENOENT)) {
+            file->push_pull_thread_data = CreatePullData(this->transfer_curl, build_url(file->entry->path, false));
+            failed = !file->push_pull_thread_data;
+        }
+    }
+
+    // the end of an upload is still being sent, and it is only then that the server answers.
+    if (file->write_mode && file->push_pull_thread_data) {
+        failed = !file->push_pull_thread_data->Finish();
+    }
+
     delete file->push_pull_thread_data;
     delete file->entry;
-    return 0;
+    return failed ? -EIO : 0;
 }
 
 ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
@@ -517,6 +548,13 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
     }
 
     const auto ret = file->push_pull_thread_data->PullData(ptr, len);
+    if (!ret) {
+        // there is more to come, so the transfer failed. the next read starts it again.
+        log_write("[FTP] Download ended early at: %zu\n", file->off);
+        delete file->push_pull_thread_data;
+        file->push_pull_thread_data = nullptr;
+        return -EIO;
+    }
 
     file->off += ret;
     file->last_off = file->off;
@@ -691,6 +729,12 @@ int Device::devoptab_ftruncate(void *fd, off_t len) {
         log_write("[FTP] Attempt to truncate a read-only file\n");
         return -EBADF;
     }
+
+    // a file is made at its size, the data then comes once it is opened again.
+    if (len) {
+        file->create = false;
+    }
+    file->truncate = !len;
 
     file->entry->st.st_size = len;
     return 0;

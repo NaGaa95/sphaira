@@ -498,7 +498,9 @@ auto WriteMemoryCallback(void *contents, size_t size, size_t num_files, void *us
 
     // give it more memory
     if (data_struct->data.capacity() < data_struct->offset + realsize) {
-        data_struct->data.reserve(data_struct->data.capacity() + CHUNK_SIZE);
+        // more the larger it gets, as all of it is copied each time.
+        const auto capacity = data_struct->data.capacity();
+        data_struct->data.reserve(std::max<size_t>(capacity + std::max<size_t>(CHUNK_SIZE, capacity / 2), data_struct->offset + realsize));
     }
 
     data_struct->data.resize(data_struct->offset + realsize);
@@ -598,7 +600,7 @@ auto EncodeUrl(const std::string& url) -> std::string {
     clu_code = curl_url_get(clu, CURLUPART_URL, &encoded_url, 0);
     R_UNLESS(clu_code == CURLUE_OK, url);
 
-    log_write("[CURL] encoded url: %s [vs]: %s\n", encoded_url, url.c_str());
+    log_write("[CURL] encoded url: %s\n", RedactUrl(encoded_url).c_str());
     const std::string out = encoded_url;
     curl_free(encoded_url);
     return out;
@@ -614,6 +616,9 @@ void SetCommonCurlOptions(CURL* curl, const Api& e) {
     CURL_EASY_SETOPT_LOG(curl, CURLOPT_SHARE, g_curl_share);
     CURL_EASY_SETOPT_LOG(curl, CURLOPT_BUFFERSIZE, 1024*512);
     CURL_EASY_SETOPT_LOG(curl, CURLOPT_UPLOAD_BUFFERSIZE, 1024*512);
+
+    // the default is 5 minutes, for every address that isn't there.
+    CURL_EASY_SETOPT_LOG(curl, CURLOPT_CONNECTTIMEOUT, 20L);
 
     // enable all forms of compression supported by libcurl.
     CURL_EASY_SETOPT_LOG(curl, CURLOPT_ACCEPT_ENCODING, "");
@@ -701,6 +706,8 @@ auto DownloadInternal(CURL* curl, const Api& e) -> ApiResult {
     if (has_file) {
         GetDownloadTempPath(tmp_buf);
         fs.CreateDirectoryRecursivelyWithPath(tmp_buf);
+        // one left by a crash is longer than what is written over it.
+        fs.DeleteFile(tmp_buf);
 
         if (auto rc = fs.CreateFile(tmp_buf, 0, 0); R_FAILED(rc) && rc != FsError_PathAlreadyExists) {
             log_write("failed to create file: %s\n", tmp_buf.s);
@@ -718,11 +725,21 @@ auto DownloadInternal(CURL* curl, const Api& e) -> ApiResult {
         }
     }
 
-    // reserve the first chunk
-    chunk.data.reserve(CHUNK_SIZE);
+    // files are buffered, so that they aren't written in tiny pieces.
+    if (has_file) {
+        chunk.data.resize(CHUNK_SIZE);
+    } else {
+        // reserve the first chunk
+        chunk.data.reserve(CHUNK_SIZE);
+    }
 
     curl_easy_reset(curl);
     SetCommonCurlOptions(curl, e);
+
+    // a connection that is gone, such as after sleep, would otherwise be waited on
+    // forever, along with everything queued behind it.
+    CURL_EASY_SETOPT_LOG(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    CURL_EASY_SETOPT_LOG(curl, CURLOPT_LOW_SPEED_TIME, 60L);
 
     CURL_EASY_SETOPT_LOG(curl, CURLOPT_URL, encoded_url.c_str());
     CURL_EASY_SETOPT_LOG(curl, CURLOPT_HEADERFUNCTION, header_callback);
@@ -771,17 +788,17 @@ auto DownloadInternal(CURL* curl, const Api& e) -> ApiResult {
 
     if (has_file) {
         ON_SCOPE_EXIT( fs.DeleteFile(tmp_buf) );
-        if (res == CURLE_OK && chunk.offset) {
-            chunk.f.Write(chunk.file_offset, chunk.data.data(), chunk.offset, FsWriteOption_None);
+        if (success && chunk.offset) {
+            success = R_SUCCEEDED(chunk.f.Write(chunk.file_offset, chunk.data.data(), chunk.offset, FsWriteOption_None));
         }
 
         chunk.f.Close();
 
-        if (res == CURLE_OK) {
+        if (success) {
             if (http_code == 304) {
-                log_write("cached download: %s\n", e.GetUrl().c_str());
+                log_write("cached download: %s\n", RedactUrl(e.GetUrl()).c_str());
             } else {
-                log_write("un-cached download: %s code: %lu\n", e.GetUrl().c_str(), http_code);
+                log_write("un-cached download: %s code: %lu\n", RedactUrl(e.GetUrl()).c_str(), http_code);
                 if (e.GetFlags() & Flag_Cache) {
                     g_cache.set(e.GetPath(), header_out);
                 }
@@ -810,7 +827,7 @@ auto DownloadInternal(CURL* curl, const Api& e) -> ApiResult {
         }
     }
 
-    log_write("Downloaded %s code: %ld %s\n", e.GetUrl().c_str(), http_code, curl_easy_strerror(res));
+    log_write("Downloaded %s code: %ld %s\n", RedactUrl(e.GetUrl()).c_str(), http_code, curl_easy_strerror(res));
     return {success, http_code, header_out, chunk.data, e.GetPath()};
 }
 
@@ -935,7 +952,7 @@ auto UploadInternal(CURL* curl, const Api& e) -> ApiResult {
         chunk.f.Close();
     }
 
-    log_write("Uploaded %s code: %ld %s\n", url.c_str(), http_code, curl_easy_strerror(res));
+    log_write("Uploaded %s code: %ld %s\n", RedactUrl(url).c_str(), http_code, curl_easy_strerror(res));
     return {success, http_code, header_out, chunk_out.data};
 }
 
@@ -1184,6 +1201,27 @@ auto FromFileAsync(const Api& e) -> bool {
 
 auto EscapeString(const std::string& str) -> std::string {
     return EscapeString(nullptr, str);
+}
+
+auto RedactUrl(std::string url) -> std::string {
+    constexpr std::string_view HIDDEN{"***"};
+
+    if (const auto scheme = url.find("://"); scheme != url.npos) {
+        const auto start = scheme + 3;
+        // the login ends at the last @ before the path, a password may have one in it.
+        const auto host = url.substr(start, url.find_first_of("/?#", start) - start);
+        if (const auto at = host.rfind('@'); at != host.npos) {
+            url.replace(start, at, HIDDEN);
+        }
+    }
+
+    constexpr std::string_view API_KEY{"api_key="};
+    if (const auto key = url.find(API_KEY); key != url.npos) {
+        const auto start = key + API_KEY.length();
+        url.replace(start, url.find('&', start) - start, HIDDEN);
+    }
+
+    return url;
 }
 
 } // namespace sphaira::curl

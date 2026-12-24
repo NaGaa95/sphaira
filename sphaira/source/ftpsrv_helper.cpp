@@ -582,7 +582,17 @@ void loop(void* arg) {
     );
 
     while (!g_should_exit) {
-        ftpsrv_init(&g_ftpsrv_config);
+        // the port may still be in use, such as by the sphaira that was closed to
+        // start an nro. nothing would ever connect to the server then, so try again.
+        if (ftpsrv_init(&g_ftpsrv_config) < 0) {
+            log_write("[FTP] failed to start the server, trying again\n");
+            ftpsrv_exit();
+            for (int i = 0; i < 10 && !g_should_exit; i++) {
+                svcSleepThread(1e+8);
+            }
+            continue;
+        }
+
         while (!g_should_exit) {
             if (ftpsrv_loop(100) != FTP_API_LOOP_ERROR_OK) {
                 svcSleepThread(1e+6);

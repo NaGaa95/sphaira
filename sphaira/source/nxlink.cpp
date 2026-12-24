@@ -119,6 +119,9 @@ auto recvall(int sock, void* buf, int size, sockaddr* src_addr = nullptr, sockle
                 return false;
             }
             svcSleepThread(1e+6);
+        } else if (len == 0) {
+            // closed by the other side.
+            return false;
         } else {
             got += len;
             left -= len;
@@ -137,9 +140,10 @@ auto sendall(Socket sock, const void* buf, int size, const sockaddr* dest_addr =
                 return false;
             }
             svcSleepThread(1e+6);
+        } else {
+            sent += len;
+            left -= len;
         }
-        sent += len;
-        left -= len;
     }
     return !g_quit;
 }
@@ -299,6 +303,12 @@ void loop(void* args) {
                 }
             }
 
+            // it may only be looking for us, waiting for it to connect would
+            // leave everyone else without an answer.
+            if (!(pfds[0].revents & POLLIN)) {
+                continue;
+            }
+
             socklen_t accept_len = sizeof(sa_remote);
             SocketWrapper connfd = acceptall(sock, (sockaddr*)&sa_remote, &accept_len);
             if (connfd < 0) {
@@ -358,8 +368,9 @@ void loop(void* args) {
             }
 
             fs::FsPath path;
-            // if (!name_view.starts_with("/") && !name_view.starts_with("sdmc:/")) {
-            if (name[0] != '/' && strncasecmp(name, "sdmc:/", std::strlen("sdmc:/"))) {
+            if (!strncasecmp(name, "sdmc:/", std::strlen("sdmc:/"))) {
+                path = name.s + std::strlen("sdmc:");
+            } else if (name[0] != '/') {
                 path = "/switch/" + name;
             } else {
                 path = name;
@@ -450,7 +461,7 @@ void loop(void* args) {
                             }
                         }
 
-                        args += args_buf;
+                        args.append(args_buf, args_len);
                     }
                 }
 

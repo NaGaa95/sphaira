@@ -72,7 +72,7 @@ int Device::http_dirlist(const std::string& path, DirEntries& out) {
     const auto url = build_url(path, true);
     std::vector<char> chunk;
 
-    log_write("[HTTP] Listing URL: %s path: %s\n", url.c_str(), path.c_str());
+    log_write("[HTTP] Listing path: %s\n", path.c_str());
 
     curl_set_common_options(this->curl, url);
     curl_easy_setopt(this->curl, CURLOPT_WRITEFUNCTION, write_memory_callback);
@@ -202,6 +202,8 @@ int Device::http_stat(const std::string& path, struct stat* st, bool is_dir) {
     curl_set_common_options(this->curl, url);
     curl_easy_setopt(this->curl, CURLOPT_NOBODY, 1L);
     curl_easy_setopt(this->curl, CURLOPT_FILETIME, 1L);
+    // servers don't send the size of what they would compress.
+    curl_easy_setopt(this->curl, CURLOPT_ACCEPT_ENCODING, nullptr);
 
     const auto res = curl_easy_perform(this->curl);
     if (res != CURLE_OK) {
@@ -335,6 +337,13 @@ ssize_t Device::devoptab_read(void *fd, char *ptr, size_t len) {
     }
 
     const auto ret = file->push_pull_thread_data->PullData(ptr, len);
+    if (!ret) {
+        // there is more to come, so the transfer failed. the next read starts it again.
+        log_write("[HTTP] Download ended early at: %zu\n", file->off);
+        delete file->push_pull_thread_data;
+        file->push_pull_thread_data = nullptr;
+        return -EIO;
+    }
 
     file->off += ret;
     file->last_off = file->off;

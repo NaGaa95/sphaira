@@ -99,6 +99,9 @@ struct PushPullThreadData {
 
     Result CreateAndStart();
     void Cancel();
+    // for uploads, once everything was pushed. waits for the server to have it all,
+    // returns false if it failed.
+    bool Finish();
     bool IsRunning();
 
     // only set curl=true if called from a curl callback.
@@ -109,6 +112,8 @@ struct PushPullThreadData {
 
 private:
     static void thread_func(void* arg);
+    // an upload that has nothing to send for now, or a download without room for more.
+    bool IsBlocked() const;
 
 public:
     CURL* const curl{};
@@ -121,6 +126,8 @@ public:
     bool error{};
     bool finished{};
     bool started{};
+    // set before it is started.
+    bool is_upload{};
 
 private:
     Thread thread{};

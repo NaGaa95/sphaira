@@ -176,6 +176,10 @@ auto FromFileAsync(const Api& e) -> bool;
 // uses curl to convert string to their %XX
 auto EscapeString(const std::string& str) -> std::string;
 
+// for the log, which users attach to public issues: hides the login of a url
+// ("ftp://user:pass@host") and the value of its api_key.
+auto RedactUrl(std::string url) -> std::string;
+
 struct Api {
     Api() = default;
 
