@@ -80,7 +80,7 @@ Result parse_keys(Keys& out, bool read_from_file) {
         } else if (find_key(Key, Value, key_text_master_key, keys->master_key)) {
             return 1;
         } else if (find_key_single(Key, Value, key_text_eticket_rsa_kek, keys->eticket_rsa_kek)) {
-            log_write("found key single: key: %s value %s\n", Key, Value);
+            log_write("found key single: key: %s\n", Key);
             return 1;
         }
 
