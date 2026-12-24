@@ -154,6 +154,8 @@ private:
 
     void InvalidateAllPages();
     void PackListDownload();
+    void RetryPage();
+    void FreePreviews();
     void DisplayOptions();
 
 private:

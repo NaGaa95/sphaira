@@ -322,7 +322,7 @@ void Menu::Update(Controller* controller, TouchInfo* touch) {
         m_installs_shown = g_installs;
         const auto category = CATEGORIES[m_category].category;
         if (category != sphaira::ownfoil::api::Category::All && category != sphaira::ownfoil::api::Category::Search) {
-            LoadPage(m_page);
+            LoadPage(m_page, true);
         }
     }
 
@@ -998,7 +998,7 @@ auto Menu::PrepareQuery(sphaira::ownfoil::api::CatalogQuery& query, const std::s
     return true;
 }
 
-void Menu::LoadPage(s64 page) {
+void Menu::LoadPage(s64 page, bool keep_entry) {
     // the page on screen stays up until the next lands, with no modal: a fetch is
     // a few tens of milliseconds, and a dialog that appears and vanishes inside
     // that reads as slower than none. a request arriving meanwhile is held rather
@@ -1021,7 +1021,7 @@ void Menu::LoadPage(s64 page) {
 
     // owned by the menu rather than fired and forgotten: ~Async joins, and a
     // thread can't join itself.
-    m_loader = std::make_unique<utils::Async>([this, config, base_url, query, page, token](){
+    m_loader = std::make_unique<utils::Async>([this, config, base_url, query, page, keep_entry, token](){
         // the result travels with the event rather than through a member: no
         // dialog is holding the main thread off one this time.
         std::vector<sphaira::ownfoil::api::ShopApp> apps;
@@ -1033,13 +1033,13 @@ void Menu::LoadPage(s64 page) {
         }
 
         evman::push(evman::CallbackEventData{
-            [this, page, total, apps = std::move(apps), error = std::move(error)]() mutable {
+            [this, page, keep_entry, total, apps = std::move(apps), error = std::move(error)]() mutable {
                 if (!error.empty()) {
                     m_loading = false;
                     App::Notify(m_config.name + ": " + error);
                 } else {
                     // ApplyPage clears the flag by way of FreeEntries.
-                    ApplyPage(page, apps, total);
+                    ApplyPage(page, apps, total, keep_entry);
                 }
 
                 // whatever was asked for mid-flight, issued now against the
@@ -1055,9 +1055,15 @@ void Menu::LoadPage(s64 page) {
     });
 }
 
-void Menu::ApplyPage(s64 page, std::vector<sphaira::ownfoil::api::ShopApp>& apps, s64 total) {
+void Menu::ApplyPage(s64 page, std::vector<sphaira::ownfoil::api::ShopApp>& apps, s64 total, bool keep_entry) {
     m_page = page;
     m_total = total;
+
+    const auto last_index = m_entry_index;
+    std::string last_app_id;
+    if (keep_entry && last_index < static_cast<s64>(m_entries.size())) {
+        last_app_id = m_entries[last_index].app.app_id;
+    }
 
     FreeEntries();
     m_entries.reserve(apps.size());
@@ -1071,6 +1077,21 @@ void Menu::ApplyPage(s64 page, std::vector<sphaira::ownfoil::api::ShopApp>& apps
     // a fresh page starts at the top.
     m_entry_index = 0;
     m_list->SetYoff(0);
+
+    // the same page again, without what was just installed.
+    if (keep_entry && !m_entries.empty()) {
+        const auto it = std::ranges::find_if(m_entries, [&last_app_id](const auto& e){
+            return e.app.app_id == last_app_id;
+        });
+        m_entry_index = it != m_entries.end() ? std::distance(m_entries.begin(), it) : std::min<s64>(last_index, m_entries.size() - 1);
+
+        const auto row = m_list->GetRow();
+        const auto visible = m_list->GetPage();
+        if (m_entry_index >= visible) {
+            m_list->SetYoff((((m_entry_index - visible) + row) / row) * m_list->GetMaxY());
+        }
+    }
+
     m_banner_name.Reset();
     m_banner_publisher.Reset();
 

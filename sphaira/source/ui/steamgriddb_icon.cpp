@@ -102,7 +102,7 @@ public:
                 DrawElement(pos, ThemeEntryID_GRID);
             }
 
-            if (index >= m_state->icons.size()) {
+            if (index >= m_images.size()) {
                 const auto colour = theme->GetColour(m_index == index ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT);
                 gfx::drawText(vg, pos.x + pos.w / 2.f, pos.y + 72.f, 52.f, colour, "+", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                 gfx::drawText(vg, pos.x + pos.w / 2.f, pos.y + 132.f, 19.f, colour, "Load 4 More"_i18n.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -125,8 +125,9 @@ private:
         return m_state->next_url_index < m_state->urls.size();
     }
 
+    // by the images, as more icons are added from another thread while loading.
     auto GetItemCount() const -> size_t {
-        return m_state->icons.size() + (HasMore() ? 1 : 0);
+        return m_images.size() + (HasMore() ? 1 : 0);
     }
 
     void SyncImages() {
@@ -155,11 +156,12 @@ private:
         App::Push<ProgressBox>(
             0, "Loading more SteamGridDB icons"_i18n, m_state->match_name,
             [state = m_state](auto pbox) -> Result {
-                return DownloadIconBatch(pbox, *state);
+                R_TRY(DownloadIconBatch(pbox, *state));
+                return pbox->ShouldExitResult();
             },
-            [this, previous_count](Result) {
+            [this, previous_count](Result rc) {
                 SyncImages();
-                if (m_state->icons.size() == previous_count) {
+                if (R_SUCCEEDED(rc) && m_state->icons.size() == previous_count) {
                     App::Notify("No more SteamGridDB icons could be downloaded"_i18n);
                 }
             }
@@ -390,9 +392,13 @@ void ShowIconPicker(const std::string& title, const IconCallback& callback) {
     App::Push<ProgressBox>(
         0, "Searching SteamGridDB"_i18n, title,
         [state, api_key, title](auto pbox) -> Result {
-            return FetchIcons(pbox, api_key, title, *state);
+            R_TRY(FetchIcons(pbox, api_key, title, *state));
+            return pbox->ShouldExitResult();
         },
-        [state, title, callback](Result) {
+        [state, title, callback](Result rc) {
+            if (R_FAILED(rc)) {
+                return;
+            }
             if (state->error != SearchError::None) {
                 ShowSearchError(state->error);
                 return;

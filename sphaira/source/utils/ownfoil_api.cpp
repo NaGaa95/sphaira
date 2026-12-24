@@ -236,8 +236,13 @@ auto TryConnect(const std::string& url, const Config& config, std::stop_token to
 }
 
 // tries one address, over each scheme it could plausibly be served on.
-auto TryAddress(const std::string& address, const Config& config, std::stop_token token, ConnectResult& out) -> bool {
+auto TryAddress(const std::string& address, const Config& config, std::stop_token token, ConnectResult& out, const std::string& silent = {}) -> bool {
     for (const auto& url : BuildUrls(address)) {
+        // it didn't answer a moment ago, and would only be waited on again.
+        if (url == silent) {
+            continue;
+        }
+
         ConnectResult attempt{};
         if (TryConnect(url, config, token, attempt)) {
             out = std::move(attempt);
@@ -813,7 +818,9 @@ auto Connect(const Config& config, std::stop_token token) -> ConnectResult {
 
     // whatever answered last time goes first, so a reconnect costs one request
     // rather than a walk down every address and scheme again.
-    if (const auto resolved = ResolvedFrom(config); !resolved.url.empty()) {
+    const auto resolved = ResolvedFrom(config);
+    std::string silent;
+    if (!resolved.url.empty()) {
         ConnectResult attempt{};
         if (TryConnect(resolved.url, config, token, attempt)) {
             attempt.used_remote = resolved.used_remote;
@@ -823,9 +830,16 @@ auto Connect(const Config& config, std::stop_token token) -> ConnectResult {
         if (attempt.refused) {
             return attempt;
         }
+
+        // one that answered is asked again, as that is also what keeps the login
+        // from being sent over http when it was https that answered.
+        if (!attempt.reached) {
+            silent = resolved.url;
+            out = std::move(attempt);
+        }
     }
 
-    if (!config.local_address.empty() && TryAddress(config.local_address, config, token, out)) {
+    if (!config.local_address.empty() && TryAddress(config.local_address, config, token, out, silent)) {
         out.used_remote = false;
         return out;
     }
@@ -838,14 +852,14 @@ auto Connect(const Config& config, std::stop_token token) -> ConnectResult {
 
     if (!config.remote_address.empty()) {
         ConnectResult remote_attempt{};
-        if (TryAddress(config.remote_address, config, token, remote_attempt)) {
+        if (TryAddress(config.remote_address, config, token, remote_attempt, silent)) {
             remote_attempt.used_remote = true;
             return remote_attempt;
         }
 
         // whichever address got an answer explains the failure better than the
         // one that stayed silent.
-        if (remote_attempt.reached || !out.reached) {
+        if (!remote_attempt.error.empty() && (remote_attempt.reached || !out.reached)) {
             return remote_attempt;
         }
     }

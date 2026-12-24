@@ -339,6 +339,30 @@ void from_json(yyjson_val* json, Entry& e) {
                 e.strip_prefix = yyjson_get_str(val);
             }
         } break;
+        case cexprHash("extractOnly"): {
+            size_t index{}, max{};
+            yyjson_val* path{};
+            yyjson_arr_foreach(val, index, max, path) {
+                if (yyjson_is_str(path) && yyjson_get_len(path)) {
+                    e.extract_only.emplace_back(yyjson_get_str(path));
+                }
+            }
+        } break;
+        case cexprHash("files"): {
+            size_t index{}, max{};
+            yyjson_val* rule{};
+            yyjson_arr_foreach(val, index, max, rule) {
+                const auto from = yyjson_get_str(yyjson_obj_get(rule, "from"));
+                const auto to = yyjson_get_str(yyjson_obj_get(rule, "to"));
+                if (from && *from && to && *to) {
+                    std::string_view path{to};
+                    if (path.starts_with("sdmc:")) {
+                        path.remove_prefix(5);
+                    }
+                    e.files.emplace_back(from, std::string{path});
+                }
+            }
+        } break;
     );
 }
 
@@ -636,6 +660,8 @@ void ReadFromInfoJson(Entry& e) {
     }
 }
 
+auto OwnsFile(const Entry& e, std::string_view path) -> bool;
+
 // this ignores ShouldExit() as leaving somthing in a half
 // deleted state is a bad idea :)
 auto UninstallApp(ProgressBox* pbox, const Entry& entry) -> Result {
@@ -649,6 +675,9 @@ auto UninstallApp(ProgressBox* pbox, const Entry& entry) -> Result {
     } else {
         for (auto& e : manifest) {
             pbox->NewTransfer(e.path);
+            if (!OwnsFile(entry, e.path.s)) {
+                continue;
+            }
 
             const auto safe_buf = fs::AppendPath("/", e.path);
             // this will handle read only files, ie, hbmenu.nro
@@ -769,8 +798,10 @@ auto InstallApp(ProgressBox* pbox, const Entry& entry) -> Result {
         mz::FileFuncStdio(&file_func);
     }
 
+    R_TRY(pbox->ShouldExitResult());
+
     // 3. extract the zip
-    if (!pbox->ShouldExit()) {
+    {
         auto zfile = unzOpen2_64(zip_out, &file_func);
         R_UNLESS(zfile, Result_UnzOpen2_64);
         ON_SCOPE_EXIT(unzClose(zfile));
@@ -842,12 +873,9 @@ auto InstallApp(ProgressBox* pbox, const Entry& entry) -> Result {
             return thread::TransferUnzip(pbox, zfile, &fs, path, info.uncompressed_size, info.crc);
         };
 
-        // unzip manifest, info and all entries.
+        // unzip manifest and all entries.
         TimeStamp ts;
-        #if 1
-        R_TRY(unzip_to("info.json", BuildInfoCachePath(entry)));
         R_TRY(unzip_to("manifest.install", BuildManifestCachePath(entry)));
-        #endif
 
         R_TRY(thread::TransferUnzipAll(pbox, zfile, &fs, "/", [&](const fs::FsPath& name, fs::FsPath& path) -> bool {
             const auto it = std::ranges::find_if(new_manifest, [&name](auto& e){
@@ -897,6 +925,9 @@ auto InstallApp(ProgressBox* pbox, const Entry& entry) -> Result {
                 }
             }
         }
+
+        // this is what marks the version as installed, so not before all of it is.
+        R_TRY(unzip_to("info.json", BuildInfoCachePath(entry)));
     }
 
     log_write("finished install :)\n");
@@ -1143,6 +1174,71 @@ auto ReleaseTarget(const Entry& e, fs::FsPath& out) -> bool {
     return true;
 }
 
+// true if a rule of the catalog (a file, or a folder if it ends in '/') is for
+// this path. rest is what follows the folder.
+auto MatchesRule(std::string_view rule, std::string_view path, std::string_view& rest) -> bool {
+    if (rule.ends_with('/')) {
+        if (!StartsWithCi(path, rule)) {
+            return false;
+        }
+        rest = path.substr(rule.size());
+        return true;
+    }
+
+    rest = {};
+    return path.size() == rule.size() && StartsWithCi(path, rule);
+}
+
+// where the package's own rules put a file, if it is one to install at all.
+auto ApplyInstallRules(const Entry& e, std::string_view file, fs::FsPath& out) -> bool {
+    for (const auto& rule : e.files) {
+        std::string_view rest;
+        if (!MatchesRule(rule.from, file, rest) || rule.from.ends_with('/') != rule.to.ends_with('/')) {
+            continue;
+        }
+
+        const auto path = rule.to + std::string{rest};
+        if (!path.starts_with('/') || path.size() >= sizeof(out.s) || !IsSafeManifestPath(path)) {
+            return false;
+        }
+        out = path;
+        return true;
+    }
+    return false;
+}
+
+// whether a file listed for an installed package is its own to delete. versions that
+// ignored the rules installed, and listed, all of the zip, which for a few packages is
+// the whole of kaiHEN.
+auto OwnsFile(const Entry& e, std::string_view path) -> bool {
+    if (e.files.empty() && e.extract_only.empty()) {
+        return true;
+    }
+
+    const auto strip = [](std::string_view str) {
+        while (str.starts_with('/')) {
+            str.remove_prefix(1);
+        }
+        return str;
+    };
+    path = strip(path);
+
+    const auto matches = [&](std::string_view rule) {
+        std::string_view rest;
+        return MatchesRule(strip(rule), path, rest);
+    };
+
+    if (matches("switch/" + e.name + "/") || std::ranges::any_of(e.files, [&](const auto& rule){ return matches(rule.to); })) {
+        return true;
+    }
+
+    fs::FsPath target;
+    return ReleaseTarget(e, target) && std::ranges::any_of(e.extract_only, [&](const auto& rule){
+        // without a target, a zip with a switch folder goes to the sd card's root.
+        return matches(fs::AppendPath(target, rule).s) || (e.target.empty() && matches(rule));
+    });
+}
+
 // a brewstore package is a release asset rather than an HB App Store zip: a
 // .nro put in its folder, or a zip extracted there. its files are listed in
 // manifest.install and its version in info.json, as for the HB App Store, so
@@ -1199,7 +1295,7 @@ auto InstallReleaseApp(ProgressBox* pbox, const Entry& entry) -> Result {
             if (!layout.strip.ends_with('/')) {
                 layout.strip += '/';
             }
-        } else if (std::strcmp(target, "/")) {
+        } else if (entry.files.empty() && std::strcmp(target, "/")) {
             std::vector<std::string> names;
             R_TRY(ReadZipNames(asset_out, names));
             layout = GetZipLayout(names);
@@ -1212,6 +1308,24 @@ auto InstallReleaseApp(ProgressBox* pbox, const Entry& entry) -> Result {
                 return false;
             }
             file.remove_prefix(layout.strip.size());
+
+            if (!entry.files.empty()) {
+                if (!ApplyInstallRules(entry, file, path)) {
+                    return false;
+                }
+                if (!std::string_view{path.s}.ends_with('/')) {
+                    files.emplace_back(path.s + 1);
+                }
+                return true;
+            }
+
+            if (!entry.extract_only.empty() && std::ranges::none_of(entry.extract_only, [&](const auto& rule){
+                std::string_view rest;
+                return MatchesRule(rule, file, rest) || MatchesRule(rule, name.s, rest);
+            })) {
+                return false;
+            }
+
             if ((layout.sd_root && !StartsWithCi(file, "switch/")) || !IsSafeManifestPath(file) ||
                 file.starts_with('/') || file.size() + std::strlen(base) + 1 >= sizeof(path.s)) {
                 return false;
@@ -1224,8 +1338,9 @@ auto InstallReleaseApp(ProgressBox* pbox, const Entry& entry) -> Result {
             return true;
         }));
     } else {
-        const auto path = fs::AppendPath(target, asset.name);
-        fs.CreateDirectoryRecursively(target);
+        auto path = fs::AppendPath(target, asset.name);
+        R_UNLESS(entry.files.empty() || ApplyInstallRules(entry, asset.name, path), Result_AppstoreFailedParseManifest);
+        fs.CreateDirectoryRecursivelyWithPath(path);
         fs.DeleteFile(path);
         R_TRY(fs.RenameFile(asset_out, path));
         files.emplace_back(path.s + 1);
@@ -1234,7 +1349,8 @@ auto InstallReleaseApp(ProgressBox* pbox, const Entry& entry) -> Result {
 
     // what the previous version had and this one doesn't.
     for (const auto& old_file : LoadAndParseManifest(entry)) {
-        if (std::ranges::none_of(files, [&old_file](const auto& file){ return !strcasecmp(file.c_str(), old_file.path); })) {
+        if (OwnsFile(entry, old_file.path.s) &&
+            std::ranges::none_of(files, [&old_file](const auto& file){ return !strcasecmp(file.c_str(), old_file.path); })) {
             fs.DeleteFile(fs::AppendPath("/", old_file.path));
         }
     }
@@ -1299,7 +1415,7 @@ EntryMenu::EntryMenu(Entry& entry, const LazyImage& default_icon, Menu& menu)
                     std::string out;
                     std::string header = "Leave feedback for " + m_entry.title;
                     if (R_SUCCEEDED(swkbd::ShowText(out, header.c_str())) && !out.empty()) {
-                        const auto post = "name=" "switch_user" "&package=" + m_entry.name + "&message=" + out;
+                        const auto post = "name=" "switch_user" "&package=" + curl::EscapeString(m_entry.name) + "&message=" + curl::EscapeString(out);
                         const auto file = BuildFeedbackCachePath(m_entry);
 
                         curl::Api().ToAsync(
@@ -1447,7 +1563,7 @@ void EntryMenu::Draw(NVGcontext* vg, Theme* theme) {
     text_start_y += text_inc_y;
     gfx::drawTextArgs(vg, text_start_x, text_start_y, font_size, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), "category: %s"_i18n.c_str(), i18n::get(m_entry.category).c_str());
     text_start_y += text_inc_y;
-    gfx::drawTextArgs(vg, text_start_x, text_start_y, font_size, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), "extracted: %s"_i18n.c_str(), utils::formatSizeStorage(m_entry.extracted).c_str());
+    gfx::drawTextArgs(vg, text_start_x, text_start_y, font_size, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), "extracted: %s"_i18n.c_str(), utils::formatSizeStorage(m_entry.extracted * 1024).c_str());
     text_start_y += text_inc_y;
     gfx::drawTextArgs(vg, text_start_x, text_start_y, font_size, NVG_ALIGN_LEFT | NVG_ALIGN_TOP, theme->GetColour(ThemeEntryID_TEXT), "app_dls: %s"_i18n.c_str(), AppDlToStr(m_entry.app_dls).c_str());
     text_start_y += text_inc_y;
@@ -1544,19 +1660,22 @@ void EntryMenu::UpdateOptions() {
     const Option launch_option{"Launch"_i18n, launch};
     const Option remove_option{"Remove"_i18n, i18n::Reorder("Completely remove ", m_entry.title) + '?', uninstall};
 
+    // some have an elf as their binary (SaltyNX), which can't be started.
+    const auto can_launch = EndsWithCi(m_entry.binary, ".nro");
+
     m_options.clear();
     switch (m_entry.status) {
         case EntryStatus::Get:
             m_options.emplace_back(install_option);
             break;
         case EntryStatus::Installed:
-            if (!m_entry.binary.empty() && m_entry.binary != "none") {
+            if (can_launch) {
                 m_options.emplace_back(launch_option);
             }
             m_options.emplace_back(remove_option);
             break;
         case EntryStatus::Local:
-            if (!m_entry.binary.empty() && m_entry.binary != "none") {
+            if (can_launch) {
                 m_options.emplace_back(launch_option);
             }
             m_options.emplace_back(update_option);
@@ -1606,22 +1725,11 @@ Menu::Menu(u32 flags) : grid::Menu{"AppStore"_i18n, flags} {
                     SetFilter();
                 }
 
-                SetIndex(m_entry_author_jump_back);
-                if (m_entry_author_jump_back >= 9) {
-                    m_list->SetYoff((((m_entry_author_jump_back - 9) + 3) / 3) * m_list->GetMaxY());
-                } else {
-                    m_list->SetYoff(0);
-                }
+                JumpBack(m_entry_author_jump_back);
             } else if (m_is_search) {
                 m_is_search = false;
                 SetFilter();
-                SetIndex(m_entry_search_jump_back);
-                if (m_entry_search_jump_back >= 9) {
-                    m_list->SetYoff(0);
-                    m_list->SetYoff((((m_entry_search_jump_back - 9) + 3) / 3) * m_list->GetMaxY());
-                } else {
-                    m_list->SetYoff(0);
-                }
+                JumpBack(m_entry_search_jump_back);
             } else {
                 SetPop();
             }
@@ -2299,9 +2407,9 @@ void Menu::ScanHomebrew() {
             m_entries_index[Filter_Games].push_back(i);
         } else if (e.category == std::string_view{"emu"}) {
             m_entries_index[Filter_Emulators].push_back(i);
-        } else if (e.category == std::string_view{"tool"}) {
+        } else if (e.category == std::string_view{"tool"} || e.category == std::string_view{"uti"}) {
             m_entries_index[Filter_Tools].push_back(i);
-        } else if (e.category == std::string_view{"advanced"}) {
+        } else if (e.category == std::string_view{"advanced"} || e.category == std::string_view{"sys"}) {
             m_entries_index[Filter_Advanced].push_back(i);
         } else if (e.category == std::string_view{"theme"}) {
             m_entries_index[Filter_Themes].push_back(i);
@@ -2371,7 +2479,9 @@ void Menu::ScanHomebrew() {
 
     SetFilter();
     m_repo_download_state = ImageDownloadState::Done;
-    SetSubHeading(m_entries.empty() ? "This store has no packages"_i18n : "");
+    if (m_entries.empty()) {
+        SetSubHeading("This store has no packages"_i18n);
+    }
 }
 
 void Menu::Sort() {
@@ -2469,16 +2579,20 @@ void Menu::SortAndFindLastFile() {
     }
 
     if (index >= 0) {
-        const auto row = m_list->GetRow();
-        const auto page = m_list->GetPage();
-        // guesstimate where the position is
-        if (index >= page) {
-            m_list->SetYoff((((index - page) + row) / row) * m_list->GetMaxY());
-        } else {
-            m_list->SetYoff(0);
-        }
-        SetIndex(index);
+        JumpBack(index);
     }
+}
+
+void Menu::JumpBack(s64 index) {
+    const auto row = m_list->GetRow();
+    const auto page = m_list->GetPage();
+    // guesstimate where the position is
+    if (index >= page) {
+        m_list->SetYoff((((index - page) + row) / row) * m_list->GetMaxY());
+    } else {
+        m_list->SetYoff(0);
+    }
+    SetIndex(index);
 }
 
 void Menu::SetFilter() {
@@ -2493,8 +2607,9 @@ void Menu::SetFilter() {
 
 void Menu::SetSearch(const std::string& term) {
     if (!m_is_search) {
-        m_entry_search_jump_back = m_index;
+        m_entry_search_jump_back = m_is_author ? m_entry_author_jump_back : m_index;
     }
+    m_is_author = false;
 
     m_search_term = term;
     m_entries_index_search.clear();
@@ -2542,6 +2657,9 @@ void Menu::SetAuthor() {
 void Menu::OnLayoutChange() {
     m_index = 0;
     grid::Menu::OnLayoutChange(m_list, m_layout.Get());
+    if (!m_entries_current.empty()) {
+        SetIndex(0);
+    }
 }
 
 LazyImage::LazyImage(LazyImage&& other) noexcept {

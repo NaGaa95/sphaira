@@ -397,6 +397,11 @@ auto PromptThemeInstall(const std::vector<std::string>& nxtheme_paths) -> void {
                     args += nro_add_arg_file(path);
                 }
 
+                // big packs don't fit, they are found in the installer instead.
+                if (std::strlen(GetNroPath()) + args.length() + 16 >= NRO_MAX_ARGS) {
+                    args.clear();
+                }
+
                 log_write("themezer nro: %s\n", GetNroPath());
                 log_write("themezer args: %s\n", args.c_str());
 
@@ -491,6 +496,7 @@ Menu::Menu(u32 flags) : MenuBase{"Themezer"_i18n, flags} {
             m_page_index++;
             if (m_page_index >= m_page_index_max) {
                 m_page_index = m_page_index_max - 1;
+                RetryPage();
             } else {
                 PackListDownload();
             }
@@ -499,6 +505,8 @@ Menu::Menu(u32 flags) : MenuBase{"Themezer"_i18n, flags} {
             if (m_page_index) {
                 m_page_index--;
                 PackListDownload();
+            } else {
+                RetryPage();
             }
         }})
     );
@@ -506,6 +514,8 @@ Menu::Menu(u32 flags) : MenuBase{"Themezer"_i18n, flags} {
     const Vec4 v{75, 110, 350, 250};
     const Vec2 pad{10, 10};
     m_list = std::make_unique<List>(3, 6, m_pos, v, pad);
+    // L2 / R2 change the page, the list would scroll that one as well.
+    m_list->SetPageJump(false);
 
     m_page_index = 0;
     m_pages.resize(1);
@@ -693,6 +703,7 @@ void Menu::Draw(NVGcontext* vg, Theme* theme) {
 
 void Menu::OnFocusGained() {
     MenuBase::OnFocusGained();
+    RetryPage();
 
     if (!m_checked_for_nro) {
         m_checked_for_nro = true;
@@ -722,7 +733,40 @@ void Menu::InvalidateAllPages() {
     m_pages.clear();
     m_pages.resize(1);
     m_page_index = 0;
+    m_page_index_max = 1;
     PackListDownload();
+}
+
+// such as when opened before wifi was up.
+void Menu::RetryPage() {
+    if (m_page_index >= 0 && m_page_index < static_cast<s64>(m_pages.size()) && m_pages[m_page_index].m_ready == PageLoadState::Error) {
+        PackListDownload();
+    }
+}
+
+// only one page is seen at a time, and the previews of all those visited add up.
+void Menu::FreePreviews() {
+    const auto free_image = [](LazyImage& image) {
+        if (image.image) {
+            nvgDeleteImage(App::GetVg(), image.image);
+            image.image = 0;
+        }
+        // loaded from the file again if the page is returned to.
+        image.tried_cache = false;
+        image.cached = false;
+    };
+
+    for (s64 i = 0; i < static_cast<s64>(m_pages.size()); i++) {
+        if (i == m_page_index) {
+            continue;
+        }
+        for (auto& pack : m_pages[i].m_packList) {
+            free_image(pack.preview.lazy_image);
+            for (auto& theme : pack.themes) {
+                free_image(theme.preview.lazy_image);
+            }
+        }
+    }
 }
 
 void Menu::PackListDownload() {
@@ -737,9 +781,10 @@ void Menu::PackListDownload() {
 
     m_index = 0;
     m_list->SetYoff(0);
+    FreePreviews();
 
     // already downloaded
-    if (m_pages[m_page_index].m_ready != PageLoadState::None) {
+    if (m_pages[m_page_index].m_ready != PageLoadState::None && m_pages[m_page_index].m_ready != PageLoadState::Error) {
         return;
     }
     m_pages[m_page_index].m_ready = PageLoadState::Loading;

@@ -48,6 +48,13 @@ enum class EntryStatus {
     Update,
 };
 
+// where a path of a release zip goes. a folder, which ends in '/', takes all
+// that is in it.
+struct InstallRule {
+    std::string from{};
+    std::string to{};
+};
+
 struct Entry {
     std::string category{}; // todo: lable
     std::string binary{}; // optional, only valid for .nro
@@ -88,6 +95,8 @@ struct Entry {
     std::string target{}; // optional, /switch/<name> otherwise
     std::string marker{};
     std::string strip_prefix{};
+    std::vector<std::string> extract_only{}; // optional, the paths to install
+    std::vector<InstallRule> files{}; // optional, used instead of target
     u64 published{}; // unix time of the release
 
     LazyImage image{};
@@ -205,6 +214,7 @@ private:
     void ScanHomebrew();
     void Sort();
     void SortAndFindLastFile();
+    void JumpBack(s64 index);
     void SetFilter();
     void SetSearch(const std::string& term);
     void OnLayoutChange();

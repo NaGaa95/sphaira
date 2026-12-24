@@ -1283,7 +1283,8 @@ Menu::Menu(u32 flags) : MenuBase{"GitHub"_i18n, flags} {
             SetPop();
         }}),
 
-        std::make_pair(Button::Y, Action{"Add"_i18n, [this](){
+        // Y is the main menu's when this is one of its tabs.
+        std::make_pair(IsTab() ? Button::L2 : Button::Y, Action{"Add"_i18n, [this](){
             PromptAdd();
         }})
     );

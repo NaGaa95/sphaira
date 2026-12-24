@@ -92,8 +92,9 @@ private:
     void OnViewChange();
     void CycleView();
     // fetches `page` (0-based) in the background, leaving the page on screen up.
-    void LoadPage(s64 page);
-    void ApplyPage(s64 page, std::vector<sphaira::ownfoil::api::ShopApp>& apps, s64 total);
+    // keep_entry: stay on the highlighted title rather than go back to the top.
+    void LoadPage(s64 page, bool keep_entry = false);
+    void ApplyPage(s64 page, std::vector<sphaira::ownfoil::api::ShopApp>& apps, s64 total, bool keep_entry = false);
     auto GetPageMax() -> s64;
     auto BuildQuery(s64 page) -> sphaira::ownfoil::api::CatalogQuery;
     // fills in what only this console can answer. runs on the fetch worker: it
