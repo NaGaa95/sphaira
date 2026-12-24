@@ -1868,13 +1868,41 @@ Result GetNcmMetaFromMetaStatus(const NsApplicationContentMetaStatus& status, Nc
         id_max += 1;
     }
 
-    s32 meta_total;
-    s32 meta_entries_written;
-    R_TRY(ncmContentMetaDatabaseList(out.db, &meta_total, &meta_entries_written, &out.key, 1, (NcmContentMetaType)status.meta_type, out.app_id, id_min, id_max, NcmContentInstallType_Full));
-    // log_write("ncmContentMetaDatabaseList(): AppId: %016lX Id: %016lX total: %d written: %d storageID: %u key.id %016lX\n", out.app_id, status.application_id, meta_total, meta_entries_written, status.storageID, out.key.id);
-    R_UNLESS(meta_total == 1, Result_GameMultipleKeysFound);
-    R_UNLESS(meta_entries_written == 1, Result_GameMultipleKeysFound);
+    s32 meta_total{};
+    s32 meta_entries_written{};
+    std::vector<NcmContentMetaKey> keys(1);
+    R_TRY(ncmContentMetaDatabaseList(out.db, &meta_total, &meta_entries_written, keys.data(), keys.size(), (NcmContentMetaType)status.meta_type, out.app_id, id_min, id_max, NcmContentInstallType_Full));
 
+    if (meta_total > 1) {
+        keys.resize(meta_total);
+        R_TRY(ncmContentMetaDatabaseList(out.db, &meta_total, &meta_entries_written, keys.data(), keys.size(), (NcmContentMetaType)status.meta_type, out.app_id, id_min, id_max, NcmContentInstallType_Full));
+    }
+
+    keys.resize(std::min<size_t>(keys.size(), meta_entries_written));
+    // the range is wider than the id for the game card.
+    std::erase_if(keys, [&status](const auto& e){
+        return e.id != status.application_id;
+    });
+
+    if (keys.size() != 1) {
+        log_write("[NCM] %zu keys for id: %016lX version: %u storage: %u\n", keys.size(), status.application_id, status.version, status.storageID);
+        for (const auto& key : keys) {
+            log_write("[NCM] \tfound version: %u\n", key.version);
+        }
+    }
+
+    R_UNLESS(!keys.empty(), Result_GameEmptyMetaEntries);
+
+    // not every installer removes the old version of an update, use the one that ns lists.
+    auto it = keys.cbegin();
+    if (keys.size() > 1) {
+        it = std::ranges::find_if(keys, [&status](const auto& e){
+            return e.version == status.version;
+        });
+        R_UNLESS(it != keys.cend(), Result_GameMultipleKeysFound);
+    }
+
+    out.key = *it;
     R_SUCCEED();
 }
 
