@@ -36,6 +36,7 @@ constexpr const char* TICKET_STR[] = {
     [TicketType_Common] = "Common",
     [TicketType_Personalised] = "Personalised",
     [TicketType_Missing] = "Missing",
+    [TicketType_Unknown] = "Unknown",
 };
 
 constexpr u64 MINI_NACP_OFFSET = offsetof(NacpStruct, display_version);
@@ -168,8 +169,13 @@ Menu::Menu(Entry& entry) : MenuBase{entry.GetName(), MenuFlag_None}, m_entry{ent
     es::Initialize();
 
     // pre-fetch all ticket rights ids.
-    es::GetCommonTickets(m_common_tickets);
-    es::GetPersonalisedTickets(m_personalised_tickets);
+    const auto common_rc = es::GetCommonTickets(m_common_tickets);
+    // switch 2 always fails this with 0x3F4A91.
+    const auto personalised_rc = es::GetPersonalisedTickets(m_personalised_tickets);
+    m_has_all_tickets = R_SUCCEEDED(common_rc) && R_SUCCEEDED(personalised_rc);
+    if (!m_has_all_tickets) {
+        log_write("[ES] failed to list tickets, common: 0x%X personalised: 0x%X\n", common_rc, personalised_rc);
+    }
 
     char subtitle[128];
     std::snprintf(subtitle, sizeof(subtitle), "by %s", entry.GetAuthor());
@@ -433,7 +439,7 @@ Result Menu::GetNcmSizeOfMetaStatus(MetaEntry& entry) const {
         } else if (es::IsRightsIdFound(rights_id.rights_id, m_personalised_tickets)) {
             entry.ticket_type = TicketType_Personalised;
         } else {
-            entry.ticket_type = TicketType_Missing;
+            entry.ticket_type = m_has_all_tickets ? TicketType_Missing : TicketType_Unknown;
         }
     } else {
         entry.ticket_type = TicketType_None;

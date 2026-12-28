@@ -15,6 +15,7 @@ enum TicketType : u8 {
     TicketType_Common,
     TicketType_Personalised,
     TicketType_Missing,
+    TicketType_Unknown,
 };
 
 struct MiniNacp {
@@ -111,6 +112,8 @@ private:
 
     std::vector<FsRightsId> m_common_tickets{};
     std::vector<FsRightsId> m_personalised_tickets{};
+    // false if a list could not be read, a ticket that is not found may still exist.
+    bool m_has_all_tickets{};
 };
 
 } // namespace sphaira::ui::menu::game::meta
