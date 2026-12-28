@@ -56,6 +56,7 @@ public:
 
     static void Exit();
     static void ExitRestart();
+    static void ExitToHome();
     static void WaitForGraphicsIdle();
     static auto GetVg() -> NVGcontext*;
     static void RequestActiveFrame();

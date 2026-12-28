@@ -17,6 +17,10 @@
 #endif
 
 #include "app.hpp"
+#if defined(__SWITCH2__)
+#include "hen_reload.hpp"
+#include "ui/hen_reload_box.hpp"
+#endif
 #include "log.hpp"
 #include "ui/nvg_util.hpp"
 #include "nro.hpp"
@@ -1357,6 +1361,11 @@ void App::ExitRestart() {
     Exit();
 }
 
+void App::ExitToHome() {
+    __nx_applet_exit_mode = 1;
+    Exit();
+}
+
 #if defined(__SWITCH2__)
 namespace {
 
@@ -2091,6 +2100,12 @@ App::App(const char* argv0) {
         __nx_applet_exit_mode = 1;
     }
 
+#if defined(__SWITCH2__)
+    if constexpr (platform::SupportsHenReload) {
+        hen_reload::Init();
+    }
+#endif
+
     // init fs for app use.
     m_fs = std::make_shared<fs::FsNativeSd>(true);
 
@@ -2819,6 +2834,15 @@ void App::DisplayAdvancedOptions(bool left_side) {
     options->Add<ui::SidebarEntryCallback>("Export options"_i18n, [left_side](){
         App::DisplayDumpOptions(left_side);
     },  "Change the export options."_i18n);
+
+#if defined(__SWITCH2__)
+    if constexpr (platform::SupportsHenReload) {
+        options->Add<ui::SidebarEntryCallback>("Reload kaiHEN"_i18n, [](){
+            App::Push<ui::HenReloadBox>();
+        },  "Reload kaiHEN without restarting the console.\n\n"
+            "Running plugins will restart and Sphaira will close to the HOME Menu when the reload finishes."_i18n);
+    }
+#endif
 }
 
 void App::DisplayInstallOptions(bool left_side) {
@@ -3436,6 +3460,10 @@ App::~App() {
 #endif // ENABLE_LIBHAZE
 
 #if defined(__SWITCH2__)
+            if constexpr (platform::SupportsHenReload) {
+                SCOPED_TIMESTAMP("hen reload exit");
+                hen_reload::Exit();
+            }
             // the next homebrew runs in this process, and hid would keep writing
             // to the joy-con mouse memory.
             if (m_pointer_open) {
