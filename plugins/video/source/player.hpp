@@ -77,6 +77,9 @@ private:
     void Push(Queue& queue, AVPacket* packet, int stream, int serial);
     void PushStill(int serial);
     void StartSeek(double position);
+    // both are what the demuxer does about it.
+    void SeekTo(double position);
+    void SeekToKeyFrame(double position, int audio, int serial);
     void Clear(Queue& queue);
 
     // waits for a packet, false if the player is closing.

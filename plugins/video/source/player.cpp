@@ -18,6 +18,13 @@ constexpr int MAX_SAMPLES = SPHAIRA_VIDEO_SAMPLE_RATE / 2;
 // timestamps further apart than this are broken, not a gap.
 constexpr double MAX_AUDIO_GAP = 60.0;
 constexpr double AUDIO_TOLERANCE = 0.1;
+// a stream made for tv does not say where its key frames are. they are looked for
+// this long before where it seeks to, one after the other.
+constexpr double KEY_FRAME_MARGINS[]{2.0, 12.0, 40.0};
+// more than there is in the longest of them, for files with broken times.
+constexpr int64_t MAX_KEY_FRAME_BYTES = 256 * 1024 * 1024;
+// the sound can be a bit ahead of its picture in the file.
+constexpr double AUDIO_MARGIN = 0.5;
 
 void CopyTag(const AVDictionary* tags, const char* name, char* out, size_t size) {
     if (const auto tag = av_dict_get(tags, name, nullptr, 0)) {
@@ -408,6 +415,102 @@ void SphVideoPlayer::StartSeek(double position) {
     m_cond.Wake();
 }
 
+void SphVideoPlayer::SeekTo(double position) {
+    const auto target = static_cast<int64_t>((Max(position, 0.0) + m_start_time) * AV_TIME_BASE);
+    auto rc = avformat_seek_file(m_format, -1, INT64_MIN, target, target, 0);
+    if (rc < 0) {
+        rc = av_seek_frame(m_format, -1, target, AVSEEK_FLAG_BACKWARD);
+    }
+    if (rc < 0) {
+        LOG_ERROR("failed to seek: %d\n", rc);
+    }
+    m_subtitles.Flush();
+}
+
+// reads up to the position, and queues what comes after the last key frame in
+// there. nothing can be decoded from anywhere else.
+void SphVideoPlayer::SeekToKeyFrame(double position, int audio, int serial) {
+    Array<AVPacket*> video_packets;
+    Array<AVPacket*> audio_packets;
+    const auto clear = [](Array<AVPacket*>& packets) {
+        for (auto& e : packets) {
+            av_packet_free(&e);
+        }
+        packets.count = 0;
+    };
+
+    for (const auto margin : KEY_FRAME_MARGINS) {
+        SeekTo(position - margin);
+
+        bool is_found{};
+        // since the last key frame, and all of it.
+        int64_t bytes{}, total{};
+        for (bool is_done{}; !is_done;) {
+            auto packet = av_packet_alloc();
+            const auto rc = packet ? av_read_frame(m_format, packet) : AVERROR(ENOMEM);
+            {
+                Lock lock{m_mutex};
+                is_done = m_abort || serial != m_serial;
+            }
+            if (rc < 0 || is_done) {
+                av_packet_free(&packet);
+                is_done |= rc != AVERROR(EAGAIN);
+                continue;
+            }
+
+            const auto stream = packet->stream_index;
+            const auto timestamp = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
+            const auto time = timestamp != AV_NOPTS_VALUE
+                ? timestamp * av_q2d(m_format->streams[stream]->time_base) - m_start_time : -INFINITY;
+
+            Array<AVPacket*>* packets{};
+            if (stream == m_video_stream) {
+                is_done = time > position;
+                if (!is_done && (packet->flags & AV_PKT_FLAG_KEY)) {
+                    is_found = true;
+                    clear(video_packets);
+                    bytes = 0;
+                }
+                packets = is_found ? &video_packets : nullptr;
+                // if there was one then the rest is read once there is room for it.
+                bytes += packet->size;
+                total += packet->size;
+                is_done |= bytes >= MAX_QUEUE_BYTES || total >= MAX_KEY_FRAME_BYTES;
+            } else if (stream == audio) {
+                packets = time >= position - AUDIO_MARGIN ? &audio_packets : nullptr;
+            } else {
+                m_subtitles.Decode(packet);
+            }
+            if (!packets || !packets->Add(packet)) {
+                av_packet_free(&packet);
+            }
+        }
+
+        if (is_found) {
+            // these check if there was another seek in the meantime.
+            for (auto e : video_packets) {
+                Push(m_video_queue, e, m_video_stream, serial);
+            }
+            for (auto e : audio_packets) {
+                Push(m_audio_queue, e, audio, serial);
+            }
+            return;
+        }
+
+        clear(audio_packets);
+        Lock lock{m_mutex};
+        if (m_abort || serial != m_serial) {
+            return;
+        }
+        if (position <= margin) {
+            break;
+        }
+    }
+
+    // there is none, or it is not known which ones they are.
+    SeekTo(position - KEY_FRAME_MARGINS[0]);
+}
+
 auto SphVideoPlayer::IsFull() -> bool {
     if (m_video_queue.bytes + m_audio_queue.bytes >= MAX_QUEUE_BYTES) {
         return true;
@@ -473,6 +576,9 @@ void SphVideoPlayer::DemuxMain() {
 
     PushStill(0);
 
+    const auto name = m_format->iformat->name;
+    const auto has_index = strcmp(name, "mpegts") && strcmp(name, "mpeg");
+
     int subtitle = -1;
     int audio = -1;
     bool is_first = true;
@@ -518,15 +624,11 @@ void SphVideoPlayer::DemuxMain() {
         }
 
         if (seek) {
-            const auto target = static_cast<int64_t>((position + m_start_time) * AV_TIME_BASE);
-            auto rc = avformat_seek_file(m_format, -1, INT64_MIN, target, target, 0);
-            if (rc < 0) {
-                rc = av_seek_frame(m_format, -1, target, AVSEEK_FLAG_BACKWARD);
+            if (has_index || m_video_stream < 0 || m_info.is_still) {
+                SeekTo(position);
+            } else {
+                SeekToKeyFrame(position, audio, serial);
             }
-            if (rc < 0) {
-                LOG_ERROR("failed to seek: %d\n", rc);
-            }
-            m_subtitles.Flush();
             PushStill(serial);
             continue;
         }
