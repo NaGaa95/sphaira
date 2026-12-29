@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // bump this with every change to this file, sphaira refuses another version.
-#define SPHAIRA_VIDEO_API 3
+#define SPHAIRA_VIDEO_API 4
 
 // always signed 16 bit stereo.
 #define SPHAIRA_VIDEO_SAMPLE_RATE 48000
@@ -40,12 +40,73 @@ typedef struct SphVideoFont {
     size_t size;
 } SphVideoFont;
 
+typedef enum SphVideoCodec {
+    SphVideoCodec_H264,
+    SphVideoCodec_VP8,
+    SphVideoCodec_VP9,
+    SphVideoCodec_AV1,
+} SphVideoCodec;
+
+// always 8 bit 4:2:0, and never interlaced.
+typedef struct SphVideoDecoderConfig {
+    SphVideoCodec codec;
+    int width;
+    int height;
+    // 0 if unknown.
+    double frame_rate;
+    // the parameter sets of h264, each after a start code of four bytes.
+    const uint8_t* headers;
+    size_t headers_size;
+} SphVideoDecoderConfig;
+
+typedef enum SphVideoDecoderResult {
+    SphVideoDecoderResult_Ok,
+    // nothing happened for now, the same can be tried again.
+    SphVideoDecoderResult_Busy,
+    SphVideoDecoderResult_Error,
+} SphVideoDecoderResult;
+
+typedef struct SphVideoPicture {
+    // of the data that it was decoded from.
+    int64_t time;
+    int width;
+    int height;
+    // no more will come.
+    bool is_last;
+    void* handle;
+} SphVideoPicture;
+
+typedef struct SphVideoDecoder SphVideoDecoder;
+
+// the video engine of a console that ffmpeg has no support for. a decoder is
+// used by one thread at a time.
+typedef struct SphVideoDecoderApi {
+    // null if it cannot decode this.
+    SphVideoDecoder* (*open)(const SphVideoDecoderConfig* config);
+    // every picture has to be released before these two.
+    void (*close)(SphVideoDecoder* decoder);
+    void (*flush)(SphVideoDecoder* decoder);
+
+    // gives it the data of one picture and its time in microseconds, which is not
+    // negative. waits up to timeout, in milliseconds, for when it can be taken.
+    SphVideoDecoderResult (*submit)(SphVideoDecoder* decoder, const void* data, size_t size, int64_t time, bool is_last, int timeout);
+    // hands out the next picture, in the order that they are shown in.
+    SphVideoDecoderResult (*receive)(SphVideoDecoder* decoder, SphVideoPicture* out, int timeout);
+    // copies a picture to nv12 planes, which have an even width and height.
+    bool (*copy)(SphVideoDecoder* decoder, const SphVideoPicture* picture, uint8_t* luma, uint8_t* chroma, uint32_t pitch);
+    void (*release)(SphVideoDecoder* decoder, SphVideoPicture* picture);
+} SphVideoDecoderApi;
+
 typedef struct SphVideoHost {
     void (*log)(const char* message);
     // for subtitles without a font of their own, in order of preference. they
     // have to stay valid for as long as the plugin is loaded.
     const SphVideoFont* fonts;
     size_t font_count;
+    // null if ffmpeg can use the console's video engine by itself.
+    const SphVideoDecoderApi* decoder;
+    // how many cores there are to decode with.
+    int core_count;
 } SphVideoHost;
 
 typedef enum SphVideoState {

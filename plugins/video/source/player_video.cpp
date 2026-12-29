@@ -20,6 +20,16 @@ constexpr int MAX_FRAMES_4K = 3;
 // this many packets in a row without a frame, and the hardware cannot do it.
 constexpr int MAX_HARDWARE_ERRORS = 8;
 
+// how long the engine is waited for each time, in milliseconds, before looking
+// at what else there is to do.
+constexpr int ENGINE_WAIT = 5;
+// it is stuck if it does nothing for this long.
+constexpr int ENGINE_STUCK = 2000;
+// at the end of the stream, that is how it looks when there is no more.
+constexpr int ENGINE_ENDED = 300;
+// in seconds. if it fails twice this close to each other, it is the video's fault.
+constexpr double ENGINE_RETRY = 10.0;
+
 // what a frame is made of: owner keeps the decoder from using the memory again,
 // the memory itself can outlive it. a hardware frame also keeps its frames
 // context, the pool that owner goes back to belongs to it: the decoder can drop
@@ -133,6 +143,16 @@ auto SphVideoPlayer::GetFormat(AVCodecContext* codec, const AVPixelFormat* forma
 
 auto SphVideoPlayer::OpenVideo(int index) -> bool {
     const auto stream = m_streams[index];
+    m_lost_hardware = false;
+    m_video_errors = 0;
+
+    if (g_host->decoder && m_allow_hardware && m_engine.Open(m_format, stream)) {
+        LOG_INFO("video: %s hardware: 1\n", avcodec_get_name(stream->codecpar->codec_id));
+        Lock lock{m_mutex};
+        m_is_hardware = true;
+        return true;
+    }
+
     const auto decoder = avcodec_find_decoder(stream->codecpar->codec_id);
     m_video = decoder ? avcodec_alloc_context3(decoder) : nullptr;
     if (!m_video || avcodec_parameters_to_context(m_video, stream->codecpar) < 0) {
@@ -144,10 +164,8 @@ auto SphVideoPlayer::OpenVideo(int index) -> bool {
     m_video->framerate = av_guess_frame_rate(m_format, stream, nullptr);
     m_video->opaque = this;
     m_video->get_format = GetFormat;
-    m_lost_hardware = false;
-    m_video_errors = 0;
 
-    auto is_hardware = m_allow_hardware && HasHardware(decoder);
+    auto is_hardware = m_allow_hardware && !g_host->decoder && HasHardware(decoder);
     if (is_hardware && !m_device) {
         if (const auto rc = av_hwdevice_ctx_create(&m_device, AV_HWDEVICE_TYPE_NVTEGRA, nullptr, nullptr, 0); rc < 0) {
             LOG_ERROR("no hardware decoding: %d\n", rc);
@@ -158,8 +176,7 @@ auto SphVideoPlayer::OpenVideo(int index) -> bool {
         m_video->hw_device_ctx = av_buffer_ref(m_device);
         m_video->thread_count = 1;
     } else {
-        // one for each core that homebrew has.
-        m_video->thread_count = 3;
+        m_video->thread_count = g_host->core_count;
     }
 
     if (const auto rc = avcodec_open2(m_video, decoder, nullptr); rc < 0) {
@@ -174,20 +191,30 @@ auto SphVideoPlayer::OpenVideo(int index) -> bool {
     return true;
 }
 
-// starts over from the frame that was up next, with a decoder for it.
-void SphVideoPlayer::UseSoftware(int serial) {
-    LOG_INFO("falling back to software decoding\n");
-    m_allow_hardware = false;
-    avcodec_free_context(&m_video);
+// of the frame that is up next.
+auto SphVideoPlayer::GetVideoPosition() const -> double {
+    return Max(Max(m_last_video_pts, m_video_target), 0.0);
+}
+
+// carries on from where it is, with a new decoder.
+void SphVideoPlayer::RestartVideo(int serial) {
     av_frame_free(&m_skipped);
+    avcodec_free_context(&m_video);
+    m_engine.Close();
 
     Lock lock{m_mutex};
     if (serial == m_serial) {
-        StartSeek(Max(Max(m_last_video_pts, m_video_target), 0.0));
+        StartSeek(GetVideoPosition());
         if (m_info.is_still) {
             m_seek_position = 0;
         }
     }
+}
+
+void SphVideoPlayer::UseSoftware(int serial) {
+    LOG_INFO("falling back to software decoding\n");
+    m_allow_hardware = false;
+    RestartVideo(serial);
 }
 
 void SphVideoPlayer::VideoMain() {
@@ -196,7 +223,7 @@ void SphVideoPlayer::VideoMain() {
         {
             Lock lock{m_mutex};
             if (!Pop(lock, m_video_queue, packet)) {
-                return;
+                break;
             }
             if (packet.serial != m_video_serial) {
                 // nothing is skipped when it plays from the start.
@@ -211,11 +238,22 @@ void SphVideoPlayer::VideoMain() {
             if (m_video) {
                 avcodec_flush_buffers(m_video);
             }
+            if (m_engine.IsFinished() || !m_can_flush) {
+                // opened again for the packet.
+                m_engine.Close();
+            } else if (m_engine.IsOpen()) {
+                m_engine.Flush();
+            }
         }
 
         DecodeVideo(packet);
         av_packet_free(&packet.packet);
     }
+
+    // the next video may need the decoder, and what this one is read from can
+    // take long to let go of.
+    av_frame_free(&m_skipped);
+    m_engine.Close();
 }
 
 void SphVideoPlayer::DecodeVideo(const Packet& packet) {
@@ -227,11 +265,30 @@ void SphVideoPlayer::DecodeVideo(const Packet& packet) {
         }
     };
 
-    if (!m_video && !OpenVideo(packet.stream)) {
+    if (!m_video && !m_engine.IsOpen() && !OpenVideo(packet.stream)) {
         if (m_allow_hardware) {
             UseSoftware(packet.serial);
         } else {
             finish();
+        }
+        return;
+    }
+
+    if (m_engine.IsOpen()) {
+        if (DecodeEngine(packet)) {
+            if (!packet.packet) {
+                FinishVideo(packet.serial);
+                finish();
+            }
+        } else if (m_engine.HasWorked() && fabs(GetVideoPosition() - m_engine_failed_at) > ENGINE_RETRY) {
+            // it does work, but the console may have slept, or it did not get
+            // over a seek.
+            LOG_INFO("opening the decoder again\n");
+            m_engine_failed_at = GetVideoPosition();
+            m_can_flush &= !m_engine_is_silent || m_engine.HasPicture();
+            RestartVideo(packet.serial);
+        } else {
+            UseSoftware(packet.serial);
         }
         return;
     }
@@ -278,15 +335,71 @@ void SphVideoPlayer::DecodeVideo(const Packet& packet) {
     }
 
     if (!packet.packet) {
-        if (auto last = m_skipped) {
-            // past the end, show what comes closest.
-            m_skipped = nullptr;
-            m_video_target = -INFINITY;
-            OutputVideo(last, packet.serial);
-            av_frame_free(&last);
-        }
+        FinishVideo(packet.serial);
         finish();
     }
+}
+
+// a seek past the end shows what comes closest to it.
+void SphVideoPlayer::FinishVideo(int serial) {
+    if (auto last = m_skipped) {
+        m_skipped = nullptr;
+        m_video_target = -INFINITY;
+        OutputVideo(last, serial);
+        av_frame_free(&last);
+    }
+}
+
+// false if it does not work.
+auto SphVideoPlayer::DecodeEngine(const Packet& packet) -> bool {
+    m_engine_is_silent = false;
+    if (m_engine.Queue(packet.packet) < 0 && ++m_video_errors >= MAX_HARDWARE_ERRORS) {
+        return false;
+    }
+
+    auto frame = av_frame_alloc();
+    auto works = frame != nullptr;
+    for (int waited = 0; works;) {
+        // what is done goes out first, there is only room for a few.
+        const auto is_finished = m_engine.IsFinished();
+        auto rc = m_engine.Receive(frame, is_finished ? ENGINE_WAIT : 0);
+        if (!rc) {
+            const auto carry_on = OutputVideo(frame, packet.serial);
+            av_frame_unref(frame);
+            m_video_errors = 0;
+            works = !m_lost_hardware;
+            if (!carry_on) {
+                break;
+            }
+        } else if (rc == AVERROR(EAGAIN) && !is_finished) {
+            rc = m_engine.Submit(ENGINE_WAIT);
+        }
+
+        if (!rc) {
+            waited = 0;
+            continue;
+        }
+        if (rc == AVERROR_EOF) {
+            break;
+        }
+
+        waited += ENGINE_WAIT;
+        if (is_finished && waited >= ENGINE_ENDED) {
+            break;
+        }
+        if (rc != AVERROR(EAGAIN) || waited >= ENGINE_STUCK) {
+            LOG_ERROR("the decoder failed: %d\n", rc);
+            m_engine_is_silent = rc == AVERROR(EAGAIN) || rc == AVERROR(ETIMEDOUT);
+            works = false;
+        }
+
+        Lock lock{m_mutex};
+        if (m_abort || packet.serial != m_serial) {
+            break;
+        }
+    }
+    av_frame_free(&frame);
+    return works;
 }
 
 // false if the frame belongs to before a seek.
@@ -340,7 +453,13 @@ auto SphVideoPlayer::OutputVideo(AVFrame* frame, int serial) -> bool {
             break;
     }
 
-    const auto is_made = frame->format == AV_PIX_FMT_NVTEGRA ? MakeHardwareFrame(frame, out) : MakeSoftwareFrame(frame, out);
+    bool is_made;
+    if (Engine::IsFrame(frame)) {
+        is_made = MakeEngineFrame(frame, out);
+        m_lost_hardware |= !is_made;
+    } else {
+        is_made = frame->format == AV_PIX_FMT_NVTEGRA ? MakeHardwareFrame(frame, out) : MakeSoftwareFrame(frame, out);
+    }
     if (!is_made) {
         LOG_ERROR("unsupported frame format: %d\n", frame->format);
         return true;
@@ -409,10 +528,37 @@ auto SphVideoPlayer::MakeSoftwareFrame(AVFrame* frame, SphVideoFrame& out) -> bo
     }
 
     const auto is_10bit = descriptor->comp[0].depth > 8;
-    const auto target = is_10bit ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12;
-    const auto pitch = FFALIGN(FFALIGN(frame->width, 2) * (is_10bit ? 2 : 1), 256);
-    const auto height = FFALIGN(frame->height, 2);
-    const auto size = FFALIGN(pitch * height * 3 / 2, 0x1000);
+    m_scaler = sws_getCachedContext(m_scaler, frame->width, frame->height, format,
+        frame->width, frame->height, is_10bit ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12, SWS_BILINEAR, nullptr, nullptr, nullptr);
+    if (!m_scaler || !MakeSurface(frame->width, frame->height, is_10bit, out)) {
+        return false;
+    }
+
+    const auto memory = static_cast<uint8_t*>(out.memory);
+    uint8_t* const planes[4]{memory, memory + out.offset[1]};
+    const int pitches[4]{static_cast<int>(out.pitch[0]), static_cast<int>(out.pitch[1])};
+    sws_scale(m_scaler, frame->data, frame->linesize, 0, frame->height, planes, pitches);
+    return true;
+}
+
+auto SphVideoPlayer::MakeEngineFrame(const AVFrame* frame, SphVideoFrame& out) -> bool {
+    if (!MakeSurface(frame->width, frame->height, false, out)) {
+        return false;
+    }
+
+    const auto memory = static_cast<uint8_t*>(out.memory);
+    if (!Engine::Copy(frame, memory, memory + out.offset[1], out.pitch[0])) {
+        ReleaseFrame(out);
+        return false;
+    }
+    return true;
+}
+
+// a surface of our own to put a picture in, as nv12 or p010.
+auto SphVideoPlayer::MakeSurface(int width, int height, bool is_10bit, SphVideoFrame& out) -> bool {
+    const auto pitch = FFALIGN(FFALIGN(width, 2) * (is_10bit ? 2 : 1), 256);
+    const auto rows = FFALIGN(height, 2);
+    const auto size = FFALIGN(pitch * rows * 3 / 2, 0x1000);
 
     if (!m_surfaces || m_surface_size != size) {
         av_buffer_pool_uninit(&m_surfaces);
@@ -421,19 +567,11 @@ auto SphVideoPlayer::MakeSoftwareFrame(AVFrame* frame, SphVideoFrame& out) -> bo
         m_generation_key = nullptr;
     }
 
-    m_scaler = sws_getCachedContext(m_scaler, frame->width, frame->height, format,
-        frame->width, frame->height, target, SWS_BILINEAR, nullptr, nullptr, nullptr);
     auto surface = m_surfaces ? av_buffer_pool_get(m_surfaces) : nullptr;
-    if (!m_scaler || !surface) {
-        av_buffer_unref(&surface);
+    if (!surface) {
         return false;
     }
-
     const auto memory = *reinterpret_cast<AVBufferRef**>(surface->data);
-    uint8_t* const planes[4]{memory->data, memory->data + pitch * height};
-    const int pitches[4]{pitch, pitch};
-    sws_scale(m_scaler, frame->data, frame->linesize, 0, frame->height, planes, pitches);
-
     const auto ref = MakeFrameRef(surface, memory);
     av_buffer_unref(&surface);
     if (!ref) {
@@ -441,7 +579,7 @@ auto SphVideoPlayer::MakeSoftwareFrame(AVFrame* frame, SphVideoFrame& out) -> bo
     }
 
     // the layout depends on more than the size of the memory.
-    const auto key = reinterpret_cast<const void*>((static_cast<uintptr_t>(frame->width) << 32) | (frame->height << 1) | is_10bit);
+    const auto key = reinterpret_cast<const void*>((static_cast<uintptr_t>(width) << 32) | (height << 1) | is_10bit);
     if (m_generation_key != key) {
         m_generation_key = key;
         m_generation_shape = 0;
@@ -454,11 +592,11 @@ auto SphVideoPlayer::MakeSoftwareFrame(AVFrame* frame, SphVideoFrame& out) -> bo
     out.memory = memory->data;
     out.memory_size = size;
     out.is_linear = true;
-    out.offset[1] = pitch * height;
+    out.offset[1] = pitch * rows;
     out.pitch[0] = out.pitch[1] = pitch;
-    out.width = frame->width;
-    out.height = frame->height;
-    out.plane_height = height;
+    out.width = width;
+    out.height = height;
+    out.plane_height = rows;
     return true;
 }
 

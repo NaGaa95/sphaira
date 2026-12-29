@@ -25,8 +25,8 @@ rm -rf out
 mkdir -p out/switch/sphaira/
 cp build/Release/sphaira.nro out/switch/sphaira/sphaira.nro
 
-# the video plugin, at its path on the sd card. the updater installs it, and the
-# player downloads it from the zip of its own version.
+# the video plugin of both consoles, at its path on the sd card. the updater
+# installs it, and the player downloads it from the zip of its own version.
 mkdir -p out/config/sphaira/plugins/
 cp build/Release/sphaira_video.plugin out/config/sphaira/plugins/video.plugin
 zip_dirs="switch config"

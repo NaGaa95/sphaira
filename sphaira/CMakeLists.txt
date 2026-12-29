@@ -549,6 +549,66 @@ if (ENABLE_OWNFOIL)
     )
 endif()
 
+if (SWITCH2)
+    # the Switch 2 shaders are compiled with uam2, without it the prebuilt ones
+    # in assets/switch2/shaders are used. after a change to those in shaders or
+    # nanovg, rebuild them with "uam2 -s vert|frag -o name.dksh name.glsl" and
+    # update glsl.sha256 (sha256sum of each glsl, without carriage returns).
+    option(SWITCH2_UAM2 "compile the Switch 2 shaders with uam2 when it is installed, OFF uses assets/switch2/shaders" ON)
+    if (SWITCH2_UAM2)
+        find_program(NX_UAM2_EXE NAMES uam2 HINTS "${DEVKITPRO}/tools/bin")
+    endif()
+    if (SWITCH2_UAM2 AND NX_UAM2_EXE)
+        message(STATUS "compiling the shaders with ${NX_UAM2_EXE}")
+    else()
+        message(STATUS "using the prebuilt Switch 2 shaders in assets/switch2/shaders")
+    endif()
+
+    # overrides devkitPro's nx_add_shader_program(), which nanovg calls too.
+    function(nx_add_shader_program target source type)
+        cmake_parse_arguments(PARSE_ARGV 3 NX_UAM "" "OUTPUT" "")
+        if (DEFINED NX_UAM_OUTPUT)
+            get_filename_component(NX_UAM_OUTPUT "${NX_UAM_OUTPUT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+        else()
+            set(NX_UAM_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}.dksh")
+        endif()
+        get_filename_component(source "${source}" ABSOLUTE)
+
+        if (SWITCH2_UAM2 AND NX_UAM2_EXE)
+            add_custom_command(
+                OUTPUT "${NX_UAM_OUTPUT}"
+                COMMAND "${NX_UAM2_EXE}" -o "${NX_UAM_OUTPUT}" -s ${type} "${source}"
+                DEPENDS "${source}"
+                COMMENT "Building Switch 2 shader program ${target}"
+                VERBATIM
+            )
+        else()
+            # only valid for the glsl it was built from. the hash leaves out
+            # carriage returns, git may convert line endings.
+            set(prebuilt_dir "${CMAKE_SOURCE_DIR}/assets/switch2/shaders")
+            get_filename_component(source_name "${source}" NAME)
+            file(READ "${source}" source_text)
+            string(REPLACE "\r" "" source_text "${source_text}")
+            string(SHA256 source_hash "${source_text}")
+            file(STRINGS "${prebuilt_dir}/glsl.sha256" prebuilt_hash REGEX " ${source_name}")
+            string(REGEX REPLACE "^([0-9a-f]+) .*$" "\\1" prebuilt_hash "${prebuilt_hash}")
+            if (NOT EXISTS "${prebuilt_dir}/${target}.dksh" OR NOT prebuilt_hash STREQUAL source_hash)
+                message(FATAL_ERROR "assets/switch2/shaders has no shader built from ${source}, install uam2 to compile it")
+            endif()
+            add_custom_command(
+                OUTPUT "${NX_UAM_OUTPUT}"
+                COMMAND ${CMAKE_COMMAND} -E copy "${prebuilt_dir}/${target}.dksh" "${NX_UAM_OUTPUT}"
+                DEPENDS "${prebuilt_dir}/${target}.dksh"
+                COMMENT "Using the prebuilt Switch 2 shader program ${target}"
+                VERBATIM
+            )
+        endif()
+
+        add_custom_target(${target} DEPENDS "${NX_UAM_OUTPUT}")
+        dkp_set_target_file(${target} "${NX_UAM_OUTPUT}")
+    endfunction()
+endif()
+
 # the player itself, plugins/video has the decoders.
 # the TMDb key of the media library, never in the sources: the TMDB_API_KEY
 # environment variable (a secret of the github build), or else tmdb_api_key.txt
@@ -580,6 +640,11 @@ if (ENABLE_VIDEO)
         source/media/library.cpp
         source/ui/menus/media_menu.cpp
     )
+
+    # ffmpeg only knows the video engine of the Switch 1.
+    if (SWITCH2)
+        target_sources(sphaira PRIVATE source/video/decoder.cpp)
+    endif()
 
     nx_add_shader_program(video_vsh shaders/video_vsh.glsl vert)
     nx_add_shader_program(video_fsh shaders/video_fsh.glsl frag)
@@ -743,64 +808,6 @@ if (SWITCH2)
 
     # nanovg links deko3d_lib, find_library() keeps a value that is already set.
     set(deko3d_lib "${drako3d_lib}" CACHE FILEPATH "the deko3d library nanovg links, drako3d on Switch 2" FORCE)
-
-    # the Switch 2 shaders are compiled with uam2, without it the prebuilt ones
-    # in assets/switch2/shaders are used. after a nanovg update that changes
-    # its shaders, rebuild them with "uam2 -s vert|frag -o name.dksh name.glsl"
-    # and update glsl.sha256 (sha256sum of each glsl, without carriage returns).
-    option(SWITCH2_UAM2 "compile the Switch 2 shaders with uam2 when it is installed, OFF uses assets/switch2/shaders" ON)
-    if (SWITCH2_UAM2)
-        find_program(NX_UAM2_EXE NAMES uam2 HINTS "${DEVKITPRO}/tools/bin")
-    endif()
-    if (SWITCH2_UAM2 AND NX_UAM2_EXE)
-        message(STATUS "compiling the nanovg shaders with ${NX_UAM2_EXE}")
-    else()
-        message(STATUS "using the prebuilt Switch 2 shaders in assets/switch2/shaders")
-    endif()
-
-    # overrides devkitPro's nx_add_shader_program(), which nanovg calls.
-    function(nx_add_shader_program target source type)
-        cmake_parse_arguments(PARSE_ARGV 3 NX_UAM "" "OUTPUT" "")
-        if (DEFINED NX_UAM_OUTPUT)
-            get_filename_component(NX_UAM_OUTPUT "${NX_UAM_OUTPUT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
-        else()
-            set(NX_UAM_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}.dksh")
-        endif()
-        get_filename_component(source "${source}" ABSOLUTE)
-
-        if (SWITCH2_UAM2 AND NX_UAM2_EXE)
-            add_custom_command(
-                OUTPUT "${NX_UAM_OUTPUT}"
-                COMMAND "${NX_UAM2_EXE}" -o "${NX_UAM_OUTPUT}" -s ${type} "${source}"
-                DEPENDS "${source}"
-                COMMENT "Building Switch 2 shader program ${target}"
-                VERBATIM
-            )
-        else()
-            # only valid for the glsl it was built from. the hash leaves out
-            # carriage returns, git may convert line endings.
-            set(prebuilt_dir "${CMAKE_SOURCE_DIR}/assets/switch2/shaders")
-            get_filename_component(source_name "${source}" NAME)
-            file(READ "${source}" source_text)
-            string(REPLACE "\r" "" source_text "${source_text}")
-            string(SHA256 source_hash "${source_text}")
-            file(STRINGS "${prebuilt_dir}/glsl.sha256" prebuilt_hash REGEX " ${source_name}")
-            string(REGEX REPLACE "^([0-9a-f]+) .*$" "\\1" prebuilt_hash "${prebuilt_hash}")
-            if (NOT EXISTS "${prebuilt_dir}/${target}.dksh" OR NOT prebuilt_hash STREQUAL source_hash)
-                message(FATAL_ERROR "assets/switch2/shaders has no shader built from ${source}, install uam2 to compile it")
-            endif()
-            add_custom_command(
-                OUTPUT "${NX_UAM_OUTPUT}"
-                COMMAND ${CMAKE_COMMAND} -E copy "${prebuilt_dir}/${target}.dksh" "${NX_UAM_OUTPUT}"
-                DEPENDS "${prebuilt_dir}/${target}.dksh"
-                COMMENT "Using the prebuilt Switch 2 shader program ${target}"
-                VERBATIM
-            )
-        endif()
-
-        add_custom_target(${target} DEPENDS "${NX_UAM_OUTPUT}")
-        dkp_set_target_file(${target} "${NX_UAM_OUTPUT}")
-    endfunction()
 endif()
 
 # yyjson

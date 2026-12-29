@@ -657,6 +657,7 @@
   "Mono": "Mono",
   "Stereo": "Stereo",
   "Failed to load the video plugin": "Nie udało się wczytać wtyczki wideo",
+  "Playing videos needs kaiHEN 20261201 or newer.": "Odtwarzanie wideo wymaga kaiHEN 20261201 lub nowszego.",
   "The video plugin is for another version of Sphaira. Download the right one?": "Wtyczka wideo jest przeznaczona do innej wersji Sphairy. Pobrać właściwą?",
   "Playing videos needs a plugin. Download it? (9 MB)": "Odtwarzanie wideo wymaga wtyczki. Pobrać ją (9 MB)?",
   "Video plugin": "Wtyczka wideo",

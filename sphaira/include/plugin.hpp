@@ -38,6 +38,7 @@ private:
 private:
     void* m_source{};
     u8* m_base{};
+    u64 m_size{};
     std::vector<Segment> m_mapped{};
     std::vector<void(*)()> m_fini{};
     void* m_main{};
@@ -45,6 +46,12 @@ private:
 
 // false if the homebrew loader did not give us what it takes to load code.
 auto IsSupported() -> bool;
+
+#if defined(__SWITCH2__)
+// ro must not be used while kaiHEN is reloaded, as it's replaced as well. nothing
+// is loaded then, and the code of what is unloaded just stays mapped.
+void SetBlocked(bool blocked);
+#endif
 
 // only reads the file. fails the same way that Load() does.
 Result Check(const fs::FsPath& path, u32 api);

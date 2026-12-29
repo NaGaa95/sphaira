@@ -16,6 +16,7 @@ add_plugin(sphaira_video
     OUTPUT ${CMAKE_BINARY_DIR}/sphaira_video.plugin
     SOURCES
         source/codecs.c
+        source/engine.cpp
         source/input.cpp
         source/player.cpp
         source/player_video.cpp

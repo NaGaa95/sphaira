@@ -1377,6 +1377,7 @@
   "Mono": "單聲道",
   "Stereo": "立體聲",
   "Failed to load the video plugin": "載入影片外掛程式失敗",
+  "Playing videos needs kaiHEN 20261201 or newer.": "播放影片需要 kaiHEN 20261201 或更新版本。",
   "The video plugin is for another version of Sphaira. Download the right one?": "影片外掛程式與目前的 Sphaira 版本不符。要下載正確的版本嗎？",
   "Playing videos needs a plugin. Download it? (9 MB)": "播放影片需要外掛程式。要下載嗎？（9 MB）",
   "Video plugin": "影片外掛程式",

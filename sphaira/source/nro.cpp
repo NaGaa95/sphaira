@@ -338,7 +338,7 @@ auto process_has_core_mode(CpuCoreMode core_mode) -> bool {
 
     const auto requested_mask = core_mode == CpuCoreMode::Four
         ? utils::FourCoreMask
-        : utils::SafeCoreMask;
+        : utils::ThreeCoreMask;
     return (process_mask & requested_mask) == requested_mask;
 }
 

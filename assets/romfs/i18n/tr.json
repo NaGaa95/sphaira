@@ -700,6 +700,7 @@
   "Mono": "Mono",
   "Stereo": "Stereo",
   "Failed to load the video plugin": "Video eklentisi yüklenemedi",
+  "Playing videos needs kaiHEN 20261201 or newer.": "Video oynatmak için kaiHEN 20261201 veya daha yenisi gerekiyor.",
   "The video plugin is for another version of Sphaira. Download the right one?": "Video eklentisi başka bir Sphaira sürümüne ait. Doğru sürüm indirilsin mi?",
   "Playing videos needs a plugin. Download it? (9 MB)": "Video oynatmak için bir eklenti gerekiyor. İndirilsin mi? (9 MB)",
   "Video plugin": "Video eklentisi",

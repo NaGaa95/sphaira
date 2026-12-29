@@ -29,8 +29,8 @@ struct Renderer final {
     Renderer(const Renderer&) = delete;
     void operator=(const Renderer&) = delete;
 
-    // takes over the frame, and gives the one before back once it is not on
-    // screen anymore.
+    // takes over the frame, and gives the one before back once the gpu has
+    // finished with it.
     void SetFrame(const SphVideoFrame& frame);
 
     auto HasFrame() const -> bool {
@@ -51,16 +51,10 @@ private:
         dk::MemBlock block;
     };
 
-    // a frame that the gpu may still be reading.
-    struct Retired {
-        SphVideoFrame frame;
-        u32 draws;
-    };
-
     auto GetImport(const SphVideoFrame& frame, dk::CmdBuf cmdbuf) -> int;
     void InitLayouts(const SphVideoFrame& frame);
     void ClearImports();
-    void ReleaseRetired(u32 draws);
+    void ReleaseRetired();
 
 private:
     static constexpr u32 MaxImports = 64;
@@ -79,13 +73,14 @@ private:
     CDescriptorSet<MaxImports * 2> m_images{};
     CDescriptorSet<1> m_samplers{};
     dk::UniqueCmdBuf m_cmdbuf{};
-    CCmdMemRing<3> m_cmdmem{};
+    // only one, so that it waits for the last draw before the next one is made.
+    CCmdMemRing<1> m_cmdmem{};
     bool m_has_sampler{};
 
     SphVideoFrame m_frame{};
     // the gpu may still read it, see SetFrame().
     bool m_frame_drawn{};
-    std::vector<Retired> m_retired{};
+    std::vector<SphVideoFrame> m_retired{};
     std::vector<Import> m_imports{};
     u32 m_generation{};
     dk::ImageLayout m_layouts[2]{};

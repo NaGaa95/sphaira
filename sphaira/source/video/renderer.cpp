@@ -25,9 +25,6 @@ struct Params {
     float tone[4];
 };
 
-// the swapchain has two buffers, so nothing older than that can be in use.
-constexpr u32 DRAWS_IN_FLIGHT = 3;
-
 // the brightest that hdr video usually gets, relative to white.
 constexpr float HDR_PEAK = 1000.f / 203.f;
 
@@ -91,7 +88,7 @@ Renderer::~Renderer() {
     if (m_frame.handle) {
         m_plugin.release_frame(m_player, &m_frame);
     }
-    ReleaseRetired(0);
+    ReleaseRetired();
     ClearImports();
     m_uniforms.destroy();
 }
@@ -101,7 +98,7 @@ void Renderer::SetFrame(const SphVideoFrame& frame) {
     // only drawing gives back the others, and nothing is drawn with the screen
     // off.
     if (m_frame.handle && m_frame_drawn) {
-        m_retired.emplace_back(m_frame, 0);
+        m_retired.emplace_back(m_frame);
     } else if (m_frame.handle) {
         m_plugin.release_frame(m_player, &m_frame);
     }
@@ -109,14 +106,11 @@ void Renderer::SetFrame(const SphVideoFrame& frame) {
     m_frame_drawn = false;
 }
 
-void Renderer::ReleaseRetired(u32 draws) {
-    std::erase_if(m_retired, [this, draws](auto& e) {
-        if (e.draws < draws) {
-            return false;
-        }
-        m_plugin.release_frame(m_player, &e.frame);
-        return true;
-    });
+void Renderer::ReleaseRetired() {
+    for (auto& e : m_retired) {
+        m_plugin.release_frame(m_player, &e);
+    }
+    m_retired.clear();
 }
 
 void Renderer::ClearImports() {
@@ -199,12 +193,11 @@ auto Renderer::GetImport(const SphVideoFrame& frame, dk::CmdBuf cmdbuf) -> int {
 }
 
 void Renderer::Draw(const RenderTarget& target, const Vec4& rect) {
-    for (auto& e : m_retired) {
-        e.draws++;
-    }
-    ReleaseRetired(DRAWS_IN_FLIGHT);
-
+    // the last draw is finished after this, and with it everything that read the
+    // frames before this one. the swapchain doesn't wait for that on Switch 2.
     m_cmdmem.begin(m_cmdbuf);
+    ReleaseRetired();
+
     m_cmdbuf.clearColor(0, DkColorMask_RGBA, 0.f, 0.f, 0.f, 1.f);
 
     const auto import = m_frame.handle && m_vertex_shader && m_fragment_shader ? GetImport(m_frame, m_cmdbuf) : -1;

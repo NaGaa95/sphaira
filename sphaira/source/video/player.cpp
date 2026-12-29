@@ -1,8 +1,12 @@
 #include "video/player.hpp"
 #include "log.hpp"
 #include "utils/thread.hpp"
+#if defined(__SWITCH2__)
+#include "video/decoder.hpp"
+#endif
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -135,6 +139,10 @@ auto AcquirePlugin(Result& rc) -> std::shared_ptr<const LoadedPlugin> {
     plugin->host.log = [](const char* message) { log_write("[VIDEO] %s", message); };
     plugin->host.fonts = plugin->fonts.data();
     plugin->host.font_count = plugin->fonts.size();
+    plugin->host.core_count = std::popcount(utils::GetSafeCoreMask());
+#if defined(__SWITCH2__)
+    plugin->host.decoder = GetDecoder();
+#endif
     plugin->api = reinterpret_cast<SphVideoPluginMain>(plugin->module.GetMain())(&plugin->host);
     g_plugin = plugin;
     return plugin;

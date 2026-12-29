@@ -13,7 +13,14 @@ enum class CpuCoreMode : u8 {
 
 namespace sphaira::utils {
 
+// what the system does not need for itself: three cores of four, and six of eight
+// on Switch 2.
+#if defined(__SWITCH2__)
+constexpr u64 SafeCoreMask = 0x3F;
+#else
 constexpr u64 SafeCoreMask = 0x7;
+#endif
+constexpr u64 ThreeCoreMask = 0x7;
 constexpr u64 FourCoreMask = 0xF;
 
 inline auto GetSafeCoreMask() -> u64 {

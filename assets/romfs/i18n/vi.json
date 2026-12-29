@@ -1618,6 +1618,7 @@
   "Mono": "Mono",
   "Stereo": "Stereo",
   "Failed to load the video plugin": "Không thể tải plugin video",
+  "Playing videos needs kaiHEN 20261201 or newer.": "Cần có kaiHEN 20261201 trở lên để phát video.",
   "The video plugin is for another version of Sphaira. Download the right one?": "Plugin video này dành cho phiên bản Sphaira khác. Tải đúng phiên bản về?",
   "Playing videos needs a plugin. Download it? (9 MB)": "Cần có plugin để phát video. Tải về? (9 MB)",
   "Video plugin": "Plugin video",

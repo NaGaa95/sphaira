@@ -700,6 +700,7 @@
   "Mono": "Monó",
   "Stereo": "Sztereó",
   "Failed to load the video plugin": "Nem sikerült betölteni a videóbővítményt",
+  "Playing videos needs kaiHEN 20261201 or newer.": "A videók lejátszásához kaiHEN 20261201 vagy újabb kell.",
   "The video plugin is for another version of Sphaira. Download the right one?": "A videóbővítmény a Sphaira másik verziójához készült. Letöltöd a megfelelőt?",
   "Playing videos needs a plugin. Download it? (9 MB)": "A videók lejátszásához bővítmény kell. Letöltöd? (9 MB)",
   "Video plugin": "Videóbővítmény",

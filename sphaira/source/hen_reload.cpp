@@ -2,6 +2,7 @@
 
 #include "app.hpp"
 #include "i18n.hpp"
+#include "plugin.hpp"
 
 #include <switch.h>
 #include <switch/arm/counter.h>
@@ -185,7 +186,18 @@ void lockHome() {
     mutexUnlock(&s_lock);
 }
 
+// the video plugin is mapped by ro, which is replaced as well.
+void blockPlugins(bool block) {
+#ifdef ENABLE_VIDEO
+    plugin::SetBlocked(block);
+#endif
+}
+
 void finishWorker(bool good, bool exit_home, const std::string& title, const std::string& text) {
+    if (!exit_home) {
+        // nothing was reloaded.
+        blockPlugins(false);
+    }
     mutexLock(&s_lock);
     if (!s_worker.finished) {
         s_worker.title = title;
@@ -245,6 +257,7 @@ void workerMain(void* arg) {
     lockHome();
     showProgress("Preparing"_i18n, 0.0f);
     Service next{};
+    blockPlugins(true);
     Result rc = henReloadFromApplication(&s_hen, &next);
     if (rc == KAIHEN_RESULT_UNKNOWN_COMMAND) {
         finishWorker(false, false, "The reload failed"_i18n, "The running kaiHEN is too old to reload itself. Update it and restart the console."_i18n);

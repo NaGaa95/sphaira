@@ -64,6 +64,7 @@ SphVideoPlayer::~SphVideoPlayer() {
 
     av_frame_free(&m_skipped);
     avcodec_free_context(&m_video);
+    m_engine.Close();
     avcodec_free_context(&m_audio);
     sws_freeContext(m_scaler);
     swr_free(&m_resampler);

@@ -250,6 +250,11 @@ auto GetCodeHint(Result rc) -> std::string {
         case Result_Nro32OverrideExists:
             return "The title Sphaira was opened from has an ExeFS mod. Open Sphaira from another one."_i18n;
 
+#ifdef __SWITCH2__
+        case Result_PluginUnsupported:
+            return "Playing videos needs kaiHEN 20261201 or newer."_i18n;
+#endif
+
         case Result_GcEmptyGamecard:
             return "No game card was found. Make sure it is inserted correctly."_i18n;
 

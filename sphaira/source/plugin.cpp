@@ -2,7 +2,8 @@
 // objects, which take the functions in plugins/host_symbols.inc from us.
 //
 // this does what hbl does for an nro. it hands every nro the process handle and
-// the syscalls to map more code, as that is also how it starts us.
+// the syscalls to map more code, as that is also how it starts us. a game on
+// Switch 2 does not have those syscalls, kaiHEN's ro maps the code there.
 #include "plugin.hpp"
 #include "app.hpp"
 #include "defines.hpp"
@@ -292,12 +293,103 @@ Result ReadPlugin(const fs::FsPath& path, std::vector<u8>& out) {
     R_SUCCEED();
 }
 
+#if defined(__SWITCH2__)
+// commands that kaiHEN adds to ro, see KaihenRoCommand in its libkaihen. it only
+// has the first one since 20261201, older ones refuse it.
+constexpr u32 RO_MAP_JIT_IMAGE = 65017;
+constexpr u32 RO_UNMAP_JIT_CODE = 65011;
+constexpr Result RO_UNKNOWN_COMMAND = 0x1BA0A;
+
+struct JitImageRange {
+    u64 offset;
+    u64 size;
+    u32 permission;
+    u32 reserved;
+};
+static_assert(sizeof(JitImageRange) == 24);
+
+// for everything that is sent to ro, see SetBlocked().
+Mutex g_ro_mutex{};
+bool g_ro_blocked{};
+
+// the session that the homebrew loader passes on, which has our process already.
+// the mutex has to be locked until it is not used anymore.
+auto GetRo(Service& out) -> bool {
+    if (g_ro_blocked) {
+        return false;
+    }
+    const auto session = smGetServiceOverride(smEncodeName("ldr:ro"));
+    if (session == INVALID_HANDLE) {
+        return false;
+    }
+    serviceCreate(&out, session);
+    // it is not ours to close.
+    out.own_handle = 0;
+    return true;
+}
+
+// what is not in one of the ranges can only be read.
+Result MapImage(void* base, void* source, u64 size, std::span<const JitImageRange> ranges) {
+    SCOPED_MUTEX(&g_ro_mutex);
+    Service ro;
+    R_UNLESS(GetRo(ro), Result_PluginUnsupported);
+
+    const struct {
+        u64 pid;
+        u64 destination;
+        u64 source;
+        u64 size;
+        u64 count;
+    } in{0, reinterpret_cast<u64>(base), reinterpret_cast<u64>(source), size, ranges.size()};
+
+    const auto rc = serviceDispatchIn(&ro, RO_MAP_JIT_IMAGE, in,
+        .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
+        .buffers = { { ranges.data(), ranges.size_bytes() } },
+        .in_send_pid = true,
+    );
+    if (R_FAILED(rc)) {
+        log_write("[PLUGIN] failed to map: 0x%X\n", rc);
+    }
+    // the second one is what those without it answer.
+    R_UNLESS(rc != RO_UNKNOWN_COMMAND && rc != MAKERESULT(Module_Libnx, LibnxError_BadInput), Result_PluginUnsupported);
+    return rc;
+}
+
+Result UnmapImage(void* base, void* source, u64 size) {
+    SCOPED_MUTEX(&g_ro_mutex);
+    Service ro;
+    R_UNLESS(GetRo(ro), Result_PluginUnsupported);
+
+    const struct {
+        u64 pid;
+        u64 destination;
+        u64 source;
+        u64 size;
+    } in{0, reinterpret_cast<u64>(base), reinterpret_cast<u64>(source), size};
+
+    return serviceDispatchIn(&ro, RO_UNMAP_JIT_CODE, in, .in_send_pid = true);
+}
+#endif
+
 } // namespace
 
+#if defined(__SWITCH2__)
+void SetBlocked(bool blocked) {
+    SCOPED_MUTEX(&g_ro_mutex);
+    g_ro_blocked = blocked;
+}
+#endif
+
 auto IsSupported() -> bool {
+#if defined(__SWITCH2__)
+    SCOPED_MUTEX(&g_ro_mutex);
+    Service ro;
+    return GetRo(ro);
+#else
     // SetProcessMemoryPermission, MapProcessCodeMemory, UnmapProcessCodeMemory.
     return envGetOwnProcessHandle() != INVALID_HANDLE
         && envIsSyscallHinted(0x73) && envIsSyscallHinted(0x77) && envIsSyscallHinted(0x78);
+#endif
 }
 
 Result Check(const fs::FsPath& path, u32 api) {
@@ -339,8 +431,18 @@ Result Module::Map(std::vector<u8>&& file, u32 api) {
     R_UNLESS(m_source, MAKERESULT(Module_Libnx, LibnxError_OutOfMemory));
     const std::span memory{static_cast<u8*>(m_source), image.size};
     std::ranges::fill(memory, 0);
+    m_size = image.size;
 
-    const auto process = envGetOwnProcessHandle();
+    std::vector<Segment> segments;
+    for (const auto& e : image.loads) {
+        const auto offset = AlignDown(e.p_vaddr);
+        const auto size = AlignUp(e.p_vaddr + e.p_memsz) - offset;
+        u32 perm = Perm_R;
+        perm |= (e.p_flags & PF_W) ? Perm_W : 0;
+        perm |= (e.p_flags & PF_X) ? Perm_X : 0;
+        segments.emplace_back(offset, size, perm);
+    }
+
     {
         // nothing else may take the address before everything is mapped.
         virtmemLock();
@@ -353,17 +455,21 @@ Result Module::Map(std::vector<u8>&& file, u32 api) {
         R_TRY(Relocate(image, memory, reinterpret_cast<u64>(m_base)));
         armDCacheFlush(memory.data(), memory.size());
 
-        for (const auto& e : image.loads) {
-            const auto offset = AlignDown(e.p_vaddr);
-            const auto size = AlignUp(e.p_vaddr + e.p_memsz) - offset;
-            u32 perm = Perm_R;
-            perm |= (e.p_flags & PF_W) ? Perm_W : 0;
-            perm |= (e.p_flags & PF_X) ? Perm_X : 0;
-
-            R_TRY(svcMapProcessCodeMemory(process, reinterpret_cast<u64>(m_base) + offset, reinterpret_cast<u64>(m_source) + offset, size));
-            m_mapped.emplace_back(offset, size, perm);
-            R_TRY(svcSetProcessMemoryPermission(process, reinterpret_cast<u64>(m_base) + offset, size, perm));
+#if defined(__SWITCH2__)
+        std::vector<JitImageRange> ranges;
+        for (const auto& e : segments) {
+            ranges.emplace_back(e.offset, e.size, e.perm, 0);
         }
+        R_TRY(MapImage(m_base, m_source, m_size, ranges));
+        m_mapped = std::move(segments);
+#else
+        const auto process = envGetOwnProcessHandle();
+        for (const auto& e : segments) {
+            R_TRY(svcMapProcessCodeMemory(process, reinterpret_cast<u64>(m_base) + e.offset, reinterpret_cast<u64>(m_source) + e.offset, e.size));
+            m_mapped.emplace_back(e);
+            R_TRY(svcSetProcessMemoryPermission(process, reinterpret_cast<u64>(m_base) + e.offset, e.size, e.perm));
+        }
+#endif
     }
 
     for (const auto& e : m_mapped) {
@@ -393,6 +499,15 @@ void Module::Unload() {
     }
 
     bool unmapped = true;
+#if defined(__SWITCH2__)
+    if (!m_mapped.empty()) {
+        if (const auto rc = UnmapImage(m_base, m_source, m_size); R_FAILED(rc)) {
+            log_write("[PLUGIN] failed to unmap: 0x%X\n", rc);
+            unmapped = false;
+        }
+        m_mapped.clear();
+    }
+#endif
     while (!m_mapped.empty()) {
         const auto& e = m_mapped.back();
         const auto rc = svcUnmapProcessCodeMemory(envGetOwnProcessHandle(),
@@ -411,6 +526,7 @@ void Module::Unload() {
 
     m_source = nullptr;
     m_base = nullptr;
+    m_size = 0;
     m_main = nullptr;
     m_fini.clear();
 }

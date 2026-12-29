@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.hpp"
+#include "engine.hpp"
 #include "subtitles.hpp"
 #include "tempo.hpp"
 
@@ -9,6 +10,8 @@ extern "C" {
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
+
+#include <math.h>
 
 // packets go from the demuxer thread to a thread for the video and one for the
 // audio, which keep a few frames and half a second of samples ready.
@@ -88,10 +91,16 @@ private:
     // video.
     void VideoMain();
     auto OpenVideo(int stream) -> bool;
+    auto GetVideoPosition() const -> double;
+    void RestartVideo(int serial);
     void UseSoftware(int serial);
     void DecodeVideo(const Packet& packet);
+    auto DecodeEngine(const Packet& packet) -> bool;
+    void FinishVideo(int serial);
     auto OutputVideo(AVFrame* frame, int serial) -> bool;
+    auto MakeSurface(int width, int height, bool is_10bit, SphVideoFrame& out) -> bool;
     auto MakeHardwareFrame(AVFrame* frame, SphVideoFrame& out) -> bool;
+    auto MakeEngineFrame(const AVFrame* frame, SphVideoFrame& out) -> bool;
     auto MakeSoftwareFrame(AVFrame* frame, SphVideoFrame& out) -> bool;
     auto PushFrame(const SphVideoFrame& frame, int serial) -> bool;
     static auto GetFormat(AVCodecContext* codec, const AVPixelFormat* formats) -> AVPixelFormat;
@@ -147,8 +156,14 @@ private:
     video::Array<int16_t> m_samples{};
     double m_samples_pts{};
 
-    // video thread.
+    // video thread, one of these two is open.
     AVCodecContext* m_video{};
+    video::Engine m_engine{};
+    // the engine is opened again for every seek if not.
+    bool m_can_flush{true};
+    // it failed because it took too long, not with an error.
+    bool m_engine_is_silent{};
+    double m_engine_failed_at{-INFINITY};
     AVBufferRef* m_device{};
     bool m_allow_hardware{true};
     bool m_lost_hardware{};

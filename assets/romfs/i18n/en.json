@@ -700,6 +700,7 @@
   "Mono": "Mono",
   "Stereo": "Stereo",
   "Failed to load the video plugin": "Failed to load the video plugin",
+  "Playing videos needs kaiHEN 20261201 or newer.": "Playing videos needs kaiHEN 20261201 or newer.",
   "The video plugin is for another version of Sphaira. Download the right one?": "The video plugin is for another version of Sphaira. Download the right one?",
   "Playing videos needs a plugin. Download it? (9 MB)": "Playing videos needs a plugin. Download it? (9 MB)",
   "Video plugin": "Video plugin",

@@ -1376,6 +1376,7 @@
   "Mono": "单声道",
   "Stereo": "立体声",
   "Failed to load the video plugin": "加载视频插件失败",
+  "Playing videos needs kaiHEN 20261201 or newer.": "播放视频需要 kaiHEN 20261201 或更高版本。",
   "The video plugin is for another version of Sphaira. Download the right one?": "视频插件与当前的 Sphaira 版本不匹配。要下载正确的版本吗？",
   "Playing videos needs a plugin. Download it? (9 MB)": "播放视频需要插件。要下载吗？（9 MB）",
   "Video plugin": "视频插件",

@@ -1616,6 +1616,7 @@
   "Mono": "Mono",
   "Stereo": "Estéreo",
   "Failed to load the video plugin": "Falha ao carregar o plugin de vídeo",
+  "Playing videos needs kaiHEN 20261201 or newer.": "Para reproduzir vídeos é necessário o kaiHEN 20261201 ou mais recente.",
   "The video plugin is for another version of Sphaira. Download the right one?": "O plugin de vídeo é para outra versão do Sphaira. Baixar o correto?",
   "Playing videos needs a plugin. Download it? (9 MB)": "Para reproduzir vídeos é necessário um plugin. Baixar? (9 MB)",
   "Video plugin": "Plugin de vídeo",

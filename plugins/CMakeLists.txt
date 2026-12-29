@@ -1,6 +1,6 @@
 # plugins are shared objects that sphaira loads by itself, see
-# sphaira/source/plugin.cpp. they are only for the Switch 1 build: kaiHEN does
-# not let homebrew load code on Switch 2.
+# sphaira/source/plugin.cpp. the ones of the Switch 1 build work on both consoles,
+# what differs between them is in sphaira.
 
 set(PLUGIN_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 

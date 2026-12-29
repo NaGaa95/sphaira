@@ -1618,6 +1618,7 @@
   "Mono": "Моно",
   "Stereo": "Стерео",
   "Failed to load the video plugin": "Не вдалося завантажити відеоплагін",
+  "Playing videos needs kaiHEN 20261201 or newer.": "Для відтворення відео потрібен kaiHEN 20261201 або новіший.",
   "The video plugin is for another version of Sphaira. Download the right one?": "Відеоплагін призначений для іншої версії Sphaira. Завантажити відповідний?",
   "Playing videos needs a plugin. Download it? (9 MB)": "Для відтворення відео потрібен плагін. Завантажити його? (9 МБ)",
   "Video plugin": "Відеоплагін",
