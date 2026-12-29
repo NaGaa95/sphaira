@@ -526,8 +526,13 @@ Result PatchTicket(std::vector<u8>& ticket, std::vector<u8>& cert_chain, u8 key_
 }
 
 Result GetCommonTickets(std::vector<FsRightsId>& out) {
+    out.clear();
+
     s32 count;
     R_TRY(es::CountCommonTicket(&count));
+    if (count <= 0) {
+        R_SUCCEED();
+    }
 
     s32 written;
     out.resize(count);
@@ -538,8 +543,13 @@ Result GetCommonTickets(std::vector<FsRightsId>& out) {
 }
 
 Result GetPersonalisedTickets(std::vector<FsRightsId>& out) {
+    out.clear();
+
     s32 count;
     R_TRY(es::CountPersonalizedTicket(&count));
+    if (count <= 0) {
+        R_SUCCEED();
+    }
 
     s32 written;
     out.resize(count);
