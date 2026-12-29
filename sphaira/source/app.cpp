@@ -2839,8 +2839,7 @@ void App::DisplayAdvancedOptions(bool left_side) {
     if constexpr (platform::SupportsHenReload) {
         options->Add<ui::SidebarEntryCallback>("Reload kaiHEN"_i18n, [](){
             App::Push<ui::HenReloadBox>();
-        },  "Reload kaiHEN without restarting the console.\n\n"
-            "Running plugins will restart and Sphaira will close to the HOME Menu when the reload finishes."_i18n);
+        },  ui::HenReloadBox::GetInfo());
     }
 #endif
 }

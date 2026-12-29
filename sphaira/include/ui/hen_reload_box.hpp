@@ -1,12 +1,16 @@
 #pragma once
 
 #include "ui/widget.hpp"
+#include <string>
 
 namespace sphaira::ui {
 
 class HenReloadBox final : public Widget {
 public:
     HenReloadBox();
+
+    // what it does, also shown with the option.
+    static auto GetInfo() -> std::string;
 
     auto Update(Controller* controller, TouchInfo* touch) -> void override;
     auto Draw(NVGcontext* vg, Theme* theme) -> void override;

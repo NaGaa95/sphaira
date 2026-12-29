@@ -1,12 +1,13 @@
 #include "hen_reload.hpp"
 
 #include "app.hpp"
+#include "i18n.hpp"
 
 #include <switch.h>
 #include <switch/arm/counter.h>
 
 #include <cstdio>
-#include <cstring>
+#include <string>
 
 namespace sphaira::hen_reload {
 namespace {
@@ -125,8 +126,8 @@ Result henReloadFromApplication(Service* s, Service* out) {
 }
 
 struct WorkerState {
-    char title[64]{};
-    char text[640]{};
+    std::string title{};
+    std::string text{};
     float fraction{-1.f};
     bool locked{};
     u64 reload_start{};
@@ -164,10 +165,16 @@ void setHomeBlocked(bool block) {
     }
 }
 
-void showProgress(const char* title, const char* text, float fraction) {
+// not part of the text, so that the translations have no format in them.
+std::string withCode(std::string text, Result rc) {
+    char code[32];
+    std::snprintf(code, sizeof(code), " (0x%X)", static_cast<unsigned>(rc));
+    return text + code;
+}
+
+void showProgress(const std::string& text, float fraction) {
     mutexLock(&s_lock);
-    std::snprintf(s_worker.title, sizeof(s_worker.title), "%s", title);
-    std::snprintf(s_worker.text, sizeof(s_worker.text), "%s", text);
+    s_worker.text = text;
     s_worker.fraction = fraction;
     mutexUnlock(&s_lock);
 }
@@ -178,11 +185,11 @@ void lockHome() {
     mutexUnlock(&s_lock);
 }
 
-void finishWorker(bool good, bool exit_home, const char* title, const char* text) {
+void finishWorker(bool good, bool exit_home, const std::string& title, const std::string& text) {
     mutexLock(&s_lock);
     if (!s_worker.finished) {
-        std::snprintf(s_worker.title, sizeof(s_worker.title), "%s", title);
-        std::snprintf(s_worker.text, sizeof(s_worker.text), "%s", text);
+        s_worker.title = title;
+        s_worker.text = text;
         s_worker.good = good;
         s_worker.exit_home = exit_home;
         s_worker.finished = true;
@@ -190,47 +197,38 @@ void finishWorker(bool good, bool exit_home, const char* title, const char* text
     mutexUnlock(&s_lock);
 }
 
-const char* stageText(u32 stage) {
+std::string stageText(u32 stage) {
     switch (stage) {
         case HenReloadStage_CheckRo:
         case HenReloadStage_StartProcess:
         case HenReloadStage_HandOver:
-            return "Starting the new kaiHEN";
+            return "Starting the new kaiHEN"_i18n;
         case HenReloadStage_CheckIdle:
         case HenReloadStage_LayeredFs:
-            return "Taking out LayeredFS";
+            return "Taking out LayeredFS"_i18n;
         case HenReloadStage_Plugins:
-            return "Closing the plugins";
+            return "Closing the plugins"_i18n;
         case HenReloadStage_SwitchRo:
         case HenReloadStage_Finish:
-            return "Switching to the new kaiHEN";
+            return "Switching to the new kaiHEN"_i18n;
         default:
-            return "Preparing";
+            return "Preparing"_i18n;
     }
 }
 
 bool followOldHen() {
-    char text[640];
     const u64 deadline = armGetSystemTick() + armNsToTicks(BEGIN_SECONDS * 1000000000ull);
     HenReloadStatus status{};
     while (R_SUCCEEDED(henGetReloadStatus(&s_hen, &status))) {
         const bool busy = status.phase == HenReloadPhase_Waiting &&
             armGetSystemTick() > deadline && R_SUCCEEDED(henCancelReload(&s_hen));
         if (busy || status.phase == HenReloadPhase_Failed) {
-            if (busy) {
-                std::snprintf(text, sizeof(text),
-                              "kaiHEN is busy. Nothing was reloaded. Try again.");
-            } else {
-                std::snprintf(text, sizeof(text),
-                              "The old kaiHEN is still running (step %u, 0x%x). "
-                              "/kaihen/hen-reload.txt says more.",
-                              status.stage, static_cast<unsigned>(status.result));
-            }
-            finishWorker(false, false, "The reload failed", text);
+            finishWorker(false, false, "The reload failed"_i18n, busy
+                ? "kaiHEN is busy. Nothing was reloaded. Try again."_i18n
+                : withCode("The old kaiHEN is still running. /kaihen/hen-reload.txt says more."_i18n + " " + std::to_string(status.stage), status.result));
             return false;
         }
-        showProgress("Reloading kaiHEN", stageText(status.stage),
-                     0.05f + 0.07f * static_cast<float>(status.stage));
+        showProgress(stageText(status.stage), 0.05f + 0.07f * static_cast<float>(status.stage));
         svcSleepThread(50000000);
     }
     return true;
@@ -238,32 +236,22 @@ bool followOldHen() {
 
 void workerMain(void* arg) {
     (void)arg;
-    char text[640];
 
     if (R_FAILED(s_hen_result) || !s_hen.session) {
-        std::snprintf(text, sizeof(text),
-                      "Could not connect to kaiHEN (0x%x). Restart the console.",
-                      static_cast<unsigned>(s_hen_result));
-        finishWorker(false, false, "The reload failed", text);
+        finishWorker(false, false, "The reload failed"_i18n, withCode("kaiHEN does not answer. Restart the console."_i18n, s_hen_result));
         return;
     }
 
     lockHome();
-    showProgress("Reloading kaiHEN", "Preparing", 0.0f);
+    showProgress("Preparing"_i18n, 0.0f);
     Service next{};
     Result rc = henReloadFromApplication(&s_hen, &next);
     if (rc == KAIHEN_RESULT_UNKNOWN_COMMAND) {
-        std::snprintf(text, sizeof(text),
-                      "The running kaiHEN cannot reload itself. Restart the console once.");
-        finishWorker(false, false, "Restart needed", text);
+        finishWorker(false, false, "The reload failed"_i18n, "The running kaiHEN is too old to reload itself. Update it and restart the console."_i18n);
         return;
     }
     if (R_FAILED(rc)) {
-        std::snprintf(text, sizeof(text),
-                      "kaiHEN cannot reload now (0x%x). Try again; if it stays so, "
-                      "restart the console.",
-                      static_cast<unsigned>(rc));
-        finishWorker(false, false, "The reload failed", text);
+        finishWorker(false, false, "The reload failed"_i18n, withCode("kaiHEN can't be reloaded now. Try again, or restart the console."_i18n, rc));
         return;
     }
 
@@ -280,22 +268,18 @@ void workerMain(void* arg) {
     while (R_SUCCEEDED(rc = henGetReloadStatus(&next, &status)) &&
            status.phase != HenReloadPhase_Finished &&
            status.phase != HenReloadPhase_Failed) {
-        const char* msg = status.stage == HenReloadStage_ReplaceRo
-            ? "Reloading RO"
+        const auto msg = status.stage == HenReloadStage_ReplaceRo
+            ? "Reloading RO"_i18n
             : status.phase == HenReloadPhase_Plugins
-                  ? "Setting up LayeredFS and starting the plugins"
-                  : "Waiting for the new kaiHEN";
-        showProgress("Reloading kaiHEN", msg,
-                     status.phase == HenReloadPhase_Plugins ? 0.8f : 0.7f);
+                  ? "Setting up LayeredFS and starting the plugins"_i18n
+                  : "Switching to the new kaiHEN"_i18n;
+        showProgress(msg, status.phase == HenReloadPhase_Plugins ? 0.8f : 0.7f);
         svcSleepThread(50000000);
     }
 
     if (R_SUCCEEDED(rc) && status.phase == HenReloadPhase_Failed) {
         svcCloseHandle(next.session);
-        std::snprintf(text, sizeof(text),
-                      "The new RO does not answer (0x%x). Restart the console.",
-                      static_cast<unsigned>(status.result));
-        finishWorker(false, true, "The reload failed", text);
+        finishWorker(false, true, "The reload failed"_i18n, withCode("kaiHEN does not answer. Restart the console."_i18n, status.result));
         return;
     }
 
@@ -305,30 +289,25 @@ void workerMain(void* arg) {
     }
     svcCloseHandle(next.session);
     if (R_FAILED(rc)) {
-        std::snprintf(text, sizeof(text),
-                      "The new kaiHEN does not answer (0x%x). Restart the console.",
-                      static_cast<unsigned>(rc));
-        finishWorker(false, true, "The reload failed", text);
+        finishWorker(false, true, "The reload failed"_i18n, withCode("kaiHEN does not answer. Restart the console."_i18n, rc));
         return;
     }
 
     const bool mods_lost = layeredfs.phase != HenLayeredFsPhase_Ready &&
         !(layeredfs.phase == HenLayeredFsPhase_Disabled &&
           layeredfs.detail == HenLayeredFsDisabledReason_UserSwitch);
-    char failed[48] = "";
+    const bool ro_kept = status.stage == HenReloadStage_ReplaceRo;
+    auto text = "Plugins started: "_i18n + std::to_string(status.plugins_started);
     if (status.plugins_failed) {
-        std::snprintf(failed, sizeof(failed), ", %u failed", status.plugins_failed);
+        text += "\n" + "Plugins failed: "_i18n + std::to_string(status.plugins_failed);
     }
-    char ro_kept[80] = "";
-    if (status.stage == HenReloadStage_ReplaceRo) {
-        std::snprintf(ro_kept, sizeof(ro_kept),
-                      "\nRO was not reloaded (0x%x): restart the console.",
-                      static_cast<unsigned>(status.result));
+    if (mods_lost) {
+        text += "\n" + "Mods are off until the console restarts."_i18n;
     }
-    std::snprintf(text, sizeof(text), "Plugins: %u started%s.%s%s",
-                  status.plugins_started, failed,
-                  mods_lost ? "\nMods are off until the console restarts." : "", ro_kept);
-    finishWorker(!ro_kept[0], true, "kaiHEN reload complete", text);
+    if (ro_kept) {
+        text += "\n" + withCode("RO was not reloaded. Restart the console."_i18n, status.result);
+    }
+    finishWorker(!ro_kept, true, "kaiHEN was reloaded"_i18n, text);
 }
 
 } // namespace
@@ -357,17 +336,15 @@ void Start() {
     ensureLock();
     s_worker = WorkerState{};
     s_worker.fraction = -1.f;
-    std::snprintf(s_worker.title, sizeof(s_worker.title), "Reloading kaiHEN");
-    std::snprintf(s_worker.text, sizeof(s_worker.text), "Preparing");
+    s_worker.title = "Reloading kaiHEN"_i18n;
+    s_worker.text = "Preparing"_i18n;
 
-    if (R_FAILED(threadCreate(&s_thread, workerMain, nullptr, nullptr, 0x20000, 0x2c, -2))) {
-        finishWorker(false, false, "The reload failed", "Could not start the reload thread.");
-        s_phase = Phase::Result;
-        return;
-    }
-    if (R_FAILED(threadStart(&s_thread))) {
+    Result rc = threadCreate(&s_thread, workerMain, nullptr, nullptr, 0x20000, 0x2c, -2);
+    if (R_SUCCEEDED(rc) && R_FAILED(rc = threadStart(&s_thread))) {
         threadClose(&s_thread);
-        finishWorker(false, false, "The reload failed", "Could not start the reload thread.");
+    }
+    if (R_FAILED(rc)) {
+        finishWorker(false, false, "The reload failed"_i18n, withCode("kaiHEN can't be reloaded now. Try again, or restart the console."_i18n, rc));
         s_phase = Phase::Result;
         return;
     }
@@ -384,9 +361,8 @@ void Poll() {
     const u64 start = s_worker.reload_start;
     if (!s_worker.finished && start &&
         armGetSystemTick() - start > armNsToTicks(RELOAD_SECONDS * 1000000000ull)) {
-        std::snprintf(s_worker.title, sizeof(s_worker.title), "The reload is stuck");
-        std::snprintf(s_worker.text, sizeof(s_worker.text),
-                      "kaiHEN did not finish. Restart the console.");
+        s_worker.title = "The reload failed"_i18n;
+        s_worker.text = "kaiHEN does not answer. Restart the console."_i18n;
         s_worker.exit_home = true;
         s_worker.finished = true;
         s_worker.good = false;
@@ -414,8 +390,8 @@ auto GetView() -> View {
     out.phase = s_phase;
     if (s_lock_init) {
         mutexLock(&s_lock);
-        std::snprintf(out.title, sizeof(out.title), "%s", s_worker.title);
-        std::snprintf(out.text, sizeof(out.text), "%s", s_worker.text);
+        out.title = s_worker.title;
+        out.text = s_worker.text;
         out.fraction = s_worker.fraction;
         out.locked = s_worker.locked;
         out.good = s_worker.good;

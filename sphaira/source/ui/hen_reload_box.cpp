@@ -17,6 +17,13 @@ constexpr float CONTENT_HEIGHT = BOX_HEIGHT - BUTTON_HEIGHT;
 
 } // namespace
 
+auto HenReloadBox::GetInfo() -> std::string {
+    return i18n::get("hen_reload_info",
+        "Reload kaiHEN without restarting the console.\n\n"
+        "Running plugins will restart and Sphaira will close to the HOME Menu when the reload finishes."
+    );
+}
+
 HenReloadBox::HenReloadBox() {
     m_pos.w = BOX_WIDTH;
     m_pos.h = BOX_HEIGHT;
@@ -131,21 +138,17 @@ auto HenReloadBox::Draw(NVGcontext* vg, Theme* theme) -> void {
     const float text_x = m_pos.x + pad;
     const float text_w = m_pos.w - pad * 2.f;
 
-    const char* title = (m_stage == Stage::Confirm) ? "Reload kaiHEN" : view.title;
-    const char* body = (m_stage == Stage::Confirm)
-        ? "Reload kaiHEN without restarting the console?\n"
-          "Running plugins will restart and Sphaira will close to\n"
-          "the HOME Menu when the reload finishes."
-        : view.text;
+    const auto title = (m_stage == Stage::Confirm) ? "Reload kaiHEN"_i18n : view.title;
+    const auto body = (m_stage == Stage::Confirm) ? GetInfo() : view.text;
 
     nvgSave(vg);
     nvgIntersectScissor(vg, m_pos.x, m_pos.y, m_pos.w, m_pos.h);
 
-    gfx::drawText(vg, text_x, m_pos.y + 42.f, 26.f, theme->GetColour(ThemeEntryID_TEXT), title,
+    gfx::drawText(vg, text_x, m_pos.y + 42.f, 26.f, theme->GetColour(ThemeEntryID_TEXT), title.c_str(),
                   NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgTextLineHeight(vg, 1.35f);
     gfx::drawTextBox(vg, text_x, m_pos.y + 88.f, 20.f, text_w,
-                     theme->GetColour(ThemeEntryID_TEXT_INFO), body,
+                     theme->GetColour(ThemeEntryID_TEXT_INFO), body.c_str(),
                      NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
 
     if (m_stage == Stage::Confirm) {
@@ -154,7 +157,7 @@ auto HenReloadBox::Draw(NVGcontext* vg, Theme* theme) -> void {
 
         const Vec4 left_btn{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w / 2.f, BUTTON_HEIGHT};
         const Vec4 right_btn{left_btn.x + left_btn.w, left_btn.y, left_btn.w, BUTTON_HEIGHT};
-        const char* labels[2] = { "Reload kaiHEN", "Cancel" };
+        const std::string labels[2] = { "Reload kaiHEN"_i18n, "Cancel"_i18n };
         const Vec4 btns[2] = { left_btn, right_btn };
         for (int i = 0; i < 2; i++) {
             const bool sel = (i == 1) == m_confirm_cancel;
@@ -163,7 +166,7 @@ auto HenReloadBox::Draw(NVGcontext* vg, Theme* theme) -> void {
             }
             gfx::drawText(vg, btns[i].x + btns[i].w / 2.f, btns[i].y + btns[i].h / 2.f, 26.f,
                           theme->GetColour(sel ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT),
-                          labels[i], NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                          labels[i].c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
     } else if (m_stage == Stage::Busy) {
         const Vec4 bar{text_x, m_pos.y + m_pos.h - 92.f, text_w, 16.f};
@@ -176,7 +179,7 @@ auto HenReloadBox::Draw(NVGcontext* vg, Theme* theme) -> void {
         if (view.locked) {
             gfx::drawText(vg, m_pos.x + m_pos.w / 2.f, m_pos.y + m_pos.h - 36.f, 18.f,
                           theme->GetColour(ThemeEntryID_TEXT_INFO),
-                          "Do not turn off the console. HOME button is locked.",
+                          "Do not turn off the console. The HOME button is locked."_i18n.c_str(),
                           NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
     } else if (m_stage == Stage::Result) {
@@ -185,9 +188,9 @@ auto HenReloadBox::Draw(NVGcontext* vg, Theme* theme) -> void {
 
         const Vec4 btn{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w, BUTTON_HEIGHT};
         gfx::drawRectOutline(vg, theme, 4.f, btn);
-        const char* label = m_result_exit_home ? "Close to HOME Menu" : "OK";
+        const auto label = m_result_exit_home ? "Close to HOME Menu"_i18n : "OK"_i18n;
         gfx::drawText(vg, btn.x + btn.w / 2.f, btn.y + btn.h / 2.f, 26.f,
-                      theme->GetColour(ThemeEntryID_TEXT_SELECTED), label,
+                      theme->GetColour(ThemeEntryID_TEXT_SELECTED), label.c_str(),
                       NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     }
 

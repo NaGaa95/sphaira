@@ -13,8 +13,8 @@ enum class Phase {
 
 struct View {
     Phase phase{Phase::Idle};
-    char title[64]{};
-    char text[640]{};
+    std::string title{};
+    std::string text{};
     float fraction{-1.f};
     bool locked{};
     bool good{};
