@@ -102,6 +102,58 @@ void ApplyHddMountFlags() {
     usbHsFsSetFileSystemMountFlags(flags);
 }
 
+#ifdef __SWITCH2__
+// usb:hs is the one service that has frozen a Switch 2 before. it's opened on
+// every start, and sphaira may be the homebrew menu, so it must not get stuck
+// there every time: this file is only left behind if the console froze.
+constexpr fs::FsPath HDD_GUARD_PATH{"/config/sphaira/hdd_init"};
+#endif
+
+} // namespace
+
+#ifdef __SWITCH2__
+// the thread that opens and mounts the drives also calls this.
+extern "C" void usbHs2SetGuard(bool active) {
+    static Mutex mutex{};
+    static int count{};
+    SCOPED_MUTEX(&mutex);
+
+    fs::FsNativeSd fs;
+    if (active) {
+        if (!count++) {
+            fs.CreateFile(HDD_GUARD_PATH);
+            fs.Commit();
+        }
+    } else if (!--count) {
+        fs.DeleteFile(HDD_GUARD_PATH);
+    }
+}
+#endif
+
+namespace {
+
+// returns false if hdds should be turned off.
+bool InitHdd() {
+    ApplyHddMountFlags();
+
+#ifdef __SWITCH2__
+    if (fs::FsNativeSd fs; fs.FileExists(HDD_GUARD_PATH)) {
+        log_write("[USBHSFS] the console froze the last time\n");
+        fs.DeleteFile(HDD_GUARD_PATH);
+        return false;
+    }
+    usbHs2SetGuard(true);
+#endif
+
+    const auto rc = usbHsFsInitialize(1);
+    log_write("[USBHSFS] init: 0x%X\n", rc);
+
+#ifdef __SWITCH2__
+    usbHs2SetGuard(false);
+#endif
+    return true;
+}
+
 } // namespace
 #endif // ENABLE_LIBUSBHSFS
 
@@ -1046,8 +1098,7 @@ void App::SetHddEnable(bool enable) {
         g_app->m_hdd_enabled.Set(enable);
 #ifdef ENABLE_LIBUSBHSFS
         if (enable) {
-            ApplyHddMountFlags();
-            usbHsFsInitialize(1);
+            InitHdd();
         } else {
             usbHsFsExit();
         }
@@ -1078,13 +1129,11 @@ void App::SetHddIgnoreHibernation(bool enable) {
 
 void App::RemountHdd() {
 #ifdef ENABLE_LIBUSBHSFS
-    ApplyHddMountFlags();
-
     // mount flags are only read when a device is mounted, so cycle the library
     // to pick them up, otherwise the user would have to unplug the drive.
     if (App::GetHddEnable()) {
         usbHsFsExit();
-        usbHsFsInitialize(1);
+        InitHdd();
     }
 #endif // ENABLE_LIBUSBHSFS
 }
@@ -2330,8 +2379,9 @@ App::App(const char* argv0) {
 #ifdef ENABLE_LIBUSBHSFS
         if (App::GetHddEnable()) {
             SCOPED_TIMESTAMP("hdd init");
-            ApplyHddMountFlags();
-            usbHsFsInitialize(1);
+            if (!InitHdd()) {
+                m_hdd_enabled.Set(false);
+            }
         }
 #endif // ENABLE_LIBUSBHSFS
 

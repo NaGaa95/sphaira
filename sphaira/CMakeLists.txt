@@ -36,13 +36,12 @@ option(ENABLE_DEVOPTAB_WEBDAV "" ON)
 # it also adds 230k to binary size, and i don't think anyone will use it.
 option(ENABLE_DEVOPTAB_SFTP "" OFF)
 
-# not available on Switch 2: usb hdd/dvd need usb:hs, which kaiHEN never
-# answers (every later program then hangs until a reboot), nvjpg is written for
-# the Switch 1 gpu, nsz is only used by the game and game card exports and
-# ownfoil installs titles (see include/platform.hpp).
+# not available on Switch 2: usb dvd uses libnx's usb:hs, which Switch 2 doesn't
+# understand (usb hdd has its own in switch2/usbhsfs), nvjpg is written for the
+# Switch 1 gpu, nsz is only used by the game and game card exports and ownfoil
+# installs titles (see include/platform.hpp).
 if (SWITCH2)
-    foreach (feature IN ITEMS ENABLE_LIBUSBHSFS ENABLE_NTFS ENABLE_EXT4 ENABLE_LIBUSBDVD ENABLE_NVJPG ENABLE_NSZ
-                              ENABLE_OWNFOIL)
+    foreach (feature IN ITEMS ENABLE_EXT4 ENABLE_LIBUSBDVD ENABLE_NVJPG ENABLE_NSZ ENABLE_OWNFOIL)
         set(${feature} OFF CACHE BOOL "not available on Switch 2" FORCE)
     endforeach()
 endif()
@@ -362,6 +361,15 @@ if (ENABLE_LIBUSBHSFS)
         endif()
     endif()
 
+    set(libusbhsfs_switch2_patch)
+    if (SWITCH2)
+        set(libusbhsfs_switch2_patch COMMAND ${CMAKE_COMMAND}
+            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+            -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/libusbhsfs-switch2.patch
+            -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+        )
+    endif()
+
     FetchContent_Declare(libusbhsfs
         GIT_REPOSITORY https://github.com/ITotalJustice/libusbhsfs.git
         GIT_TAG 625269b
@@ -369,9 +377,26 @@ if (ENABLE_LIBUSBHSFS)
             -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
             -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/libusbhsfs-fixes.patch
             -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+        ${libusbhsfs_switch2_patch}
     )
 
     FetchContent_MakeAvailable(libusbhsfs)
+
+    if (SWITCH2)
+        # its file systems are used as they are, but not how it talks to usb.
+        get_target_property(libusbhsfs_sources libusbhsfs SOURCES)
+        list(REMOVE_ITEM libusbhsfs_sources source/usbhsfs_request.c source/usbhsfs_scsi.c)
+        set_target_properties(libusbhsfs PROPERTIES SOURCES "${libusbhsfs_sources}")
+        target_sources(libusbhsfs PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/switch2/usbhsfs/scsi_switch2.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/switch2/usbhsfs/usb_hs2.c
+        )
+        target_include_directories(libusbhsfs PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/switch2/usbhsfs
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
+            ${libusbhsfs_SOURCE_DIR}/source
+        )
+    endif()
 
     target_compile_definitions(sphaira PRIVATE ENABLE_LIBUSBHSFS)
     target_link_libraries(sphaira PRIVATE libusbhsfs)

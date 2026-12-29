@@ -1,0 +1,326 @@
+diff --git a/source/fatfs/ff.c b/source/fatfs/ff.c
+index a4c66fe..9b75886 100644
+--- a/source/fatfs/ff.c
++++ b/source/fatfs/ff.c
+@@ -3675,8 +3675,14 @@ FRESULT ff_read (
+ 			sect += csect;
+ 			cc = btr / SS(fs);					/* When remaining bytes >= sector size, */
+ 			if (cc > 0) {						/* Read maximum contiguous sectors directly */
+-				if (csect + cc > fs->csize) {	/* Clip at cluster boundary */
++				if (csect + cc > fs->csize) {	/* Clip where the clusters stop being contiguous, a command is slow to start on Switch 2 */
++					UINT ncc = cc;
++
+ 					cc = fs->csize - csect;
++					while (cc < ncc && (clst = get_fat(&fp->obj, fp->clust)) == fp->clust + 1) {
++						fp->clust = clst;
++						cc = (ncc - cc > fs->csize) ? cc + fs->csize : ncc;
++					}
+ 				}
+ 				if (ff_disk_read(fs->pdrv, rbuff, sect, cc) != RES_OK) ABORT(fs, FR_DISK_ERR);
+ #if FF_FS_MINIMIZE <= 2		/* Replace one of the read sectors with cached data if it contains a dirty sector */
+@@ -3739,6 +3745,8 @@ FRESULT ff_write (
+ 	LBA_t sect;
+ 	UINT wcnt, cc, csect;
+ 	const BYTE *wbuff = (const BYTE*)buff;
++	DWORD nclst = 0;	/* Cluster for the next pass, */
++	BYTE nget = 1;		/* 0 if it was got already */
+ 
+ 
+ 	*bw = 0;	/* Clear write byte counter */
+@@ -3768,7 +3776,8 @@ FRESULT ff_write (
+ 					} else
+ #endif
+ 					{
+-						clst = create_chain(&fp->obj, fp->clust);	/* Follow or stretch cluster chain on the FAT */
++						clst = nget ? create_chain(&fp->obj, fp->clust) : nclst;	/* Follow or stretch cluster chain on the FAT */
++						nget = 1;
+ 					}
+ 				}
+ 				if (clst == 0) break;		/* Could not allocate a new cluster (disk full) */
+@@ -3790,8 +3799,22 @@ FRESULT ff_write (
+ 			sect += csect;
+ 			cc = btw / SS(fs);				/* When remaining bytes >= sector size, */
+ 			if (cc > 0) {					/* Write maximum contiguous sectors directly */
+-				if (csect + cc > fs->csize) {	/* Clip at cluster boundary */
++				if (csect + cc > fs->csize) {	/* Clip where the clusters stop being contiguous, a command is slow to start on Switch 2 */
++					UINT ncc = cc;
++
+ 					cc = fs->csize - csect;
++					while (cc < ncc) {
++						FSIZE_t ofs = fp->fptr + (FSIZE_t)cc * SS(fs);
++
++						if (fp->obj.objsize < ofs) fp->obj.objsize = ofs;	/* create_chain() needs the size up to here */
++						nclst = create_chain(&fp->obj, fp->clust);
++						if (nclst != fp->clust + 1) {	/* It can't be asked for twice, as it may be a new one */
++							nget = 0;
++							break;
++						}
++						fp->clust = nclst;
++						cc = (ncc - cc > fs->csize) ? cc + fs->csize : ncc;
++					}
+ 				}
+ 				if (ff_disk_write(fs->pdrv, wbuff, sect, cc) != RES_OK) ABORT(fs, FR_DISK_ERR);
+ #if FF_FS_MINIMIZE <= 2
+diff --git a/source/usb_common.h b/source/usb_common.h
+index 042e221..2ab2c9d 100644
+--- a/source/usb_common.h
++++ b/source/usb_common.h
+@@ -62,6 +62,7 @@ struct usb_pipe_usage_descriptor {
+     u8 Reserved;
+ };
+ 
++#ifndef __SWITCH2__ /* These are a part of libounce. */
+ enum usb_request_type {
+     USB_REQUEST_TYPE_STANDARD = (0x00 << 5),
+     USB_REQUEST_TYPE_CLASS    = (0x01 << 5),
+@@ -75,6 +76,7 @@ enum usb_request_recipient {
+     USB_RECIPIENT_ENDPOINT  = 0x02,
+     USB_RECIPIENT_OTHER     = 0x03,
+ };
++#endif
+ 
+ enum usb_request_bot {
+     USB_REQUEST_BOT_GET_MAX_LUN = 0xFE,
+diff --git a/source/usbhsfs_drive.c b/source/usbhsfs_drive.c
+index 980fac1..1e6259e 100644
+--- a/source/usbhsfs_drive.c
++++ b/source/usbhsfs_drive.c
+@@ -14,6 +14,7 @@
+ 
+ /* Function prototypes. */
+ 
++#ifndef __SWITCH2__ /* Drives are opened in scsi_switch2.c, and each LUN is mounted on its own in manager_switch2.inc. */
+ static bool usbHsFsDriveSetupInterfaceAndEndpointDescriptors(UsbHsFsDriveContext *drive_ctx);
+ static bool usbHsFsDriveChangeInterfaceDescriptor(UsbHsClientIfSession *usb_if_session, const struct usb_interface_descriptor *interface_desc);
+ static bool usbHsFsDriveSetupEndpointDescriptors(UsbHsFsDriveContext *drive_ctx, u8 *config_desc_start, u8 *config_desc_end, u8 **config_desc_ptr);
+@@ -163,6 +164,7 @@ end:
+ 
+     return ret;
+ }
++#endif
+ 
+ void usbHsFsDriveDestroyContext(UsbHsFsDriveContext *drive_ctx, bool stop_lun)
+ {
+@@ -227,8 +229,14 @@ void usbHsFsDriveDestroyContext(UsbHsFsDriveContext *drive_ctx, bool stop_lun)
+         free(drive_ctx->xfer_buf);
+         drive_ctx->xfer_buf = NULL;
+     }
++
++#ifdef __SWITCH2__
++    free(drive_ctx->state);
++    drive_ctx->state = NULL;
++#endif
+ }
+ 
++#ifndef __SWITCH2__
+ void usbHsFsDriveClearStallStatus(UsbHsFsDriveContext *drive_ctx)
+ {
+     if (!usbHsFsDriveIsValidContext(drive_ctx)) return;
+@@ -665,8 +673,12 @@ end:
+ 
+     if (string_data) free(string_data);
+ }
++#endif
+ 
+-static void usbHsFsDriveDestroyLogicalUnitContext(UsbHsFsDriveLogicalUnitContext *lun_ctx, bool stop_lun)
++#ifndef __SWITCH2__
++static
++#endif
++void usbHsFsDriveDestroyLogicalUnitContext(UsbHsFsDriveLogicalUnitContext *lun_ctx, bool stop_lun)
+ {
+     if (!lun_ctx || !usbHsFsDriveIsValidContext((UsbHsFsDriveContext*)lun_ctx->drive_ctx) || lun_ctx->lun >= UMS_MAX_LUN) return;
+ 
+diff --git a/source/usbhsfs_drive.h b/source/usbhsfs_drive.h
+index 7a73b01..9b40eed 100644
+--- a/source/usbhsfs_drive.h
++++ b/source/usbhsfs_drive.h
+@@ -92,6 +92,9 @@ typedef struct {
+     u8 max_lun;                                 ///< Max LUNs supported by this drive. Must be at least 1.
+     u8 lun_count;                               ///< Initialized LUN count. May differ from the max LUN count.
+     UsbHsFsDriveLogicalUnitContext **lun_ctx;   ///< Dynamically allocated pointer array of lun_count LUN contexts.
++#ifdef __SWITCH2__
++    void *state;                                ///< Used by scsi_switch2.c.
++#endif
+ } UsbHsFsDriveContext;
+ 
+ /// None of these functions are thread safe - make sure to (un)lock mutexes elsewhere.
+@@ -102,6 +105,11 @@ bool usbHsFsDriveInitializeContext(UsbHsFsDriveContext *drive_ctx, UsbHsInterfac
+ /// Destroys the provided drive context.
+ void usbHsFsDriveDestroyContext(UsbHsFsDriveContext *drive_ctx, bool stop_lun);
+ 
++#ifdef __SWITCH2__
++/// Unmounts all filesystems from the provided LUN context.
++void usbHsFsDriveDestroyLogicalUnitContext(UsbHsFsDriveLogicalUnitContext *lun_ctx, bool stop_lun);
++#endif
++
+ /// Wrapper for usbHsFsRequestClearEndpointHaltFeature() that clears a possible STALL status from all endpoints.
+ void usbHsFsDriveClearStallStatus(UsbHsFsDriveContext *drive_ctx);
+ 
+diff --git a/source/usbhsfs_manager.c b/source/usbhsfs_manager.c
+index a6fbb14..875b27a 100644
+--- a/source/usbhsfs_manager.c
++++ b/source/usbhsfs_manager.c
+@@ -12,6 +12,10 @@
+ #include "usbhsfs_manager.h"
+ #include "usbhsfs_mount.h"
+ 
++#ifdef __SWITCH2__
++#include "scsi_switch2.h"
++#endif
++
+ #ifndef USBHSFS_SXOS_DISABLE
+ #include "sxos/usbfs_dev.h"
+ #endif
+@@ -59,11 +63,13 @@ static Result usbHsFsCloseDriveManagerThread(void);
+ static void usbHsFsDriveManagerThreadFuncSXOS(void *arg);
+ 
+ static void usbHsFsDriveManagerThreadFuncAtmosphere(void *arg);
++#ifndef __SWITCH2__
+ static void usbHsFsResetDrives(void);
+ static bool usbHsFsUpdateDriveContexts(bool remove);
+ 
+ static void usbHsFsRemoveDriveContextFromListByIndex(u32 drive_ctx_idx, bool stop_lun);
+ static bool usbHsFsAddDriveContextToList(UsbHsInterface *usb_if);
++#endif
+ 
+ static void usbHsFsExecutePopulateCallback(void);
+ static u32 usbHsFsPopulateDeviceList(UsbHsFsDevice *out, u32 device_count, u32 max_count);
+@@ -115,6 +121,7 @@ Result usbHsFsInitialize(u8 event_idx)
+ #endif
+ #endif  /* DEBUG */
+ 
++#ifndef __SWITCH2__
+         /* Check if the deprecated fsp-usb service is running. */
+         /* This custom mitm service offers system-wide UMS support - we definitely don't want to run alongside it to avoid undesired results. */
+         if (usbHsFsUtilsIsFspUsbRunning())
+@@ -128,6 +135,7 @@ Result usbHsFsInitialize(u8 event_idx)
+         /* If true, this completely changes the way the library works. */
+         g_isSXOS = usbHsFsUtilsSXOSCustomFirmwareCheck();
+         USBHSFS_LOG_MSG("Running under SX OS: %s.", g_isSXOS ? "yes" : "no");
++#endif
+ 
+         if (!g_isSXOS)
+         {
+@@ -158,6 +166,7 @@ Result usbHsFsInitialize(u8 event_idx)
+ 
+             usbhs_init = true;
+ 
++#ifndef __SWITCH2__ /* The filter is a part of usbHs2Initialize(). */
+             /* Fill USB interface filter. */
+             g_usbInterfaceFilter.Flags = (UsbHsInterfaceFilterFlags_bInterfaceClass | UsbHsInterfaceFilterFlags_bInterfaceSubClass);
+             g_usbInterfaceFilter.bInterfaceClass = USB_CLASS_MASS_STORAGE;
+@@ -176,6 +185,7 @@ Result usbHsFsInitialize(u8 event_idx)
+ 
+             /* Update USB interface available event index. */
+             g_usbInterfaceAvailableEventIndex = event_idx;
++#endif
+ 
+             /* Retrieve the interface change event. */
+             /* This will be signaled each time a device is removed from the console. */
+@@ -249,19 +259,28 @@ end:
+ 
+ void usbHsFsExit(void)
+ {
++#ifdef __SWITCH2__
++    /* The thread locks the mutex all the time, so it has to be stopped first. */
++    if (g_usbHsFsInitialized) usbHsFsCloseDriveManagerThread();
++#endif
++
+     SCOPED_LOCK(&g_managerMutex)
+     {
+         /* Check if the interface has already been initialized. */
+         if (!g_usbHsFsInitialized) break;
+ 
++#ifndef __SWITCH2__
+         /* Stop and close drive manager background thread. */
+         usbHsFsCloseDriveManagerThread();
++#endif
+ 
+         if (!g_isSXOS)
+         {
++#ifndef __SWITCH2__
+             /* Destroy the USB interface available event we previously created for our filter. */
+             usbHsDestroyInterfaceAvailableEvent(&g_usbInterfaceAvailableEvent, g_usbInterfaceAvailableEventIndex);
+             g_usbInterfaceAvailableEventIndex = 0;
++#endif
+ 
+             /* Close usb:hs service. */
+             usbHsExit();
+@@ -356,6 +375,11 @@ u32 usbHsFsGetMountedDeviceCount(void)
+ 
+ bool usbHsFsUnmountDevice(const UsbHsFsDevice *device, bool signal_status_event)
+ {
++#ifdef __SWITCH2__ /* Drives are only closed by the background thread. One that is still plugged in would be offered again right away. */
++    NX_IGNORE_ARG(device);
++    NX_IGNORE_ARG(signal_status_event);
++    return false;
++#else
+     bool ret = false;
+ 
+     SCOPED_LOCK(&g_managerMutex)
+@@ -407,6 +431,7 @@ bool usbHsFsUnmountDevice(const UsbHsFsDevice *device, bool signal_status_event)
+ #endif
+ 
+     return ret;
++#endif
+ }
+ 
+ u32 usbHsFsGetFileSystemMountFlags(void)
+@@ -657,10 +682,17 @@ static void usbHsFsDriveManagerThreadFuncSXOS(void *arg)
+ }
+ #endif
+ 
++#ifdef __SWITCH2__
++#include "manager_switch2.inc"
++#endif
++
+ static void usbHsFsDriveManagerThreadFuncAtmosphere(void *arg)
+ {
+     NX_IGNORE_ARG(arg);
+ 
++#ifdef __SWITCH2__
++    usbHsFsRunDriveManager();
++#else
+     Result rc = 0;
+     int idx = 0;
+ 
+@@ -744,6 +776,8 @@ static void usbHsFsDriveManagerThreadFuncAtmosphere(void *arg)
+ #endif
+     }
+ 
++#endif
++
+     if (g_driveContexts)
+     {
+         /* Destroy drive contexts, one by one. */
+@@ -770,6 +804,7 @@ static void usbHsFsDriveManagerThreadFuncAtmosphere(void *arg)
+     threadExit();
+ }
+ 
++#ifndef __SWITCH2__
+ static void usbHsFsResetDrives(void)
+ {
+     Result rc = 0;
+@@ -1039,6 +1074,7 @@ static bool usbHsFsAddDriveContextToList(UsbHsInterface *usb_if)
+ end:
+     return ret;
+ }
++#endif
+ 
+ static void usbHsFsExecutePopulateCallback(void)
+ {
+diff --git a/source/usbhsfs_utils.h b/source/usbhsfs_utils.h
+index 1fbb7f6..293f016 100644
+--- a/source/usbhsfs_utils.h
++++ b/source/usbhsfs_utils.h
+@@ -22,6 +22,10 @@
+ #include <assert.h>
+ #include <switch.h>
+ 
++#ifdef __SWITCH2__
++#include "usb_hs2.h"
++#endif
++
+ #include "usb_common.h"
+ #include "usbhsfs.h"
+ #include "usbhsfs_log.h"
