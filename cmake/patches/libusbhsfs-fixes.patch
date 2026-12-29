@@ -1,0 +1,873 @@
+diff --git a/source/fatfs/ff_dev.c b/source/fatfs/ff_dev.c
+index 14d3a68..a5d5e3f 100644
+--- a/source/fatfs/ff_dev.c
++++ b/source/fatfs/ff_dev.c
+@@ -29,18 +29,13 @@ do { \
+ #define ff_declare_error_state      int _errno = 0
+ #define ff_declare_file_state       FIL *file = (FIL*)fd
+ #define ff_declare_dir_state        DIR *dir = (DIR*)dirState->dirStruct
+-#define ff_declare_fs_ctx           UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = (UsbHsFsDriveLogicalUnitFileSystemContext*)r->deviceData
+-#define ff_declare_lun_ctx          UsbHsFsDriveLogicalUnitContext *lun_ctx = (UsbHsFsDriveLogicalUnitContext*)fs_ctx->lun_ctx
+-#define ff_declare_drive_ctx        UsbHsFsDriveContext *drive_ctx = (UsbHsFsDriveContext*)lun_ctx->drive_ctx
+ #define ff_declare_vol_state        FATFS *fatfs = fs_ctx->fatfs
+ 
+-#define ff_lock_drive_ctx           ff_declare_fs_ctx; \
+-                                    ff_declare_lun_ctx; \
+-                                    ff_declare_drive_ctx; \
+-                                    bool drive_ctx_valid = usbHsFsManagerIsDriveContextPointerValid(drive_ctx); \
+-                                    if (!drive_ctx_valid) ff_set_error_and_exit(ENODEV)
++#define ff_lock_drive_ctx           UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = NULL; \
++                                    UsbHsFsDriveContext *drive_ctx = usbHsFsMountLockVolume(r->deviceData, &fs_ctx); \
++                                    if (!drive_ctx) ff_set_error_and_exit(ENODEV)
+ 
+-#define ff_unlock_drive_ctx         if (drive_ctx_valid) mutexUnlock(&(drive_ctx->mutex))
++#define ff_unlock_drive_ctx         if (drive_ctx) mutexUnlock(&(drive_ctx->mutex))
+ 
+ #define ff_return(x)                return (ff_ended_with_error ? -1 : (x))
+ #define ff_return_ptr(x)            return (ff_ended_with_error ? NULL : (x))
+@@ -131,7 +126,7 @@ static int ffdev_open(struct _reent *r, void *fd, const char *path, int flags, i
+     if (!file) ff_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, path, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, path, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     /* Check access mode. */
+     switch(flags & O_ACCMODE)
+@@ -351,7 +346,7 @@ static int ffdev_stat(struct _reent *r, const char *file, struct stat *st)
+     if (!st) ff_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, file, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, file, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Getting stats for \"%s\" (\"%s\").", file, __usbhsfs_dev_path_buf);
+ 
+@@ -385,7 +380,7 @@ static int ffdev_unlink(struct _reent *r, const char *name)
+     ff_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, name, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, name, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Deleting \"%s\" (\"%s\").", name, __usbhsfs_dev_path_buf);
+ 
+@@ -408,7 +403,7 @@ static int ffdev_chdir(struct _reent *r, const char *name)
+     ff_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, name, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, name, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Changing current directory to \"%s\" (\"%s\").", name, __usbhsfs_dev_path_buf);
+ 
+@@ -447,7 +442,7 @@ static int ffdev_rename(struct _reent *r, const char *oldName, const char *newNa
+     ff_lock_drive_ctx;
+ 
+     /* Fix input paths. */
+-    if (!ffdev_fixpath(r, oldName, &fs_ctx, old_path) || !ffdev_fixpath(r, newName, &fs_ctx, new_path)) ff_end;
++    if (!ffdev_fixpath(r, oldName, &fs_ctx, old_path) || !ffdev_fixpath(r, newName, &fs_ctx, new_path)) ff_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Renaming \"%s\" (\"%s\") to \"%s\" (\"%s\").", oldName, old_path, newName, new_path);
+ 
+@@ -470,7 +465,7 @@ static int ffdev_mkdir(struct _reent *r, const char *path, int mode)
+     ff_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, path, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, path, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Creating directory \"%s\" (\"%s\").", path, __usbhsfs_dev_path_buf);
+ 
+@@ -497,7 +492,7 @@ static DIR_ITER *ffdev_diropen(struct _reent *r, DIR_ITER *dirState, const char
+     ff_declare_dir_state;
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, path, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, path, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Opening directory \"%s\" (\"%s\").", path, __usbhsfs_dev_path_buf);
+ 
+@@ -632,8 +627,8 @@ static int ffdev_statvfs(struct _reent *r, const char *path, struct statvfs *buf
+ 
+     buf->f_bsize = fatfs->ssize;                                    /* Sector size. */
+     buf->f_frsize = fatfs->ssize;                                   /* Sector size. */
+-    buf->f_blocks = ((fatfs->n_fatent - 2) * (DWORD)fatfs->csize);  /* Total cluster count * cluster size in sectors. */
+-    buf->f_bfree = (free_clusters * (DWORD)fatfs->csize);           /* Free cluster count * cluster size in sectors. */
++    buf->f_blocks = ((u64)(fatfs->n_fatent - 2) * fatfs->csize);    /* Total cluster count * cluster size in sectors. */
++    buf->f_bfree = ((u64)free_clusters * fatfs->csize);             /* Free cluster count * cluster size in sectors. */
+     buf->f_bavail = buf->f_bfree;                                   /* Free cluster count * cluster size in sectors. */
+     buf->f_files = 0;
+     buf->f_ffree = 0;
+@@ -753,7 +748,7 @@ static int ffdev_utimes(struct _reent *r, const char *filename, const struct tim
+     ff_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!ffdev_fixpath(r, filename, &fs_ctx, NULL)) ff_end;
++    if (!ffdev_fixpath(r, filename, &fs_ctx, NULL)) ff_set_error_and_exit(r->_errno);
+ 
+     /* Check if we should use the current time. */
+     /* We can only modify the last modification date and time. */
+@@ -775,7 +770,7 @@ static int ffdev_utimes(struct _reent *r, const char *filename, const struct tim
+ 
+         /* Fill FILINFO time data. */
+         info.fdate = (WORD)(timestamp >> 16);
+-        info.ftime = (WORD)(timestamp & 0xFF);
++        info.ftime = (WORD)(timestamp & 0xFFFF);
+     }
+ 
+     USBHSFS_LOG_MSG("Setting last modification time for \"%s\" (\"%s\") to %u-%02u-%02u %02u:%02u:%02u (0x%04X%04X).", filename, __usbhsfs_dev_path_buf, caltime.year, caltime.month, caltime.day, caltime.hour, \
+diff --git a/source/lwext4/ext_dev.c b/source/lwext4/ext_dev.c
+index 27f7563..19287ab 100644
+--- a/source/lwext4/ext_dev.c
++++ b/source/lwext4/ext_dev.c
+@@ -28,18 +28,13 @@ do { \
+ #define ext_declare_error_state     int _errno = 0
+ #define ext_declare_file_state      ext4_file *file = (ext4_file*)fd
+ #define ext_declare_dir_state       ext4_dir *dir = (ext4_dir*)dirState->dirStruct
+-#define ext_declare_fs_ctx          UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = (UsbHsFsDriveLogicalUnitFileSystemContext*)r->deviceData
+-#define ext_declare_lun_ctx         UsbHsFsDriveLogicalUnitContext *lun_ctx = (UsbHsFsDriveLogicalUnitContext*)fs_ctx->lun_ctx
+-#define ext_declare_drive_ctx       UsbHsFsDriveContext *drive_ctx = (UsbHsFsDriveContext*)lun_ctx->drive_ctx
+ #define ext_declare_vol_state       ext_vd *vd = fs_ctx->ext
+ 
+-#define ext_lock_drive_ctx          ext_declare_fs_ctx; \
+-                                    ext_declare_lun_ctx; \
+-                                    ext_declare_drive_ctx; \
+-                                    bool drive_ctx_valid = usbHsFsManagerIsDriveContextPointerValid(drive_ctx); \
+-                                    if (!drive_ctx_valid) ext_set_error_and_exit(ENODEV)
++#define ext_lock_drive_ctx          UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = NULL; \
++                                    UsbHsFsDriveContext *drive_ctx = usbHsFsMountLockVolume(r->deviceData, &fs_ctx); \
++                                    if (!drive_ctx) ext_set_error_and_exit(ENODEV)
+ 
+-#define ext_unlock_drive_ctx        if (drive_ctx_valid) mutexUnlock(&(drive_ctx->mutex))
++#define ext_unlock_drive_ctx        if (drive_ctx) mutexUnlock(&(drive_ctx->mutex))
+ 
+ #define ext_return(x)               return (ext_ended_with_error ? -1 : (x))
+ #define ext_return_ptr(x)           return (ext_ended_with_error ? NULL : (x))
+@@ -131,7 +126,7 @@ static int extdev_open(struct _reent *r, void *fd, const char *path, int flags,
+     if (!file) ext_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Opening file \"%s\" (\"%s\") with flags 0x%X.", path, __usbhsfs_dev_path_buf, flags);
+ 
+@@ -295,7 +290,7 @@ static int extdev_stat(struct _reent *r, const char *file, struct stat *st)
+     if (!st) ext_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, file, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, file, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Getting stats for \"%s\" (\"%s\").", file, __usbhsfs_dev_path_buf);
+ 
+@@ -321,7 +316,7 @@ static int extdev_link(struct _reent *r, const char *existing, const char *newLi
+     ext_lock_drive_ctx;
+ 
+     /* Fix input paths. */
+-    if (!extdev_fixpath(r, existing, &fs_ctx, existing_path) || !extdev_fixpath(r, newLink, &fs_ctx, new_path)) ext_end;
++    if (!extdev_fixpath(r, existing, &fs_ctx, existing_path) || !extdev_fixpath(r, newLink, &fs_ctx, new_path)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Linking \"%s\" (\"%s\") to \"%s\" (\"%s\").", existing, existing_path, newLink, new_path);
+ 
+@@ -342,7 +337,7 @@ static int extdev_unlink(struct _reent *r, const char *name)
+     ext_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, name, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, name, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Deleting \"%s\" (\"%s\").", name, __usbhsfs_dev_path_buf);
+ 
+@@ -365,7 +360,7 @@ static int extdev_chdir(struct _reent *r, const char *name)
+     ext_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, name, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, name, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Changing current directory to \"%s\" (\"%s\").", name, __usbhsfs_dev_path_buf);
+ 
+@@ -404,7 +399,7 @@ static int extdev_rename(struct _reent *r, const char *oldName, const char *newN
+     ext_lock_drive_ctx;
+ 
+     /* Fix input paths. */
+-    if (!extdev_fixpath(r, oldName, &fs_ctx, old_path) || !extdev_fixpath(r, newName, &fs_ctx, new_path)) ext_end;
++    if (!extdev_fixpath(r, oldName, &fs_ctx, old_path) || !extdev_fixpath(r, newName, &fs_ctx, new_path)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Renaming \"%s\" (\"%s\") to \"%s\" (\"%s\").", oldName, old_path, newName, new_path);
+ 
+@@ -427,7 +422,7 @@ static int extdev_mkdir(struct _reent *r, const char *path, int mode)
+     ext_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Creating directory \"%s\" (\"%s\").", path, __usbhsfs_dev_path_buf);
+ 
+@@ -454,7 +449,7 @@ static DIR_ITER *extdev_diropen(struct _reent *r, DIR_ITER *dirState, const char
+     ext_declare_dir_state;
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Opening directory \"%s\" (\"%s\").", path, __usbhsfs_dev_path_buf);
+ 
+@@ -656,7 +651,7 @@ static int extdev_chmod(struct _reent *r, const char *path, mode_t mode)
+     ext_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, path, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Changing permissions for \"%s\" (\"%s\") to %o.", path, __usbhsfs_dev_path_buf, mode);
+ 
+@@ -741,7 +736,7 @@ static int extdev_utimes(struct _reent *r, const char *filename, const struct ti
+     ext_lock_drive_ctx;
+ 
+     /* Fix input path. */
+-    if (!extdev_fixpath(r, filename, &fs_ctx, NULL)) ext_end;
++    if (!extdev_fixpath(r, filename, &fs_ctx, NULL)) ext_set_error_and_exit(r->_errno);
+ 
+     /* Check if we should use the current time. */
+     if (!times)
+diff --git a/source/ntfs-3g/ntfs_dev.c b/source/ntfs-3g/ntfs_dev.c
+index 5c6845d..a3d9ac9 100644
+--- a/source/ntfs-3g/ntfs_dev.c
++++ b/source/ntfs-3g/ntfs_dev.c
+@@ -29,18 +29,16 @@ do { \
+ #define ntfs_declare_error_state    int _errno = 0
+ #define ntfs_declare_file_state     ntfs_file_state *file = (ntfs_file_state*)fd
+ #define ntfs_declare_dir_state      ntfs_dir_state *dir = (ntfs_dir_state*)dirState->dirStruct
+-#define ntfs_declare_fs_ctx         UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = (UsbHsFsDriveLogicalUnitFileSystemContext*)r->deviceData
+-#define ntfs_declare_lun_ctx        UsbHsFsDriveLogicalUnitContext *lun_ctx = (UsbHsFsDriveLogicalUnitContext*)fs_ctx->lun_ctx
+-#define ntfs_declare_drive_ctx      UsbHsFsDriveContext *drive_ctx = (UsbHsFsDriveContext*)lun_ctx->drive_ctx
+ #define ntfs_declare_vol_state      ntfs_vd *vd = fs_ctx->ntfs
+ 
+-#define ntfs_lock_drive_ctx         ntfs_declare_fs_ctx; \
+-                                    ntfs_declare_lun_ctx; \
+-                                    ntfs_declare_drive_ctx; \
+-                                    bool drive_ctx_valid = usbHsFsManagerIsDriveContextPointerValid(drive_ctx); \
+-                                    if (!drive_ctx_valid) ntfs_set_error_and_exit(ENODEV)
++/* NTFS-3G only pretends to write to a volume that is mounted as read-only. */
++#define ntfs_check_vol_writable     if (NVolReadOnly(vd->vol)) ntfs_set_error_and_exit(EROFS)
+ 
+-#define ntfs_unlock_drive_ctx       if (drive_ctx_valid) mutexUnlock(&(drive_ctx->mutex))
++#define ntfs_lock_drive_ctx         UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = NULL; \
++                                    UsbHsFsDriveContext *drive_ctx = usbHsFsMountLockVolume(r->deviceData, &fs_ctx); \
++                                    if (!drive_ctx) ntfs_set_error_and_exit(ENODEV)
++
++#define ntfs_unlock_drive_ctx       if (drive_ctx) mutexUnlock(&(drive_ctx->mutex))
+ 
+ #define ntfs_return(x)              return (ntfs_ended_with_error ? -1 : (x))
+ #define ntfs_return_ptr(x)          return (ntfs_ended_with_error ? NULL : (x))
+@@ -77,6 +75,7 @@ typedef struct _ntfs_dir_state {
+     s64 pos;                    ///< Current position in the directory.
+     ntfs_dir_entry *first;      ///< The first entry in the directory.
+     ntfs_dir_entry *current;    ///< The current entry in the directory.
++    int err;                    ///< Set if there are entries that could not be opened.
+ } ntfs_dir_state;
+ 
+ /* Function prototypes. */
+@@ -162,7 +161,7 @@ static int ntfsdev_open(struct _reent *r, void *fd, const char *path, int flags,
+     if (!file) ntfs_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     /* Setup file state. */
+     memset(file, 0, sizeof(ntfs_file_state));
+@@ -191,6 +190,8 @@ static int ntfsdev_open(struct _reent *r, void *fd, const char *path, int flags,
+             ntfs_set_error_and_exit(EINVAL);
+     }
+ 
++    if (file->write) ntfs_check_vol_writable;
++
+     USBHSFS_LOG_MSG("Opening file \"%s\" (\"%s\") with flags 0x%X.", path, __usbhsfs_dev_path_buf, flags);
+ 
+     /* Open file. */
+@@ -469,7 +470,7 @@ static int ntfsdev_stat(struct _reent *r, const char *path, struct stat *st)
+     if (!st) ntfs_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Getting stats for \"%s\" (\"%s\").", path, __usbhsfs_dev_path_buf);
+ 
+@@ -496,9 +497,10 @@ static int ntfsdev_link(struct _reent *r, const char *existing, const char *newL
+     ntfs_declare_error_state;
+     ntfs_lock_drive_ctx;
+     ntfs_declare_vol_state;
++    ntfs_check_vol_writable;
+ 
+     /* Fix input paths. */
+-    if (!ntfsdev_fixpath(r, existing, &fs_ctx, existing_path) || !ntfsdev_fixpath(r, newLink, &fs_ctx, new_path)) ntfs_end;
++    if (!ntfsdev_fixpath(r, existing, &fs_ctx, existing_path) || !ntfsdev_fixpath(r, newLink, &fs_ctx, new_path)) ntfs_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Linking \"%s\" (\"%s\") to \"%s\" (\"%s\").", existing, existing_path, newLink, new_path);
+ 
+@@ -518,9 +520,10 @@ static int ntfsdev_unlink(struct _reent *r, const char *name)
+     ntfs_declare_error_state;
+     ntfs_lock_drive_ctx;
+     ntfs_declare_vol_state;
++    ntfs_check_vol_writable;
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, name, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, name, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Deleting \"%s\" (\"%s\").", name, __usbhsfs_dev_path_buf);
+ 
+@@ -542,7 +545,7 @@ static int ntfsdev_chdir(struct _reent *r, const char *name)
+     ntfs_declare_vol_state;
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, name, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, name, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Changing current directory to \"%s\" (\"%s\").", name, __usbhsfs_dev_path_buf);
+ 
+@@ -582,9 +585,10 @@ static int ntfsdev_rename(struct _reent *r, const char *oldName, const char *new
+     ntfs_declare_error_state;
+     ntfs_lock_drive_ctx;
+     ntfs_declare_vol_state;
++    ntfs_check_vol_writable;
+ 
+     /* Fix input paths. */
+-    if (!ntfsdev_fixpath(r, oldName, &fs_ctx, old_path) || !ntfsdev_fixpath(r, newName, &fs_ctx, new_path)) ntfs_end;
++    if (!ntfsdev_fixpath(r, oldName, &fs_ctx, old_path) || !ntfsdev_fixpath(r, newName, &fs_ctx, new_path)) ntfs_set_error_and_exit(r->_errno);
+ 
+     /* Check if there's an entry with the new name. */
+     ni = ntfs_inode_open_from_path(vd, new_path);
+@@ -616,9 +620,10 @@ static int ntfsdev_mkdir(struct _reent *r, const char *path, int mode)
+     ntfs_declare_error_state;
+     ntfs_lock_drive_ctx;
+     ntfs_declare_vol_state;
++    ntfs_check_vol_writable;
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     USBHSFS_LOG_MSG("Creating directory \"%s\" (\"%s\").", path, __usbhsfs_dev_path_buf);
+ 
+@@ -646,7 +651,7 @@ static DIR_ITER *ntfsdev_diropen(struct _reent *r, DIR_ITER *dirState, const cha
+     if (!dirState) ntfs_set_error_and_exit(EINVAL);
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, path, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     /* Setup directory descriptor. */
+     dir = (ntfs_dir_state*)dirState->dirStruct;
+@@ -736,6 +741,7 @@ static int ntfsdev_dirnext(struct _reent *r, DIR_ITER *dirState, char *filename,
+ 
+         /* Read directory contents. */
+         if (ntfs_readdir(dir->ni, &(dir->pos), dirState, ntfsdev_dirnext_filldir)) ntfs_set_error_and_exit(errno);
++        if (!dir->first && dir->err) ntfs_set_error_and_exit(dir->err);
+ 
+         /* Move to the first entry in the directory. */
+         dir->current = dir->first;
+@@ -749,9 +755,12 @@ static int ntfsdev_dirnext(struct _reent *r, DIR_ITER *dirState, char *filename,
+ 
+     USBHSFS_LOG_MSG("Getting info from next directory %lu entry.", dir->ni->mft_no);
+ 
+-    /* Retrieve inode for the fetched entry. */
+-    ni = ntfs_pathname_to_inode(dir->vd->vol, dir->ni, dir->current->name);
+-    if (!ni) ntfs_set_error_and_exit(errno);
++    /* Retrieve inode for the fetched entry. One that is damaged must not hide the ones after it. */
++    while(!(ni = ntfs_pathname_to_inode(dir->vd->vol, dir->ni, dir->current->name)))
++    {
++        dir->current = dir->current->next;
++        if (!dir->current) ntfs_set_error_and_exit(errno ? errno : EIO);
++    }
+ 
+     /* Copy entry name. */
+     strcpy(filename, dir->current->name);
+@@ -956,9 +965,10 @@ static int ntfsdev_utimes(struct _reent *r, const char *filename, const struct t
+     ntfs_declare_error_state;
+     ntfs_lock_drive_ctx;
+     ntfs_declare_vol_state;
++    ntfs_check_vol_writable;
+ 
+     /* Fix input path. */
+-    if (!ntfsdev_fixpath(r, filename, &fs_ctx, NULL)) ntfs_end;
++    if (!ntfsdev_fixpath(r, filename, &fs_ctx, NULL)) ntfs_set_error_and_exit(r->_errno);
+ 
+     /* Get entry. */
+     ni = ntfs_inode_open_from_path(vd, __usbhsfs_dev_path_buf);
+@@ -1203,7 +1213,9 @@ static int ntfsdev_dirnext_filldir(void *dirent, const ntfschar *name, const int
+     ni = ntfs_pathname_to_inode(dir->vd->vol, dir->ni, entry_name);
+     if (!ni)
+     {
+-        _errno = errno;
++        /* Skip it. A single damaged entry must not make the whole directory unreadable. */
++        dir->err = (errno ? errno : EIO);
++        cleanup = true;
+         ntfs_end;
+     }
+ 
+diff --git a/source/usbhsfs_drive.h b/source/usbhsfs_drive.h
+index 8bf2768..7a73b01 100644
+--- a/source/usbhsfs_drive.h
++++ b/source/usbhsfs_drive.h
+@@ -51,7 +51,7 @@ typedef struct {
+     u32 device_id;      ///< ID used as part of the mount name.
+     char *name;         ///< Pointer to the dynamically allocated mount name string, without a trailing colon (:).
+     char *cwd;          ///< Pointer to the dynamically allocated current working directory string.
+-    devoptab_t *device; ///< Pointer to the dynamically allocated devoptab virtual device interface. Used to provide a way to use libcstd I/O calls on the mounted filesystem.
++    devoptab_t *device; ///< Pointer to the devoptab virtual device interface. Used to provide a way to use libcstd I/O calls on the mounted filesystem.
+ } UsbHsFsDriveLogicalUnitFileSystemContext;
+ 
+ /// Used to handle LUNs from drives.
+diff --git a/source/usbhsfs_manager.c b/source/usbhsfs_manager.c
+index 8b21e49..a6fbb14 100644
+--- a/source/usbhsfs_manager.c
++++ b/source/usbhsfs_manager.c
+@@ -504,42 +504,10 @@ bool usbHsFsManagerIsDriveContextPointerValid(UsbHsFsDriveContext *drive_ctx)
+ /* Non-static function not meant to be disclosed to users. */
+ UsbHsFsDriveLogicalUnitContext *usbHsFsManagerGetLogicalUnitContextForFatFsDriveNumber(u8 pdrv)
+ {
+-    UsbHsFsDriveLogicalUnitContext *ret = NULL;
+-
+-    SCOPED_LOCK(&g_managerMutex)
+-    {
+-        if (!g_driveCount || !g_driveContexts || pdrv >= FF_VOLUMES)
+-        {
+-            USBHSFS_LOG_MSG("Invalid parameters!");
+-            break;
+-        }
+-
+-        for(u32 i = 0; i < g_driveCount; i++)
+-        {
+-            UsbHsFsDriveContext *drive_ctx = g_driveContexts[i];
+-            if (!drive_ctx) continue;
+-
+-            for(u8 j = 0; j < drive_ctx->lun_count; j++)
+-            {
+-                UsbHsFsDriveLogicalUnitContext *lun_ctx = drive_ctx->lun_ctx[j];
+-
+-                for(u32 k = 0; k < lun_ctx->fs_count; k++)
+-                {
+-                    UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx = lun_ctx->fs_ctx[k];
+-
+-                    if (fs_ctx->fs_type == UsbHsFsDriveLogicalUnitFileSystemType_FAT && fs_ctx->fatfs && fs_ctx->fatfs->pdrv == pdrv)
+-                    {
+-                        ret = lun_ctx;
+-                        goto end;
+-                    }
+-                }
+-            }
+-        }
+-
+-end:
+-        if (!ret) USBHSFS_LOG_MSG("Unable to find a matching LUN context for filesystem context with FatFs drive number %u!", pdrv);
+-    }
+-
++    /* The drive manager mutex must not be locked here: FatFs is only used with the drive context mutex locked, */
++    /* which the background thread waits for with the drive manager mutex locked while it removes a drive. */
++    UsbHsFsDriveLogicalUnitContext *ret = usbHsFsMountGetFatVolumeLogicalUnitContext(pdrv);
++    if (!ret) USBHSFS_LOG_MSG("Unable to find a matching LUN context for filesystem context with FatFs drive number %u!", pdrv);
+     return ret;
+ }
+ 
+diff --git a/source/usbhsfs_manager.h b/source/usbhsfs_manager.h
+index de22a84..a283a66 100644
+--- a/source/usbhsfs_manager.h
++++ b/source/usbhsfs_manager.h
+@@ -19,10 +19,8 @@
+ /// This function is thread-safe.
+ bool usbHsFsManagerIsDriveContextPointerValid(UsbHsFsDriveContext *drive_ctx);
+ 
+-/// Locks the drive manager mutex to prevent the background thread from updating drive contexts while working with them.
+-/// Then looks for a filesystem context with a FatFs object that holds a physical drive number matching the provided one. If a match is found, its parent LUN context is returned.
+-/// Otherwise, this function returns NULL. The drive manager mutex is unlocked right before this function returns.
+-/// This function is thread-safe.
++/// Looks for a filesystem context with a FatFs object that holds a physical drive number matching the provided one. If a match is found, its parent LUN context is returned.
++/// Otherwise, this function returns NULL. The mutex of its drive context must be locked, so that it can't be removed by the background thread.
+ UsbHsFsDriveLogicalUnitContext *usbHsFsManagerGetLogicalUnitContextForFatFsDriveNumber(u8 pdrv);
+ 
+ #endif  /* __USBHSFS_MANAGER_H__ */
+diff --git a/source/usbhsfs_mount.c b/source/usbhsfs_mount.c
+index c42bce3..ea56b78 100644
+--- a/source/usbhsfs_mount.c
++++ b/source/usbhsfs_mount.c
+@@ -182,8 +182,26 @@ typedef struct {
+ 
+ LIB_ASSERT(GuidPartitionTableHeader, 0x200);
+ 
++/// What newlib knows about a mounted volume.
++/// It goes through its device list with every file and directory that's still open, without checking if the device is still in there.
++/// So a device stays in the list after its volume was unmounted: it can't be found by name and its functions fail, and it isn't used for another volume until everything on it was closed.
++typedef struct {
++    devoptab_t devoptab;                                ///< Its device data points to this struct.
++    const devoptab_t *fs_devoptab;                      ///< Functions from the filesystem.
++    char name[MOUNT_NAME_LENGTH];                       ///< Mount name, without a trailing colon (:).
++    UsbHsFsDriveContext *drive_ctx;                     ///< NULL if there's no volume. Only changed with the mutex of the drive locked, or before anything else can use the volume.
++    UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx;   ///< NULL if there's no volume.
++    u32 open_count;                                     ///< Number of open files and directories.
++    bool registered;                                    ///< Set to true once it's in the list.
++} UsbHsFsMountDevice;
++
++/// Name of a device without a volume. newlib only compares what comes before the first colon of a path, so this never matches.
++#define DEVOPTAB_UNMOUNTED_NAME ":"
++
+ /* Global variables. */
+ 
++static UsbHsFsMountDevice g_mountDevices[STD_MAX] = {0};
++
+ static u32 g_devoptabDeviceCount = 0;
+ static u32 *g_devoptabDeviceIds = NULL;
+ 
+@@ -191,6 +209,7 @@ static u32 g_devoptabDefaultDeviceId = DEVOPTAB_INVALID_ID;
+ static Mutex g_devoptabDefaultDeviceMutex = 0;
+ 
+ static bool g_fatFsVolumeTable[FF_VOLUMES] = { false };
++static UsbHsFsDriveLogicalUnitContext *g_fatFsVolumeLunTable[FF_VOLUMES] = { NULL };
+ 
+ static const u8 g_microsoftBasicDataPartitionGuid[0x10] = { 0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7 };   /* EBD0A0A2-B9E5-4433-87C0-68B6B72699C7. */
+ static const u8 g_linuxFilesystemDataGuid[0x10] = { 0xAF, 0x3D, 0xC6, 0x0F, 0x83, 0x84, 0x72, 0x47, 0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4 };           /* 0FC63DAF-8483-4772-8E79-3D69D8477DE4. */
+@@ -234,6 +253,8 @@ static void usbHsFsMountUnregisterExtVolume(UsbHsFsDriveLogicalUnitFileSystemCon
+ #endif
+ 
+ static bool usbHsFsMountRegisterDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx);
++static bool usbHsFsMountSetupDevice(UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx, const devoptab_t *fs_devoptab);
++static void usbHsFsMountReleaseDevice(UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx);
+ static u32 usbHsFsMountGetAvailableDevoptabDeviceId(void);
+ 
+ static void usbHsFsMountUnsetDefaultDevoptabDevice(u32 device_id);
+@@ -301,13 +322,8 @@ void usbHsFsMountDestroyLogicalUnitFileSystemContext(UsbHsFsDriveLogicalUnitFile
+     /* Unset default devoptab device. */
+     usbHsFsMountUnsetDefaultDevoptabDevice(fs_ctx->device_id);
+ 
+-    /* Unregister devoptab interface. */
+-    sprintf(name, "%s:", fs_ctx->name);
+-    RemoveDevice(name);
+-
+-    /* Free devoptab virtual device interface. */
+-    free(fs_ctx->device);
+-    fs_ctx->device = NULL;
++    /* Release devoptab virtual device interface. */
++    usbHsFsMountReleaseDevice(fs_ctx);
+ 
+     /* Free current working directory. */
+     free(fs_ctx->cwd);
+@@ -372,6 +388,31 @@ void usbHsFsMountDestroyLogicalUnitFileSystemContext(UsbHsFsDriveLogicalUnitFile
+     }
+ }
+ 
++UsbHsFsDriveContext *usbHsFsMountLockVolume(void *device_data, UsbHsFsDriveLogicalUnitFileSystemContext **out_fs_ctx)
++{
++    UsbHsFsMountDevice *device = (UsbHsFsMountDevice*)device_data;
++    UsbHsFsDriveContext *drive_ctx = __atomic_load_n(&(device->drive_ctx), __ATOMIC_ACQUIRE);
++
++    /* This also locks the mutex. */
++    if (!drive_ctx || !usbHsFsManagerIsDriveContextPointerValid(drive_ctx)) return NULL;
++
++    /* The volume may have been unmounted while we were waiting for the mutex. It can't be from now on. */
++    if (__atomic_load_n(&(device->drive_ctx), __ATOMIC_ACQUIRE) != drive_ctx)
++    {
++        mutexUnlock(&(drive_ctx->mutex));
++        return NULL;
++    }
++
++    *out_fs_ctx = device->fs_ctx;
++
++    return drive_ctx;
++}
++
++UsbHsFsDriveLogicalUnitContext *usbHsFsMountGetFatVolumeLogicalUnitContext(u8 pdrv)
++{
++    return (pdrv < FF_VOLUMES ? g_fatFsVolumeLunTable[pdrv] : NULL);
++}
++
+ u32 usbHsFsMountGetDevoptabDeviceCount(void)
+ {
+     return g_devoptabDeviceCount;
+@@ -395,7 +436,7 @@ bool usbHsFsMountSetDefaultDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystemConte
+ 
+         /* Get current default devoptab device index. */
+         cur_default_devoptab = GetDeviceOpTab("");
+-        if (cur_default_devoptab && cur_default_devoptab->deviceData == fs_ctx)
++        if (cur_default_devoptab && cur_default_devoptab == fs_ctx->device)
+         {
+             /* Device already set as default. */
+             USBHSFS_LOG_MSG("Device \"%s\" already set as default.", fs_ctx->name);
+@@ -415,7 +456,7 @@ bool usbHsFsMountSetDefaultDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystemConte
+         /* Set default devoptab device. */
+         setDefaultDevice(new_default_device);
+         cur_default_devoptab = GetDeviceOpTab("");
+-        if (!cur_default_devoptab || cur_default_devoptab->deviceData != fs_ctx)
++        if (!cur_default_devoptab || cur_default_devoptab != fs_ctx->device)
+         {
+             USBHSFS_LOG_MSG("Failed to set default devoptab device to index %d! (device \"%s\").", new_default_device, fs_ctx->name);
+             break;
+@@ -668,6 +709,7 @@ static void usbHsFsMountParseGuidPartitionTable(UsbHsFsDriveLogicalUnitContext *
+     GuidPartitionTableHeader gpt_header = {0};
+     u32 header_crc32 = 0, header_crc32_calc = 0, part_count = 0, part_per_block = 0, part_array_block_count = 0;
+     u64 part_lba = 0;
++    u8 *part_block = NULL;
+ 
+     /* Read block where the GPT header is located. */
+     if (!usbHsFsScsiReadLogicalUnitBlocks(lun_ctx, block, gpt_lba, 1))
+@@ -743,11 +785,19 @@ static void usbHsFsMountParseGuidPartitionTable(UsbHsFsDriveLogicalUnitContext *
+     part_per_block = (lun_ctx->block_length / (u32)sizeof(GuidPartitionTableEntry));
+     part_array_block_count = (part_count / part_per_block);
+ 
++    /* Allocate memory for the partition array blocks. The provided buffer is used for the VBR from each partition. */
++    part_block = malloc(lun_ctx->block_length);
++    if (!part_block)
++    {
++        USBHSFS_LOG_MSG("Failed to allocate memory for GPT partition array block! (interface %d, LUN %u).", lun_ctx->usb_if_id, lun_ctx->lun);
++        return;
++    }
++
+     /* Parse GPT partition entries. */
+     for(u32 i = 0; i < part_array_block_count; i++)
+     {
+         /* Read current partition array block. */
+-        if (!usbHsFsScsiReadLogicalUnitBlocks(lun_ctx, block, part_lba + i, 1))
++        if (!usbHsFsScsiReadLogicalUnitBlocks(lun_ctx, part_block, part_lba + i, 1))
+         {
+             USBHSFS_LOG_MSG("Failed to read GPT partition array block #%u from LBA 0x%lX! (interface %d, LUN %u).", i, part_lba + i, lun_ctx->usb_if_id, lun_ctx->lun);
+             break;
+@@ -755,7 +805,7 @@ static void usbHsFsMountParseGuidPartitionTable(UsbHsFsDriveLogicalUnitContext *
+ 
+         for(u32 j = 0; j < part_per_block; j++)
+         {
+-            GuidPartitionTableEntry *gpt_entry = (GuidPartitionTableEntry*)(block + (j * sizeof(GuidPartitionTableEntry)));
++            GuidPartitionTableEntry *gpt_entry = (GuidPartitionTableEntry*)(part_block + (j * sizeof(GuidPartitionTableEntry)));
+             u64 entry_lba = gpt_entry->lba_start;
+             u64 entry_size = ((gpt_entry->lba_end + 1) - gpt_entry->lba_start);
+             u8 fs_type = UsbHsFsDriveLogicalUnitFileSystemType_Invalid;
+@@ -794,6 +844,8 @@ static void usbHsFsMountParseGuidPartitionTable(UsbHsFsDriveLogicalUnitContext *
+             }
+         }
+     }
++
++    free(part_block);
+ }
+ 
+ static bool usbHsFsMountRegisterVolume(UsbHsFsDriveLogicalUnitContext *lun_ctx, u8 *block, u64 block_addr, u64 block_count, u8 fs_type)
+@@ -932,6 +984,9 @@ static bool usbHsFsMountRegisterFatVolume(UsbHsFsDriveLogicalUnitFileSystemConte
+     fs_ctx->fatfs->winsect = (LBA_t)block_addr;
+     memcpy(fs_ctx->fatfs->win, block, sizeof(VolumeBootRecord));
+ 
++    /* FatFs reads from the LUN while it mounts the volume. */
++    g_fatFsVolumeLunTable[pdrv] = lun_ctx;
++
+     /* Try to mount FAT volume. */
+     ff_res = ff_mount(fs_ctx->fatfs, name, 1);
+     if (ff_res != FR_OK)
+@@ -953,7 +1008,8 @@ end:
+     /* Free stuff if something went wrong. */
+     if (!ret && fs_ctx->fatfs)
+     {
+-        if (ff_res == FR_OK) ff_unmount(name);
++        ff_unmount(name); /* The object is registered in FatFs even if it could not be mounted. */
++        g_fatFsVolumeLunTable[pdrv] = NULL;
+         free(fs_ctx->fatfs);
+         fs_ctx->fatfs = NULL;
+     }
+@@ -971,6 +1027,7 @@ static void usbHsFsMountUnregisterFatVolume(char *name, UsbHsFsDriveLogicalUnitF
+ 
+     /* Unmount FAT volume. */
+     ff_unmount(name);
++    g_fatFsVolumeLunTable[fs_ctx->fatfs->pdrv] = NULL;
+ 
+     /* Free FATFS object. */
+     free(fs_ctx->fatfs);
+@@ -1197,9 +1254,7 @@ static bool usbHsFsMountRegisterDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystem
+     UsbHsFsDriveLogicalUnitContext *lun_ctx = (UsbHsFsDriveLogicalUnitContext*)fs_ctx->lun_ctx;
+ #endif
+ 
+-    char name[MOUNT_NAME_LENGTH] = {0};
+     const devoptab_t *fs_device = NULL;
+-    int ad_res = -1;
+     u32 *tmp_device_ids = NULL;
+     bool ret = false;
+ 
+@@ -1215,7 +1270,6 @@ static bool usbHsFsMountRegisterDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystem
+     USBHSFS_LOG_MSG("Available device ID: %u (interface %d, LUN %u, FS %u).", fs_ctx->device_id, lun_ctx->usb_if_id, lun_ctx->lun, fs_ctx->fs_idx);
+ 
+     sprintf(fs_ctx->name, MOUNT_NAME_PREFIX "%u", fs_ctx->device_id);
+-    sprintf(name, "%s:", fs_ctx->name); /* Will be used if something goes wrong and we end up having to remove the devoptab device. */
+ 
+     /* Allocate memory for the current working directory. */
+     fs_ctx->cwd = calloc(MAX_PATH_LENGTH, sizeof(char));
+@@ -1227,14 +1281,6 @@ static bool usbHsFsMountRegisterDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystem
+ 
+     fs_ctx->cwd[0] = '/';   /* Always start at the root directory. */
+ 
+-    /* Allocate memory for our devoptab virtual device interface. */
+-    fs_ctx->device = calloc(1, sizeof(devoptab_t));
+-    if (!fs_ctx->device)
+-    {
+-        USBHSFS_LOG_MSG("Failed to allocate memory for devoptab virtual device interface! (interface %d, LUN %u, FS %u).", lun_ctx->usb_if_id, lun_ctx->lun, fs_ctx->fs_idx);
+-        goto end;
+-    }
+-
+     /* Retrieve pointer to the devoptab interface from our filesystem type. */
+     switch(fs_ctx->fs_type)
+     {
+@@ -1262,16 +1308,10 @@ static bool usbHsFsMountRegisterDevoptabDevice(UsbHsFsDriveLogicalUnitFileSystem
+         goto end;
+     }
+ 
+-    /* Copy devoptab interface data and set mount name and device data. */
+-    memcpy(fs_ctx->device, fs_device, sizeof(devoptab_t));
+-    fs_ctx->device->name = fs_ctx->name;
+-    fs_ctx->device->deviceData = fs_ctx;
+-
+-    /* Add devoptab device. */
+-    ad_res = AddDevice(fs_ctx->device);
+-    if (ad_res < 0)
++    /* Set up devoptab virtual device interface. */
++    if (!usbHsFsMountSetupDevice(fs_ctx, fs_device))
+     {
+-        USBHSFS_LOG_MSG("AddDevice failed! (%d) (interface %d, LUN %u, FS %u).", ad_res, lun_ctx->usb_if_id, lun_ctx->lun, fs_ctx->fs_idx);
++        USBHSFS_LOG_MSG("Failed to set up devoptab virtual device interface! (interface %d, LUN %u, FS %u).", lun_ctx->usb_if_id, lun_ctx->lun, fs_ctx->fs_idx);
+         goto end;
+     }
+ 
+@@ -1296,13 +1336,7 @@ end:
+     /* Free stuff if something went wrong. */
+     if (!ret)
+     {
+-        if (ad_res >= 0) RemoveDevice(name);
+-
+-        if (fs_ctx->device)
+-        {
+-            free(fs_ctx->device);
+-            fs_ctx->device = NULL;
+-        }
++        usbHsFsMountReleaseDevice(fs_ctx);
+ 
+         if (fs_ctx->cwd)
+         {
+@@ -1320,6 +1354,102 @@ end:
+     return ret;
+ }
+ 
++static int usbHsFsMountDeviceOpen(struct _reent *r, void *fd, const char *path, int flags, int mode)
++{
++    UsbHsFsMountDevice *device = (UsbHsFsMountDevice*)r->deviceData;
++    const devoptab_t *fs_devoptab = device->fs_devoptab;
++
++    /* Count it first, so the device isn't used for another volume in the meantime. */
++    __atomic_add_fetch(&(device->open_count), 1, __ATOMIC_SEQ_CST);
++
++    /* newlib doesn't clear this. */
++    memset(fd, 0, fs_devoptab->structSize);
++
++    int ret = fs_devoptab->open_r(r, fd, path, flags, mode);
++    if (ret < 0) __atomic_sub_fetch(&(device->open_count), 1, __ATOMIC_SEQ_CST);
++
++    return ret;
++}
++
++static int usbHsFsMountDeviceClose(struct _reent *r, void *fd)
++{
++    UsbHsFsMountDevice *device = (UsbHsFsMountDevice*)r->deviceData;
++    int ret = device->fs_devoptab->close_r(r, fd);
++    __atomic_sub_fetch(&(device->open_count), 1, __ATOMIC_SEQ_CST);
++    return ret;
++}
++
++static DIR_ITER *usbHsFsMountDeviceDirOpen(struct _reent *r, DIR_ITER *dirState, const char *path)
++{
++    UsbHsFsMountDevice *device = (UsbHsFsMountDevice*)r->deviceData;
++    __atomic_add_fetch(&(device->open_count), 1, __ATOMIC_SEQ_CST);
++
++    DIR_ITER *ret = device->fs_devoptab->diropen_r(r, dirState, path);
++    if (!ret) __atomic_sub_fetch(&(device->open_count), 1, __ATOMIC_SEQ_CST);
++
++    return ret;
++}
++
++static int usbHsFsMountDeviceDirClose(struct _reent *r, DIR_ITER *dirState)
++{
++    UsbHsFsMountDevice *device = (UsbHsFsMountDevice*)r->deviceData;
++    int ret = device->fs_devoptab->dirclose_r(r, dirState);
++    __atomic_sub_fetch(&(device->open_count), 1, __ATOMIC_SEQ_CST);
++    return ret;
++}
++
++static bool usbHsFsMountSetupDevice(UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx, const devoptab_t *fs_devoptab)
++{
++    UsbHsFsMountDevice *device = NULL;
++
++    /* Look for a device that nothing uses anymore. */
++    for(u32 i = 0; i < STD_MAX; i++)
++    {
++        if (!g_mountDevices[i].fs_ctx && !__atomic_load_n(&(g_mountDevices[i].open_count), __ATOMIC_SEQ_CST))
++        {
++            device = &(g_mountDevices[i]);
++            break;
++        }
++    }
++
++    if (!device) return false;
++
++    /* newlib may be looking through its list right now. The device can't be found until its name is set, which comes last. */
++    devoptab_t devoptab = *fs_devoptab;
++    devoptab.name = DEVOPTAB_UNMOUNTED_NAME;
++    devoptab.open_r = usbHsFsMountDeviceOpen;
++    devoptab.close_r = usbHsFsMountDeviceClose;
++    devoptab.diropen_r = usbHsFsMountDeviceDirOpen;
++    devoptab.dirclose_r = usbHsFsMountDeviceDirClose;
++    devoptab.deviceData = device;
++
++    device->devoptab = devoptab;
++    device->fs_devoptab = fs_devoptab;
++    device->fs_ctx = fs_ctx;
++    __atomic_store_n(&(device->drive_ctx), (UsbHsFsDriveContext*)((UsbHsFsDriveLogicalUnitContext*)fs_ctx->lun_ctx)->drive_ctx, __ATOMIC_RELEASE);
++
++    snprintf(device->name, sizeof(device->name), "%s", fs_ctx->name);
++    __atomic_store_n(&(device->devoptab.name), device->name, __ATOMIC_RELEASE);
++
++    fs_ctx->device = &(device->devoptab);
++
++    if (!device->registered) device->registered = (AddDevice(&(device->devoptab)) >= 0);
++
++    return device->registered;
++}
++
++static void usbHsFsMountReleaseDevice(UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx)
++{
++    if (!fs_ctx->device) return;
++
++    UsbHsFsMountDevice *device = (UsbHsFsMountDevice*)fs_ctx->device->deviceData;
++    fs_ctx->device = NULL;
++
++    __atomic_store_n(&(device->devoptab.name), DEVOPTAB_UNMOUNTED_NAME, __ATOMIC_RELEASE);
++    __atomic_store_n(&(device->drive_ctx), NULL, __ATOMIC_RELEASE);
++    device->fs_ctx = NULL;
++}
++
+ static u32 usbHsFsMountGetAvailableDevoptabDeviceId(void)
+ {
+     if (!g_devoptabDeviceCount || !g_devoptabDeviceIds) return 0;
+diff --git a/source/usbhsfs_mount.h b/source/usbhsfs_mount.h
+index 478816e..376dd77 100644
+--- a/source/usbhsfs_mount.h
++++ b/source/usbhsfs_mount.h
+@@ -25,6 +25,13 @@ bool usbHsFsMountInitializeLogicalUnitFileSystemContexts(UsbHsFsDriveLogicalUnit
+ /// Destroys the provided filesystem context, unregistering the devoptab virtual device and unmounting the filesystem in the process.
+ void usbHsFsMountDestroyLogicalUnitFileSystemContext(UsbHsFsDriveLogicalUnitFileSystemContext *fs_ctx);
+ 
++/// Locks the drive context mutex of the volume that belongs to the provided devoptab device data. Returns its drive context, and stores its filesystem context in out_fs_ctx.
++/// Returns NULL without locking anything if the volume was unmounted.
++UsbHsFsDriveContext *usbHsFsMountLockVolume(void *device_data, UsbHsFsDriveLogicalUnitFileSystemContext **out_fs_ctx);
++
++/// Returns the LUN context of the FAT volume with the provided FatFs drive number, or NULL if there's none.
++UsbHsFsDriveLogicalUnitContext *usbHsFsMountGetFatVolumeLogicalUnitContext(u8 pdrv);
++
+ /// Returns the total number of registered devoptab virtual devices.
+ u32 usbHsFsMountGetDevoptabDeviceCount(void);
+ 

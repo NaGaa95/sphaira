@@ -3444,6 +3444,14 @@ App::~App() {
                 i18n::exit();
             }
 
+            // before the drives and network mounts that it has files open on.
+#ifdef ENABLE_FTPSRV
+            {
+                SCOPED_TIMESTAMP("ftp exit");
+                ftpsrv::Exit();
+            }
+#endif // ENABLE_FTPSRV
+
 #ifdef ENABLE_LIBUSBDVD
             {
                 SCOPED_TIMESTAMP("usbdvd_exit");
@@ -3490,13 +3498,6 @@ App::~App() {
                 audio::CloseSong(&m_background_music);
                 audio::Exit();
             }
-
-#ifdef ENABLE_FTPSRV
-            {
-                SCOPED_TIMESTAMP("ftp exit");
-                ftpsrv::Exit();
-            }
-#endif // ENABLE_FTPSRV
 
             {
                 SCOPED_TIMESTAMP("nxlink exit");

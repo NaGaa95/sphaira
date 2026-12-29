@@ -365,6 +365,10 @@ if (ENABLE_LIBUSBHSFS)
     FetchContent_Declare(libusbhsfs
         GIT_REPOSITORY https://github.com/ITotalJustice/libusbhsfs.git
         GIT_TAG 625269b
+        PATCH_COMMAND ${CMAKE_COMMAND}
+            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+            -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/libusbhsfs-fixes.patch
+            -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
     )
 
     FetchContent_MakeAvailable(libusbhsfs)
