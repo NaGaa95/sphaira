@@ -855,6 +855,8 @@
   "Updating application record list": "正在更新應用程式記錄列表",
   "Delete failed!": "刪除失敗！",
   "Delete successfull!": "刪除成功！",
+  "Delete the selected save(s). This cannot be undone.": "刪除選取的存檔。此操作無法復原。",
+  "The save data can't be recovered without a backup.": "沒有備份就無法還原存檔資料。",
   "Archive": "封存",
   "Archiving": "正在封存",
   "Are you sure you want to archive ": "確定要封存 ",

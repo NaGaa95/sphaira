@@ -865,6 +865,8 @@
   "Updating application record list": "Applicatieregistratielijst bijwerken",
   "Delete failed!": "Verwijderen mislukt!",
   "Delete successfull!": "Verwijderen succesvol!",
+  "Delete the selected save(s). This cannot be undone.": "Verwijdert de geselecteerde opslag(s). Dit kan niet ongedaan worden gemaakt.",
+  "The save data can't be recovered without a backup.": "De opslaggegevens kunnen zonder back-up niet worden hersteld.",
   "Archive": "Archiveren",
   "Archiving": "Archiveren",
   "Are you sure you want to archive ": "Weet u zeker dat u wilt archiveren ",

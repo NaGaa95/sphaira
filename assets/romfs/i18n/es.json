@@ -866,6 +866,8 @@
   "Updating application record list": "Actualizando lista de registros",
   "Delete failed!": "¡Error al eliminar!",
   "Delete successfull!": "¡Eliminado exitosamente!",
+  "Delete the selected save(s). This cannot be undone.": "Elimina los guardados seleccionados. Esta acción no se puede deshacer.",
+  "The save data can't be recovered without a backup.": "Los datos de guardado no se pueden recuperar sin una copia de seguridad.",
   "Archive": "Archivar",
   "Archiving": "Archivando",
   "Are you sure you want to archive ": "¿Seguro que deseas archivar ",

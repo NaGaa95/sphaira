@@ -853,6 +853,8 @@
   "Updating application record list": "更新应用程序记录列表",
   "Delete failed!": "删除失败！",
   "Delete successfull!": "删除成功！",
+  "Delete the selected save(s). This cannot be undone.": "删除选中的存档。此操作无法撤销。",
+  "The save data can't be recovered without a backup.": "没有备份就无法恢复存档数据。",
   "Archive": "归档",
   "Archiving": "正在归档",
   "Are you sure you want to archive ": "您确定要归档吗 ",

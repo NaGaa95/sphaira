@@ -857,6 +857,8 @@
   "Updating application record list": "ゲームのレコードを更新しています!",
   "Delete failed!": "削除に失敗しました!",
   "Delete successfull!": "削除完了しました!",
+  "Delete the selected save(s). This cannot be undone.": "選択したセーブデータを削除します。この操作は元に戻せません。",
+  "The save data can't be recovered without a backup.": "バックアップがない場合、セーブデータは復元できません。",
   "Archive": "アーカイブ",
   "Archiving": "アーカイブ中",
   "Are you sure you want to archive ": "をアーカイブしてもよろしいですか",

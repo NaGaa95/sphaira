@@ -865,6 +865,8 @@
   "Updating application record list": "Оновлення списку записів програм",
   "Delete failed!": "Помилка видалення!",
   "Delete successfull!": "Видалення успішне!",
+  "Delete the selected save(s). This cannot be undone.": "Видаляє вибрані збереження. Цю дію не можна скасувати.",
+  "The save data can't be recovered without a backup.": "Без резервної копії дані збереження не можна відновити.",
   "Archive": "Архівувати",
   "Archiving": "Архівування",
   "Are you sure you want to archive ": "Ви впевнені, що хочете архівувати ",

@@ -897,6 +897,8 @@
   "Updating application record list": "Aggiornamento dell'elenco dei record delle applicazioni",
   "Delete failed!": "Eliminazione fallita!",
   "Delete successfull!": "Eliminazione completata!",
+  "Delete the selected save(s). This cannot be undone.": "Elimina i salvataggi selezionati. L'operazione non può essere annullata.",
+  "The save data can't be recovered without a backup.": "I dati di salvataggio non possono essere recuperati senza un backup.",
   "Archive": "Archivia",
   "Archiving": "Archiviazione",
   "Are you sure you want to archive ": "Sei sicuro di voler archiviare? ",

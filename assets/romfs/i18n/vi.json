@@ -865,6 +865,8 @@
   "Updating application record list": "Cập nhật danh sách hồ sơ ứng dụng",
   "Delete failed!": "Xóa không thành công!",
   "Delete successfull!": "Xóa thành công!",
+  "Delete the selected save(s). This cannot be undone.": "Xóa (các) bản lưu đã chọn. Không thể hoàn tác thao tác này.",
+  "The save data can't be recovered without a backup.": "Không thể khôi phục dữ liệu lưu nếu không có bản sao lưu.",
   "Archive": "Lưu trữ",
   "Archiving": "Đang lưu trữ",
   "Are you sure you want to archive ": "Bạn có muốn lưu trữ ",

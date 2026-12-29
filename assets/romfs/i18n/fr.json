@@ -867,6 +867,8 @@
   "Updating application record list": "Mise à jour de la liste d'enregistrement de l'application",
   "Delete failed!": "Échec de la suppression !",
   "Delete successfull!": "Suppression réussie !",
+  "Delete the selected save(s). This cannot be undone.": "Supprime la ou les sauvegardes sélectionnées. Cette action est irréversible.",
+  "The save data can't be recovered without a backup.": "Les données de sauvegarde ne peuvent pas être récupérées sans copie de sécurité.",
   "Archive": "Archiver",
   "Archiving": "Archivage",
   "Are you sure you want to archive ": "Êtes-vous sûr de vouloir archiver ",

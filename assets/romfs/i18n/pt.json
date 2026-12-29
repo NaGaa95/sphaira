@@ -865,6 +865,8 @@
   "Updating application record list": "Atualizando a lista de registros do software...",
   "Delete failed!": "Remoção falhou.",
   "Delete successfull!": "Remoção concluída.",
+  "Delete the selected save(s). This cannot be undone.": "Exclui os salvamentos selecionados. Isso não pode ser desfeito.",
+  "The save data can't be recovered without a backup.": "Os dados salvos não podem ser recuperados sem um backup.",
   "Archive": "Arquivar",
   "Archiving": "Arquivando...",
   "Are you sure you want to archive ": "Tem certeza de que quer arquivar ",

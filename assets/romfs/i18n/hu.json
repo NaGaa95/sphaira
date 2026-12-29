@@ -943,6 +943,8 @@
   "Updating application record list": "Alkalmazásrekord-lista frissítése",
   "Delete failed!": "A törlés nem sikerült!",
   "Delete successfull!": "Sikeres törlés!",
+  "Delete the selected save(s). This cannot be undone.": "Törli a kiválasztott mentéseket. Ez nem vonható vissza.",
+  "The save data can't be recovered without a backup.": "A mentés adatai biztonsági mentés nélkül nem állíthatók vissza.",
   "Archive": "Archiválás",
   "Archiving": "Archiválás",
   "Are you sure you want to archive ": "Biztosan archiválni szeretnéd: ",

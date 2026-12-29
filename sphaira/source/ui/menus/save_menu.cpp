@@ -735,9 +735,28 @@ void Menu::DisplayOptions() {
 
         if (m_entries[m_index].save_data_type != FsSaveDataType_System && m_entries[m_index].save_data_type != FsSaveDataType_SystemBcat) {
             options->Add<SidebarEntryCallback>("Delete"_i18n, [this](){
-                DeleteSave();
+                auto targets = GetSelectedEntries();
+                const auto single = targets.size() == 1;
+                auto message = "Are you sure you want to delete the selected entries?"_i18n;
+                if (single) {
+                    // the name isn't known if the game was deleted, so show the id too.
+                    auto& e = targets.front();
+                    LoadControlEntry(e);
+                    char id[32];
+                    std::snprintf(id, sizeof(id), " (%016lX)", e.application_id);
+                    message = i18n::Reorder("Are you sure you want to delete ", std::string{e.GetName()} + id) + "?";
+                }
+
+                App::Push<OptionBox>(
+                    message + "\n\n" + "The save data can't be recovered without a backup."_i18n,
+                    "Back"_i18n, "Delete"_i18n, 0, [this, targets](auto op_index){
+                        if (op_index && *op_index) {
+                            DeleteSaves(targets);
+                        }
+                    }, single ? targets.front().image : 0
+                );
             }, true,
-                "Delete the save data for the current title. This cannot be undone."_i18n
+                "Delete the selected save(s). This cannot be undone."_i18n
             );
         }
     }
@@ -871,40 +890,29 @@ void Menu::RestoreSave() {
     });
 }
 
-void Menu::DeleteSave() {
-    auto& e = m_entries[m_index];
-    LoadControlEntry(e);
+void Menu::DeleteSaves(const std::vector<Entry>& targets) {
+    App::Push<ProgressBox>(0, "Deleting"_i18n, "", [targets = targets](auto pbox) mutable -> Result {
+        for (size_t i = 0; i < targets.size(); i++) {
+            auto& e = targets[i];
 
-    char id_buf[32];
-    std::snprintf(id_buf, sizeof(id_buf), "%016lX", e.application_id ? e.application_id : e.system_save_data_id);
+            LoadControlEntry(e);
+            pbox->SetTitle(e.GetName());
+            pbox->UpdateTransfer(i + 1, targets.size());
+            R_TRY(fsDeleteSaveDataFileSystemBySaveDataSpaceId(static_cast<FsSaveDataSpaceId>(e.save_data_space_id), e.save_data_id));
+        }
 
-    std::string label = e.GetName();
-    if (!label.empty()) {
-        label += " (";
-        label += id_buf;
-        label += ")";
-    } else {
-        label = id_buf;
-    }
+        R_SUCCEED();
+    }, [this](Result rc){
+        App::PushErrorBox(rc, "Delete failed!"_i18n);
 
-    const auto save_data_space_id = (FsSaveDataSpaceId)e.save_data_space_id;
-    const auto save_data_id = e.save_data_id;
+        // some may be gone even if it failed.
+        ClearSelection();
+        m_dirty = true;
 
-    App::Push<OptionBox>(
-        "Are you sure you want to delete save data for " + label + "?",
-        "Back"_i18n, "Delete"_i18n, 0, [this, save_data_space_id, save_data_id](auto op_index){
-            if (op_index && *op_index) {
-                const auto rc = fsDeleteSaveDataFileSystemBySaveDataSpaceId(save_data_space_id, save_data_id);
-                if (R_FAILED(rc)) {
-                    App::PushErrorBox(rc, "Delete failed!"_i18n);
-                } else {
-                    App::Notify("Delete successful!"_i18n);
-                    SignalChange();
-                    m_dirty = true;
-                }
-            }
-        }, e.image
-    );
+        if (R_SUCCEEDED(rc)) {
+            App::Notify("Delete successfull!"_i18n);
+        }
+    });
 }
 
 Result Menu::BuildSavePath(const Entry& e, u32 flags, fs::FsPath& out) const {

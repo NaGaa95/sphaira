@@ -865,6 +865,8 @@
   "Updating application record list": "Anwendungseintragsliste wird aktualisiert",
   "Delete failed!": "Löschen fehlgeschlagen!",
   "Delete successfull!": "Löschen erfolgreich!",
+  "Delete the selected save(s). This cannot be undone.": "Löscht die ausgewählten Spielstände. Das kann nicht rückgängig gemacht werden.",
+  "The save data can't be recovered without a backup.": "Die Speicherdaten können ohne Sicherung nicht wiederhergestellt werden.",
   "Archive": "Archivieren",
   "Archiving": "Archivieren",
   "Are you sure you want to archive ": "Bist du sicher, dass du archivieren willst: ",

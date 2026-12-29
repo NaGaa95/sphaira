@@ -943,6 +943,8 @@
   "Updating application record list": "Updating application record list",
   "Delete failed!": "Delete failed!",
   "Delete successfull!": "Delete successful!",
+  "Delete the selected save(s). This cannot be undone.": "Delete the selected save(s). This cannot be undone.",
+  "The save data can't be recovered without a backup.": "The save data can't be recovered without a backup.",
   "Archive": "Archive",
   "Archiving": "Archiving",
   "Are you sure you want to archive ": "Are you sure you want to archive ",

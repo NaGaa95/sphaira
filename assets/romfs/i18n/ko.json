@@ -879,6 +879,8 @@
   "Updating application record list": "새로고침 중",
   "Delete failed!": "삭제 실패!",
   "Delete successfull!": "삭제 완료!",
+  "Delete the selected save(s). This cannot be undone.": "선택한 세이브를 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
+  "The save data can't be recovered without a backup.": "백업이 없으면 세이브 데이터를 복구할 수 없습니다.",
   "Archive": "아카이브",
   "Archiving": "아카이브 중",
   "Are you sure you want to archive ": "을(를) 아카이브하시겠습니까",

@@ -944,6 +944,8 @@
   "Updating application record list": "Uygulama kayıt listesi güncelleniyor",
   "Delete failed!": "Silme başarısız!",
   "Delete successfull!": "Silme başarılı!",
+  "Delete the selected save(s). This cannot be undone.": "Seçili kayıtları siler. Bu işlem geri alınamaz.",
+  "The save data can't be recovered without a backup.": "Kayıt verileri yedek olmadan kurtarılamaz.",
   "Archive": "Arşivle",
   "Archiving": "Arşivleniyor",
   "Are you sure you want to archive ": " arşivlenecek. Emin misiniz",

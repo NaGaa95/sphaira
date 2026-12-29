@@ -895,6 +895,8 @@
   "Updating application record list": "Aktualizowanie listy aplikacji",
   "Delete failed!": "Usuwanie nie powiodło się!",
   "Delete successfull!": "Usunięto!",
+  "Delete the selected save(s). This cannot be undone.": "Usuwa wybrane zapisy gry. Tej operacji nie można cofnąć.",
+  "The save data can't be recovered without a backup.": "Bez kopii zapasowej zapisu gry nie da się odzyskać.",
   "Archive": "Archiwizuj",
   "Archiving": "Archiwizowanie",
   "Are you sure you want to archive ": "Na pewno zarchiwizować ",

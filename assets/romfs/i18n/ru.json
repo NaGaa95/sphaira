@@ -869,6 +869,8 @@
   "Updating application record list": "Обновление списка записей приложений",
   "Delete failed!": "Ошибка удаления!",
   "Delete successfull!": "Удаление успешно!",
+  "Delete the selected save(s). This cannot be undone.": "Удаляет выбранные сохранения. Это действие нельзя отменить.",
+  "The save data can't be recovered without a backup.": "Без резервной копии данные сохранения нельзя восстановить.",
   "Archive": "Архивировать",
   "Archiving": "Архивирование",
   "Are you sure you want to archive ": "Вы уверены, что хотите архивировать ",

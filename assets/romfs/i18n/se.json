@@ -865,6 +865,8 @@
   "Updating application record list": "Uppdaterar applikationspostlista",
   "Delete failed!": "Det gick inte att ta bort!",
   "Delete successfull!": "Radera framgångsrikt!",
+  "Delete the selected save(s). This cannot be undone.": "Tar bort de valda sparfilerna. Detta kan inte ångras.",
+  "The save data can't be recovered without a backup.": "Spardata kan inte återställas utan en säkerhetskopia.",
   "Archive": "Arkivera",
   "Archiving": "Arkiverar",
   "Are you sure you want to archive ": "Är du säker på att du vill arkivera ",
