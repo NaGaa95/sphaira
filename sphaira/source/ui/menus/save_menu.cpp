@@ -732,6 +732,14 @@ void Menu::DisplayOptions() {
                 )
             );
         }
+
+        if (m_entries[m_index].save_data_type != FsSaveDataType_System && m_entries[m_index].save_data_type != FsSaveDataType_SystemBcat) {
+            options->Add<SidebarEntryCallback>("Delete"_i18n, [this](){
+                DeleteSave();
+            }, true,
+                "Delete the save data for the current title. This cannot be undone."_i18n
+            );
+        }
     }
 
     options->Add<SidebarEntryCallback>("Advanced"_i18n, [this](){
@@ -861,6 +869,42 @@ void Menu::RestoreSave() {
             }
         );
     });
+}
+
+void Menu::DeleteSave() {
+    auto& e = m_entries[m_index];
+    LoadControlEntry(e);
+
+    char id_buf[32];
+    std::snprintf(id_buf, sizeof(id_buf), "%016lX", e.application_id ? e.application_id : e.system_save_data_id);
+
+    std::string label = e.GetName();
+    if (!label.empty()) {
+        label += " (";
+        label += id_buf;
+        label += ")";
+    } else {
+        label = id_buf;
+    }
+
+    const auto save_data_space_id = (FsSaveDataSpaceId)e.save_data_space_id;
+    const auto save_data_id = e.save_data_id;
+
+    App::Push<OptionBox>(
+        "Are you sure you want to delete save data for " + label + "?",
+        "Back"_i18n, "Delete"_i18n, 0, [this, save_data_space_id, save_data_id](auto op_index){
+            if (op_index && *op_index) {
+                const auto rc = fsDeleteSaveDataFileSystemBySaveDataSpaceId(save_data_space_id, save_data_id);
+                if (R_FAILED(rc)) {
+                    App::PushErrorBox(rc, "Delete failed!"_i18n);
+                } else {
+                    App::Notify("Delete successful!"_i18n);
+                    SignalChange();
+                    m_dirty = true;
+                }
+            }
+        }, e.image
+    );
 }
 
 Result Menu::BuildSavePath(const Entry& e, u32 flags, fs::FsPath& out) const {

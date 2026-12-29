@@ -92,6 +92,7 @@ private:
 
     void BackupSaves(std::vector<std::reference_wrapper<Entry>>& entries, u32 flags);
     void RestoreSave();
+    void DeleteSave();
 
     Result BuildSavePath(const Entry& e, u32 flags, fs::FsPath& out) const;
     Result RestoreSaveInternal(ProgressBox* pbox, const Entry& e, const fs::FsPath& path);
