@@ -208,7 +208,11 @@ target_compile_definitions(sphaira PRIVATE
 
 # owo installs forwarders, which embed hbl. Switch 2 has neither.
 if (SWITCH2)
-    target_sources(sphaira PRIVATE source/owo_unsupported.cpp)
+    target_sources(sphaira PRIVATE
+        source/owo_unsupported.cpp
+        source/hen_reload.cpp
+        source/ui/hen_reload_box.cpp
+    )
 else()
     target_sources(sphaira PRIVATE source/owo.cpp)
 endif()
