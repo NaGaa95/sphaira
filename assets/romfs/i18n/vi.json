@@ -412,6 +412,11 @@
     "- System.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "Hiển thị các phân vùng NAND dưới dạng tệp để sao lưu. Chỉ có thể đọc.\n",
+    "Một bản sao lưu đầy đủ gồm BootPartition1Root.bin, BootPartition2Root.bin và UserDataRoot.bin.",
+    "UserDataRoot.bin lớn bằng toàn bộ NAND, hãy đảm bảo có đủ dung lượng."
+  ],
   "Show bis file systems": "Hiển thị hệ thống tập tin bis",
   "bis_fs_info": [
     "Hiển thị các hệ thống tệp bis sau:",

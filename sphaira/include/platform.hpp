@@ -38,8 +38,8 @@ inline constexpr bool SupportsThemezer = !IsSwitch2;
 // emummc and exosphère configs, and atmosphère's folders. svcCallSecureMonitor
 // ends the process on Switch 2.
 inline constexpr bool HasAtmosphere = !IsSwitch2;
-// the calibration and safe mode partitions and the raw nand, fs locks the raw
-// partitions on Switch 2.
+// the calibration and safe mode partitions as file systems. on Switch 2, fs has the
+// raw ones of the file systems that are in use locked, such as user and system.
 inline constexpr bool SupportsAllNandPartitions = !IsSwitch2;
 // the web applet only shows "This feature is not available" on Switch 2.
 inline constexpr bool SupportsWebApplet = !IsSwitch2;

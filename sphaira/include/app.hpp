@@ -408,6 +408,7 @@ public:
     option::OptionLong m_mtp_pid{"mtp", "pid", 0x201d}; // switch (hidden from ui)
     option::OptionBool m_mtp_allocate_file{"mtp", "allocate_file", true};
     option::OptionBool m_mtp_show_album{"mtp", "show_album", true};
+    option::OptionBool m_mtp_show_bis_storage{"mtp", "show_bis_storage", false};
     option::OptionBool m_mtp_show_content_sd{"mtp", "show_content_sd", false};
     option::OptionBool m_mtp_show_content_system{"mtp", "show_content_system", false};
     option::OptionBool m_mtp_show_content_user{"mtp", "show_content_user", false};

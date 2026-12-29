@@ -423,6 +423,11 @@
     "- BootConfigAndPackage2Part6.bin\n- CalibrationFile.bin",
     "- SafeMode.bin\n- User.bin\n- System.bin\n- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "NAND 파티션을 파일로 표시하여 백업할 수 있습니다. 읽기 전용입니다.\n",
+    "전체 백업은 BootPartition1Root.bin, BootPartition2Root.bin, UserDataRoot.bin입니다.",
+    "UserDataRoot.bin은 전체 NAND와 크기가 같으므로 공간이 충분한지 확인하세요."
+  ],
   "Show bis file systems": "BIS 파일 시스템",
   "bis_fs_info": [
     "다음 BIS 파일 시스템을 표시합니다:",

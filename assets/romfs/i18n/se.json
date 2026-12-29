@@ -412,6 +412,11 @@
     "- System.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "Visar NAND-partitionerna som filer, för att säkerhetskopiera dem. De kan bara läsas.\n",
+    "En fullständig säkerhetskopia består av BootPartition1Root.bin, BootPartition2Root.bin och UserDataRoot.bin.",
+    "UserDataRoot.bin är lika stor som hela NAND-minnet, se till att det finns tillräckligt med utrymme."
+  ],
   "Show bis file systems": "Visa bis filsystem",
   "bis_fs_info": [
     "Visar följande bis-filsystem:",

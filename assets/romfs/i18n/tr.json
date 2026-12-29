@@ -412,6 +412,11 @@
     "- System.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "NAND bölümlerini yedeklenebilmeleri için dosya olarak gösterir. Yalnızca okunabilirler.\n",
+    "Tam bir yedek BootPartition1Root.bin, BootPartition2Root.bin ve UserDataRoot.bin dosyalarından oluşur.",
+    "UserDataRoot.bin tüm NAND kadar büyüktür, yeterli alan olduğundan emin olun."
+  ],
   "Show bis file systems": "bis dosya sistemlerini göster",
   "bis_fs_info": [
     "Aşağıdaki bis dosya sistemlerini gösterir:",

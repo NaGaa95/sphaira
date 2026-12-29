@@ -412,6 +412,11 @@
     "- System.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "A NAND-partíciókat fájlokként jeleníti meg, hogy biztonsági mentést készíthess róluk. Csak olvashatók.\n",
+    "A teljes mentés a BootPartition1Root.bin, a BootPartition2Root.bin és a UserDataRoot.bin fájlból áll.",
+    "A UserDataRoot.bin akkora, mint a teljes NAND, ezért győződj meg róla, hogy van elég hely."
+  ],
   "Show bis file systems": "BIS-fájlrendszerek megjelenítése",
   "bis_fs_info": [
     "Megjeleníti a következő bis fájlrendszereket:",

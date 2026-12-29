@@ -402,6 +402,11 @@
     "- System.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "将 NAND 分区显示为文件，以便进行备份。只能读取。\n",
+    "完整备份包括 BootPartition1Root.bin、BootPartition2Root.bin 和 UserDataRoot.bin。",
+    "UserDataRoot.bin 与整个 NAND 一样大，请确保有足够的空间。"
+  ],
   "Show bis file systems": "显示 bis 文件系统",
   "bis_fs_info": [
     "显示以下bis文件系统:",

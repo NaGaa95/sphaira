@@ -8,6 +8,7 @@
 #include "ui/menus/homebrew.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <haze.h>
 #include <limits>
@@ -863,6 +864,217 @@ struct FsDevNullProxy final : FsProxyVfs {
     }
 };
 
+// the partitions of the nand as files, to make a backup of them. they can only be
+// read, and those that the system has locked are left out.
+struct FsBisProxy final : FsProxyBase {
+    struct Partition {
+        const char* name;
+        FsBisPartitionId id;
+        s64 size{};
+    };
+
+    struct File {
+        FsStorage storage;
+        s64 size;
+    };
+
+    struct Dir {
+        size_t pos;
+    };
+
+    FsBisProxy(const char* name, const char* display_name) : FsProxyBase{name, display_name} {
+        static constexpr Partition PARTITIONS[]{
+            { "BootPartition1Root.bin", FsBisPartitionId_BootPartition1Root },
+            { "BootPartition2Root.bin", FsBisPartitionId_BootPartition2Root },
+            { "UserDataRoot.bin", FsBisPartitionId_UserDataRoot },
+            { "BootConfigAndPackage2Part1.bin", FsBisPartitionId_BootConfigAndPackage2Part1 },
+            { "BootConfigAndPackage2Part2.bin", FsBisPartitionId_BootConfigAndPackage2Part2 },
+            { "BootConfigAndPackage2Part3.bin", FsBisPartitionId_BootConfigAndPackage2Part3 },
+            { "BootConfigAndPackage2Part4.bin", FsBisPartitionId_BootConfigAndPackage2Part4 },
+            { "BootConfigAndPackage2Part5.bin", FsBisPartitionId_BootConfigAndPackage2Part5 },
+            { "BootConfigAndPackage2Part6.bin", FsBisPartitionId_BootConfigAndPackage2Part6 },
+#if defined(__SWITCH2__)
+            // reading all of it is a fatal with atmosphère.
+            { "CalibrationBinary.bin", FsBisPartitionId_CalibrationBinary },
+#endif
+            { "CalibrationFile.bin", FsBisPartitionId_CalibrationFile },
+            { "SafeMode.bin", FsBisPartitionId_SafeMode },
+            { "User.bin", FsBisPartitionId_User },
+            { "System.bin", FsBisPartitionId_System },
+            { "SystemProperEncryption.bin", FsBisPartitionId_SystemProperEncryption },
+            { "SystemProperPartition.bin", FsBisPartitionId_SystemProperPartition },
+            { "SignedSystemPartitionOnSafeMode.bin", FsBisPartitionId_SignedSystemPartitionOnSafeMode },
+            { "DeviceTreeBlob.bin", FsBisPartitionId_DeviceTreeBlob },
+            { "System0.bin", FsBisPartitionId_System0 },
+        };
+
+        for (auto e : PARTITIONS) {
+            FsStorage storage;
+            if (const auto rc = fsOpenBisStorage(&storage, e.id); R_FAILED(rc)) {
+                log_write("[MTP] %s is not available: 0x%X\n", e.name, rc);
+                continue;
+            }
+            ON_SCOPE_EXIT(fsStorageClose(&storage));
+
+            if (R_SUCCEEDED(fsStorageGetSize(&storage, &e.size))) {
+                m_partitions.emplace_back(e);
+            }
+        }
+    }
+
+    bool IsReadOnly() override {
+        return true;
+    }
+
+    // of these three, the others are a part of the last one.
+    Result GetTotalSpace(const char *path, s64 *out) override {
+        *out = 0;
+        for (const auto& e : m_partitions) {
+            if (e.id == FsBisPartitionId_BootPartition1Root || e.id == FsBisPartitionId_BootPartition2Root || e.id == FsBisPartitionId_UserDataRoot) {
+                *out += e.size;
+            }
+        }
+        R_SUCCEED();
+    }
+
+    Result GetFreeSpace(const char *path, s64 *out) override {
+        *out = 0;
+        R_SUCCEED();
+    }
+
+    Result GetEntryType(const char *path, haze::FileAttrType *out_entry_type) override {
+        haze::FileAttr attributes;
+        R_TRY(GetEntryAttributes(path, &attributes));
+        *out_entry_type = attributes.type;
+        R_SUCCEED();
+    }
+
+    Result GetEntryAttributes(const char *path, haze::FileAttr *out) override {
+        out->flag = haze::FileAttrFlag_READ_ONLY;
+        if (IsRoot(path)) {
+            out->type = haze::FileAttrType_DIR;
+            R_SUCCEED();
+        }
+
+        const auto partition = Find(path);
+        R_UNLESS(partition, FsError_PathNotFound);
+        out->type = haze::FileAttrType_FILE;
+        out->size = partition->size;
+        R_SUCCEED();
+    }
+
+    Result OpenFile(const char *path, haze::FileOpenMode mode, haze::File *out_file) override {
+        R_UNLESS(mode == haze::FileOpenMode_READ, FsError_NotImplemented);
+        const auto partition = Find(path);
+        R_UNLESS(partition, FsError_PathNotFound);
+
+        FsStorage storage;
+        R_TRY(fsOpenBisStorage(&storage, partition->id));
+        out_file->impl = new File{storage, partition->size};
+        R_SUCCEED();
+    }
+
+    Result GetFileSize(haze::File *file, s64 *out_size) override {
+        *out_size = static_cast<File*>(file->impl)->size;
+        R_SUCCEED();
+    }
+
+    Result ReadFile(haze::File *file, s64 off, void *buf, u64 read_size, u64 *out_bytes_read) override {
+        auto f = static_cast<File*>(file->impl);
+        *out_bytes_read = 0;
+        R_UNLESS(off >= 0, FsError_NotImplemented);
+        const auto end = std::min<s64>(off + read_size, f->size);
+
+        // only whole blocks can be read.
+        while (off < end) {
+            const auto dst = static_cast<u8*>(buf) + *out_bytes_read;
+            const auto skip = off % BlockSize;
+            s64 size = end - off;
+            if (!skip && size >= BlockSize) {
+                size -= size % BlockSize;
+                R_TRY(fsStorageRead(&f->storage, off, dst, size));
+            } else {
+                const auto block = off - skip;
+                const auto block_size = std::min<s64>(BlockSize, f->size - block);
+                R_TRY(fsStorageRead(&f->storage, block, m_block.data(), block_size));
+                size = std::min(size, block_size - skip);
+                std::memcpy(dst, m_block.data() + skip, size);
+            }
+            off += size;
+            *out_bytes_read += size;
+        }
+        R_SUCCEED();
+    }
+
+    void CloseFile(haze::File *file) override {
+        auto f = static_cast<File*>(file->impl);
+        if (f) {
+            fsStorageClose(&f->storage);
+            delete f;
+            file->impl = nullptr;
+        }
+    }
+
+    Result OpenDirectory(const char *path, haze::Dir *out_dir) override {
+        R_UNLESS(IsRoot(path), FsError_PathNotFound);
+        out_dir->impl = new Dir{};
+        R_SUCCEED();
+    }
+
+    Result ReadDirectory(haze::Dir *d, s64 *out_total_entries, size_t max_entries, haze::DirEntry *buf) override {
+        auto dir = static_cast<Dir*>(d->impl);
+        const auto count = std::min(max_entries, m_partitions.size() - dir->pos);
+        for (size_t i = 0; i < count; i++) {
+            std::snprintf(buf[i].name, sizeof(buf[i].name), "%s", m_partitions[dir->pos + i].name);
+            buf[i].has_type = true;
+            buf[i].type = haze::FileAttrType_FILE;
+        }
+        dir->pos += count;
+        *out_total_entries = count;
+        R_SUCCEED();
+    }
+
+    Result GetDirectoryEntryCount(haze::Dir *d, s64 *out_count) override {
+        *out_count = m_partitions.size();
+        R_SUCCEED();
+    }
+
+    void CloseDirectory(haze::Dir *d) override {
+        delete static_cast<Dir*>(d->impl);
+        d->impl = nullptr;
+    }
+
+    // nothing of this gets here, as it is read only.
+    Result CreateFile(const char* path, s64 size) override { R_THROW(FsError_NotImplemented); }
+    Result DeleteFile(const char* path) override { R_THROW(FsError_NotImplemented); }
+    Result RenameFile(const char *old_path, const char *new_path) override { R_THROW(FsError_NotImplemented); }
+    Result SetFileSize(haze::File *file, s64 size) override { R_THROW(FsError_NotImplemented); }
+    Result WriteFile(haze::File *file, s64 off, const void *buf, u64 write_size) override { R_THROW(FsError_NotImplemented); }
+    Result CreateDirectory(const char* path) override { R_THROW(FsError_NotImplemented); }
+    Result DeleteDirectoryRecursively(const char* path) override { R_THROW(FsError_NotImplemented); }
+    Result RenameDirectory(const char *old_path, const char *new_path) override { R_THROW(FsError_NotImplemented); }
+
+private:
+    auto IsRoot(const char* path) const -> bool {
+        return !FixPath("", path).s[1];
+    }
+
+    auto Find(const char* path) const -> const Partition* {
+        const auto fixed = FixPath("", path);
+        const auto it = std::ranges::find_if(m_partitions, [&fixed](const auto& e) {
+            return !strcasecmp(e.name, fixed.s + 1);
+        });
+        return it == m_partitions.end() ? nullptr : std::addressof(*it);
+    }
+
+private:
+    static constexpr s64 BlockSize = 0x4000;
+
+    std::vector<Partition> m_partitions{};
+    // libhaze reads from one thread at a time.
+    std::array<u8, BlockSize> m_block{};
+};
+
 struct FsInstallProxy final : FsProxyVfs {
     using FsProxyVfs::FsProxyVfs;
 
@@ -1112,6 +1324,10 @@ bool Init() {
 
     if (App::GetApp()->m_mtp_show_album.Get()) {
         g_fs_entries.emplace_back(std::make_shared<FsProxy>(std::make_unique<fs::FsNativeImage>(FsImageDirectoryId_Sd), "Album", "Album (Image SD)"));
+    }
+
+    if (App::GetApp()->m_mtp_show_bis_storage.Get()) {
+        g_fs_entries.emplace_back(std::make_shared<FsBisProxy>("NAND", "NAND"));
     }
 
     if (App::GetApp()->m_mtp_show_content_sd.Get()) {

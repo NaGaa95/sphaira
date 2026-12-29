@@ -640,7 +640,7 @@ bool Init() {
     if (platform::HasAtmosphere && app->m_ftp_show_ams_contents.Get()) {
         g_ftpsrv_mount_flags |= VfsNxMountFlag_AMS_CONTENTS;
     }
-    if (platform::SupportsAllNandPartitions && app->m_ftp_show_bis_storage.Get()) {
+    if (app->m_ftp_show_bis_storage.Get()) {
         g_ftpsrv_mount_flags |= VfsNxMountFlag_BIS_STORAGE;
     }
     if (app->m_ftp_show_bis_fs.Get()) {

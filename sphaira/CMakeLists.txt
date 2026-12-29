@@ -454,7 +454,7 @@ if (ENABLE_LIBUSBDVD)
 endif()
 
 if (ENABLE_FTPSRV)
-    # Switch 2 only mounts the user and system bis partitions.
+    # Switch 2 only has the file systems of the user and system bis partitions.
     set(ftpsrv_switch2_patch)
     if (SWITCH2)
         set(ftpsrv_switch2_patch COMMAND ${CMAKE_COMMAND}
@@ -471,6 +471,10 @@ if (ENABLE_FTPSRV)
         PATCH_COMMAND ${CMAKE_COMMAND}
             -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
             -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/ftpsrv-upload-callback.patch
+            -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
+        COMMAND ${CMAKE_COMMAND}
+            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+            -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/ftpsrv-bis-storage.patch
             -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake
         ${ftpsrv_switch2_patch}
     )

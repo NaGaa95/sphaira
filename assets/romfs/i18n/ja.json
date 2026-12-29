@@ -407,6 +407,11 @@
     "- BootConfigAndPackage2Part6.bin\n- CalibrationFile.bin",
     "- SafeMode.bin\n- User.bin\n- System.bin\n- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "NANDのパーティションをファイルとして表示し、バックアップを作成できます。読み取り専用です。\n",
+    "完全なバックアップには、BootPartition1Root.bin、BootPartition2Root.bin、UserDataRoot.binが必要です。",
+    "UserDataRoot.binはNAND全体と同じサイズです。十分な空き容量があることを確認してください。"
+  ],
   "Show bis file systems": "BISファイルシステム",
   "bis_fs_info": [
     "以下のBISファイルシステムを表示します:",

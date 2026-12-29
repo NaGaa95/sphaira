@@ -412,6 +412,11 @@
     "- Systeem.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "Toont de NAND-partities als bestanden, om er een back-up van te maken. Ze kunnen alleen gelezen worden.\n",
+    "Een volledige back-up bestaat uit BootPartition1Root.bin, BootPartition2Root.bin en UserDataRoot.bin.",
+    "UserDataRoot.bin is even groot als de hele NAND, zorg dat er genoeg ruimte is."
+  ],
   "Show bis file systems": "Toon bis-bestandssystemen",
   "bis_fs_info": [
     "Toont de volgende bis-bestandssystemen:",

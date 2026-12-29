@@ -413,6 +413,11 @@
     "- Sistema.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "Muestra las particiones de la NAND como archivos, para hacer una copia de seguridad. Solo se pueden leer.\n",
+    "Una copia completa consta de BootPartition1Root.bin, BootPartition2Root.bin y UserDataRoot.bin.",
+    "UserDataRoot.bin ocupa lo mismo que toda la NAND, asegúrate de tener espacio suficiente."
+  ],
   "Show bis file systems": "Mostrar sistemas de archivos BIS",
   "bis_fs_info": [
     "Muestra los siguientes sistemas BIS:",

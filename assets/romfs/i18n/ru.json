@@ -413,6 +413,11 @@
     "- System.bin",
     "- SystemProperEncryption.bin"
   ],
+  "nand_backup_info": [
+    "Показывает разделы NAND в виде файлов, чтобы сделать их резервную копию. Доступны только для чтения.\n",
+    "Полная резервная копия — это BootPartition1Root.bin, BootPartition2Root.bin и UserDataRoot.bin.",
+    "UserDataRoot.bin занимает столько же, сколько вся NAND, убедитесь, что места достаточно."
+  ],
   "Show bis file systems": "Показать файловые системы bis",
   "bis_fs_info": [
     "Показывает следующие файловые системы bis:",

@@ -1,0 +1,61 @@
+diff --git a/src/platform/nx/vfs/vfs_nx_storage.c b/src/platform/nx/vfs/vfs_nx_storage.c
+index c503c53..4e992b0 100644
+--- a/src/platform/nx/vfs/vfs_nx_storage.c
++++ b/src/platform/nx/vfs/vfs_nx_storage.c
+@@ -7,6 +7,9 @@
+ 
+ #define min(x, y) ((x) < (y) ? (x) : (y))
+ 
++// partitions are only read in whole blocks.
++#define BLOCK_SIZE 0x4000
++
+ struct StorageCacheEntry {
+     FsStorage s;
+     FsBisPartitionId id;
+@@ -30,7 +33,9 @@ static const struct MountEntry BIS_NAMES[] = {
+     { "BootConfigAndPackage2Part6.bin", FsBisPartitionId_BootConfigAndPackage2Part6 },
+     // this causes a fatal part way through the transfer.
+     // i assume this is due to cal being protected by ams?
+-    // { "CalibrationBinary.bin", FsBisPartitionId_CalibrationBinary },
++#if defined(__SWITCH2__)
++    { "CalibrationBinary.bin", FsBisPartitionId_CalibrationBinary },
++#endif
+     { "CalibrationFile.bin", FsBisPartitionId_CalibrationFile },
+     { "SafeMode.bin", FsBisPartitionId_SafeMode },
+     { "User.bin", FsBisPartitionId_User },
+@@ -269,11 +274,32 @@ int vfs_storage_internal_open(FsStorage* s, struct VfsStorageFile* f, const char
+ }
+ 
+ int vfs_storage_internal_read(struct VfsStorageFile* f, void* buf, size_t size) {
+-    size = min(size, f->size - f->off);
++    if (f->off < 0 || f->off >= f->size) {
++        return 0;
++    }
++    size = min(size, (size_t)(f->size - f->off));
+ 
++    // a transfer goes on from any byte: where the client resumes it, or after as
++    // much as the socket took of what was read.
+     Result rc;
+-    if (R_FAILED(rc = fsStorageRead(&f->s, f->off, buf, size))) {
+-        return -1;
++    const size_t skip = f->off % BLOCK_SIZE;
++    if (skip || size < BLOCK_SIZE) {
++        static u8 block[BLOCK_SIZE];
++        const s64 off = f->off - skip;
++        const size_t block_size = min((size_t)BLOCK_SIZE, (size_t)(f->size - off));
++        if (R_FAILED(rc = fsStorageRead(&f->s, off, block, block_size))) {
++            vfs_fs_set_errno(rc);
++            return -1;
++        }
++
++        size = min(size, block_size - skip);
++        memcpy(buf, block + skip, size);
++    } else {
++        size -= size % BLOCK_SIZE;
++        if (R_FAILED(rc = fsStorageRead(&f->s, f->off, buf, size))) {
++            vfs_fs_set_errno(rc);
++            return -1;
++        }
+     }
+ 
+     f->off += size;

@@ -661,6 +661,15 @@ void LoadThemeInternal(ThemeMeta meta, ThemeData& theme_data, int inherit_level 
     }
 }
 
+// shown with the options that share the raw partitions.
+auto GetNandBackupInfo() -> std::string {
+    return i18n::get("nand_backup_info",
+        "Shows the NAND partitions as files, to make a backup of them. They can only be read.\n\n"
+        "A full backup is BootPartition1Root.bin, BootPartition2Root.bin and UserDataRoot.bin.\n"
+        "UserDataRoot.bin is as large as the whole NAND, make sure that there is enough space for it."
+    );
+}
+
 void nxlink_callback(const NxlinkCallbackData *data) {
     App::NotifyFlashLed();
     evman::push(*data, false);
@@ -2241,6 +2250,7 @@ App::App(const char* argv0) {
             else if (app->m_mtp_pid.LoadFrom(Key, Value)) {}
             else if (app->m_mtp_allocate_file.LoadFrom(Key, Value)) {}
             else if (app->m_mtp_show_album.LoadFrom(Key, Value)) {}
+            else if (app->m_mtp_show_bis_storage.LoadFrom(Key, Value)) {}
             else if (app->m_mtp_show_content_sd.LoadFrom(Key, Value)) {}
             else if (app->m_mtp_show_content_system.LoadFrom(Key, Value)) {}
             else if (app->m_mtp_show_content_user.LoadFrom(Key, Value)) {}
@@ -3159,7 +3169,12 @@ void App::DisplayFtpOptions(bool left_side) {
         );
     }
 
-    if (platform::SupportsAllNandPartitions) {
+    // some of them are locked on Switch 2, those are not listed.
+    if (platform::IsSwitch2) {
+        options->Add<ui::SidebarEntryBool>(
+            "Show bis storage"_i18n, App::GetApp()->m_ftp_show_bis_storage, GetNandBackupInfo()
+        );
+    } else {
         options->Add<ui::SidebarEntryBool>(
             "Show bis storage"_i18n, App::GetApp()->m_ftp_show_bis_storage,
             i18n::get("bis_contents_info",
@@ -3180,7 +3195,9 @@ void App::DisplayFtpOptions(bool left_side) {
                 "- SystemProperEncryption.bin"
             )
         );
+    }
 
+    if (platform::SupportsAllNandPartitions) {
         options->Add<ui::SidebarEntryBool>(
             "Show bis file systems"_i18n, App::GetApp()->m_ftp_show_bis_fs,
             i18n::get("bis_fs_info",
@@ -3297,6 +3314,10 @@ void App::DisplayMtpOptions(bool left_side) {
     options->Add<ui::SidebarEntryBool>(
         "Show album"_i18n, App::GetApp()->m_mtp_show_album,
         "Shows the microSD card album folder."_i18n
+    );
+
+    options->Add<ui::SidebarEntryBool>(
+        "Show bis storage"_i18n, App::GetApp()->m_mtp_show_bis_storage, GetNandBackupInfo()
     );
 
     options->Add<ui::SidebarEntryBool>(
