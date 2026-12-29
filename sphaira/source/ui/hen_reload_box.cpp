@@ -29,17 +29,22 @@ HenReloadBox::HenReloadBox() {
     m_pos.h = BOX_HEIGHT;
     m_pos.x = (SCREEN_WIDTH / 2.f) - (m_pos.w / 2.f);
     m_pos.y = (SCREEN_HEIGHT / 2.f) - (m_pos.h / 2.f);
-    SetupConfirmActions();
+    SetupConfirm();
 }
 
-void HenReloadBox::SetupConfirmActions() {
-    RemoveActions();
+void HenReloadBox::SetupConfirm() {
+    const Vec4 left{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w / 2.f, BUTTON_HEIGHT};
+    const Vec4 right{left.x + left.w, left.y, left.w, left.h};
+    m_entries.emplace_back("Reload kaiHEN"_i18n, left);
+    m_entries.emplace_back("Cancel"_i18n, right);
+    SetIndex(0);
+
     SetActions(
         std::make_pair(Button::LEFT, Action{[this](){
-            m_confirm_cancel = false;
+            SetIndex(0);
         }}),
         std::make_pair(Button::RIGHT, Action{[this](){
-            m_confirm_cancel = true;
+            SetIndex(1);
         }}),
         std::make_pair(Button::A, Action{[this](){
             HandleConfirm();
@@ -50,9 +55,13 @@ void HenReloadBox::SetupConfirmActions() {
     );
 }
 
-void HenReloadBox::SetupResultActions(bool exit_home) {
-    RemoveActions();
+void HenReloadBox::SetupResult(bool exit_home) {
+    m_stage = Stage::Result;
     m_result_exit_home = exit_home;
+    m_entries.emplace_back(exit_home ? "Close to HOME Menu"_i18n : "OK"_i18n,
+        Vec4{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w, BUTTON_HEIGHT});
+    SetIndex(0);
+
     SetAction(Button::A, Action{[this](){
         HandleResultConfirm();
     }});
@@ -63,17 +72,24 @@ void HenReloadBox::SetupResultActions(bool exit_home) {
     }
 }
 
+void HenReloadBox::SetIndex(s64 index) {
+    m_index = index;
+    for (s64 i = 0; i < std::ssize(m_entries); i++) {
+        m_entries[i].Selected(i == index);
+    }
+}
+
 void HenReloadBox::HandleConfirm() {
-    if (m_confirm_cancel) {
+    if (m_index) {
         SetPop();
         return;
     }
     m_stage = Stage::Busy;
+    m_entries.clear();
     RemoveActions();
     hen_reload::Start();
     if (const auto view = hen_reload::GetView(); view.phase == hen_reload::Phase::Result) {
-        m_stage = Stage::Result;
-        SetupResultActions(view.exit_home);
+        SetupResult(view.exit_home);
     }
 }
 
@@ -93,108 +109,77 @@ auto HenReloadBox::Update(Controller* controller, TouchInfo* touch) -> void {
         hen_reload::Poll();
         const auto view = hen_reload::GetView();
         if (view.phase == hen_reload::Phase::Result) {
-            m_stage = Stage::Result;
-            SetupResultActions(view.exit_home);
+            SetupResult(view.exit_home);
         }
         return;
     }
 
-    if (!touch->is_clicked) {
-        return;
-    }
-
-    if (m_stage == Stage::Confirm) {
-        Vec4 left_btn{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w / 2.f, BUTTON_HEIGHT};
-        Vec4 right_btn{left_btn.x + left_btn.w, left_btn.y, left_btn.w, BUTTON_HEIGHT};
-        if (touch->in_range(left_btn)) {
-            m_confirm_cancel = false;
-            HandleConfirm();
-        } else if (touch->in_range(right_btn)) {
-            m_confirm_cancel = true;
-            HandleConfirm();
-        }
-    } else if (m_stage == Stage::Result) {
-        Vec4 btn{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w, BUTTON_HEIGHT};
-        if (touch->in_range(btn)) {
-            HandleResultConfirm();
+    if (touch->is_clicked) {
+        for (s64 i = 0; i < std::ssize(m_entries); i++) {
+            if (touch->in_range(m_entries[i].GetPos())) {
+                SetIndex(i);
+                FireAction(Button::A);
+                break;
+            }
         }
     }
 }
 
+// laid out as OptionBox, and as ProgressBox while it is busy.
 auto HenReloadBox::Draw(NVGcontext* vg, Theme* theme) -> void {
     const auto view = hen_reload::GetView();
+    const auto confirm = m_stage == Stage::Confirm;
+    const auto busy = m_stage == Stage::Busy;
+    const auto failed = m_stage == Stage::Result && !view.good;
+
+    const auto title = confirm ? "Reload kaiHEN"_i18n : view.title;
+    const auto body = confirm ? GetInfo() : view.text;
+
+    constexpr float padding = 30.f;
+    const auto center_x = m_pos.x + m_pos.w / 2.f;
+    const auto text_x = m_pos.x + padding;
+    const auto text_w = m_pos.w - padding * 2.f;
 
     gfx::dimBackground(vg);
     gfx::drawRect(vg, m_pos, theme->GetColour(ThemeEntryID_POPUP), 5.f);
 
-    if (m_stage == Stage::Result) {
-        const auto accent = view.good
-            ? theme->GetColour(ThemeEntryID_PROGRESSBAR)
-            : theme->GetColour(ThemeEntryID_ERROR);
-        gfx::drawRect(vg, m_pos.x, m_pos.y, m_pos.w, 4.f, accent);
-    }
-
-    const float pad = 34.f;
-    const float text_x = m_pos.x + pad;
-    const float text_w = m_pos.w - pad * 2.f;
-
-    const auto title = (m_stage == Stage::Confirm) ? "Reload kaiHEN"_i18n : view.title;
-    const auto body = (m_stage == Stage::Confirm) ? GetInfo() : view.text;
-
+    // only the text is clipped, the cursor is drawn around its button.
     nvgSave(vg);
-    nvgIntersectScissor(vg, m_pos.x, m_pos.y, m_pos.w, m_pos.h);
+    nvgIntersectScissor(vg, m_pos.x, m_pos.y, m_pos.w, busy ? m_pos.h : CONTENT_HEIGHT - 2.f);
 
-    gfx::drawText(vg, text_x, m_pos.y + 42.f, 26.f, theme->GetColour(ThemeEntryID_TEXT), title.c_str(),
-                  NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    gfx::drawText(vg, center_x, m_pos.y + 28.f, 26.f,
+        theme->GetColour(failed ? ThemeEntryID_ERROR : ThemeEntryID_TEXT), title.c_str(),
+        NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
     nvgTextLineHeight(vg, 1.35f);
-    gfx::drawTextBox(vg, text_x, m_pos.y + 88.f, 20.f, text_w,
-                     theme->GetColour(ThemeEntryID_TEXT_INFO), body.c_str(),
-                     NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+    gfx::drawTextBox(vg, text_x, m_pos.y + (busy ? 120.f : 78.f), 20.f, text_w,
+        theme->GetColour(ThemeEntryID_TEXT), body.c_str(),
+        (busy ? NVG_ALIGN_CENTER : NVG_ALIGN_LEFT) | NVG_ALIGN_TOP);
 
-    if (m_stage == Stage::Confirm) {
-        gfx::drawRect(vg, m_pos.x, m_pos.y + CONTENT_HEIGHT - 2.f, m_pos.w, 2.f,
-                      theme->GetColour(ThemeEntryID_LINE_SEPARATOR));
-
-        const Vec4 left_btn{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w / 2.f, BUTTON_HEIGHT};
-        const Vec4 right_btn{left_btn.x + left_btn.w, left_btn.y, left_btn.w, BUTTON_HEIGHT};
-        const std::string labels[2] = { "Reload kaiHEN"_i18n, "Cancel"_i18n };
-        const Vec4 btns[2] = { left_btn, right_btn };
-        for (int i = 0; i < 2; i++) {
-            const bool sel = (i == 1) == m_confirm_cancel;
-            if (sel) {
-                gfx::drawRectOutline(vg, theme, 4.f, btns[i]);
-            }
-            gfx::drawText(vg, btns[i].x + btns[i].w / 2.f, btns[i].y + btns[i].h / 2.f, 26.f,
-                          theme->GetColour(sel ? ThemeEntryID_TEXT_SELECTED : ThemeEntryID_TEXT),
-                          labels[i].c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        }
-    } else if (m_stage == Stage::Busy) {
-        const Vec4 bar{text_x, m_pos.y + m_pos.h - 92.f, text_w, 16.f};
-        gfx::drawRect(vg, bar, theme->GetColour(ThemeEntryID_PROGRESSBAR_BACKGROUND), 6.f);
+    if (busy) {
+        constexpr float bar_w = 540.f;
+        const Vec4 bar{center_x - bar_w / 2.f, m_pos.y + m_pos.h - 125.f, bar_w, 12.f};
+        gfx::drawRect(vg, bar, theme->GetColour(ThemeEntryID_PROGRESSBAR_BACKGROUND), 5.f);
         if (view.fraction > 0.f) {
-            const float f = std::clamp(view.fraction, 0.f, 1.f);
-            gfx::drawRect(vg, bar.x, bar.y, bar.w * f, bar.h,
-                          theme->GetColour(ThemeEntryID_PROGRESSBAR), 6.f);
+            gfx::drawRect(vg, bar.x, bar.y, bar.w * std::min(view.fraction, 1.f), bar.h,
+                theme->GetColour(ThemeEntryID_PROGRESSBAR), 5.f);
         }
         if (view.locked) {
-            gfx::drawText(vg, m_pos.x + m_pos.w / 2.f, m_pos.y + m_pos.h - 36.f, 18.f,
-                          theme->GetColour(ThemeEntryID_TEXT_INFO),
-                          "Do not turn off the console. The HOME button is locked."_i18n.c_str(),
-                          NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            gfx::drawTextBox(vg, text_x, bar.y + bar.h + 30.f, 18.f, text_w,
+                theme->GetColour(ThemeEntryID_TEXT_INFO),
+                "Do not turn off the console. The HOME button is locked."_i18n.c_str(),
+                NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
         }
-    } else if (m_stage == Stage::Result) {
-        gfx::drawRect(vg, m_pos.x, m_pos.y + CONTENT_HEIGHT - 2.f, m_pos.w, 2.f,
-                      theme->GetColour(ThemeEntryID_LINE_SEPARATOR));
-
-        const Vec4 btn{m_pos.x, m_pos.y + CONTENT_HEIGHT, m_pos.w, BUTTON_HEIGHT};
-        gfx::drawRectOutline(vg, theme, 4.f, btn);
-        const auto label = m_result_exit_home ? "Close to HOME Menu"_i18n : "OK"_i18n;
-        gfx::drawText(vg, btn.x + btn.w / 2.f, btn.y + btn.h / 2.f, 26.f,
-                      theme->GetColour(ThemeEntryID_TEXT_SELECTED), label.c_str(),
-                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     }
 
     nvgRestore(vg);
+
+    if (!busy) {
+        gfx::drawRect(vg, m_pos.x, m_pos.y + CONTENT_HEIGHT - 2.f, m_pos.w, 2.f,
+            theme->GetColour(ThemeEntryID_LINE_SEPARATOR));
+        for (auto& entry : m_entries) {
+            entry.Draw(vg, theme);
+        }
+    }
 }
 
 } // namespace sphaira::ui

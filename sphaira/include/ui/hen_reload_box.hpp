@@ -1,7 +1,8 @@
 #pragma once
 
-#include "ui/widget.hpp"
+#include "ui/option_box.hpp"
 #include <string>
+#include <vector>
 
 namespace sphaira::ui {
 
@@ -22,13 +23,15 @@ private:
         Result,
     };
 
-    void SetupConfirmActions();
-    void SetupResultActions(bool exit_home);
+    void SetupConfirm();
+    void SetupResult(bool exit_home);
+    void SetIndex(s64 index);
     void HandleConfirm();
     void HandleResultConfirm();
 
     Stage m_stage{Stage::Confirm};
-    bool m_confirm_cancel{};
+    std::vector<OptionBoxEntry> m_entries{};
+    s64 m_index{};
     bool m_result_exit_home{};
 };
 
