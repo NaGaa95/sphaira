@@ -241,6 +241,14 @@
   "Data (RomFS)": "Данные (RomFS)",
   "Programs (ExeFS)": "Программы (ExeFS)",
   "Failed to open the files of the game": "Не удалось открыть файлы игры",
+  "Reset launch version": "Сбросить версию запуска",
+  "launch_version_info": [
+    "Позволяет запустить старую версию игры, когда консоль сначала требует обновление.",
+    "",
+    "После выхода в интернет консоль может потребовать его снова."
+  ],
+  "Failed to reset the launch version": "Не удалось сбросить версию запуска",
+  "Launch version reset": "Версия запуска сброшена",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys от Switch 1 открывают только игры для Switch 1.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Нужен prod.keys от Switch 1 в папке switch, полученный с помощью Lockpick_RCM.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Некоторые игры открываются только изнутри. Удерживайте R на этой игре, чтобы открыть Sphaira, и попробуйте ещё раз.",

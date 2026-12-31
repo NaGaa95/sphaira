@@ -240,6 +240,14 @@
   "Data (RomFS)": "Adatok (RomFS)",
   "Programs (ExeFS)": "Programok (ExeFS)",
   "Failed to open the files of the game": "A játék fájljainak megnyitása sikertelen",
+  "Reset launch version": "Indítási verzió visszaállítása",
+  "launch_version_info": [
+    "Lehetővé teszi a játék régebbi verziójának indítását, amikor a konzol előbb frissítést kér.",
+    "",
+    "A konzol újra kérheti, miután csatlakozott az internethez."
+  ],
+  "Failed to reset the launch version": "Az indítási verzió visszaállítása sikertelen",
+  "Launch version reset": "Indítási verzió visszaállítva",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Egy Switch 1 prod.keys fájlja csak Switch 1 játékokat nyit meg.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Egy Switch 1 prod.keys fájlja szükséges a switch mappában, Lockpick_RCM-mel kimentve.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Egyes játékok csak saját magukból nyithatók meg. Tartsd nyomva az R gombot ezen a játékon a Sphaira megnyitásához, majd próbáld újra.",

@@ -245,6 +245,14 @@
   "Data (RomFS)": "資料 (RomFS)",
   "Programs (ExeFS)": "程式 (ExeFS)",
   "Failed to open the files of the game": "無法開啟遊戲檔案",
+  "Reset launch version": "重設啟動版本",
+  "launch_version_info": [
+    "當主機要求先更新時，允許啟動遊戲的舊版本。",
+    "",
+    "主機連上網路後可能會再次要求更新。"
+  ],
+  "Failed to reset the launch version": "無法重設啟動版本",
+  "Launch version reset": "已重設啟動版本",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1 的 prod.keys 只能開啟 Switch 1 遊戲。",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "需要將以 Lockpick_RCM 擷取的 Switch 1 prod.keys 放在 switch 資料夾中。",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "部分遊戲只能從其內部開啟。請在此遊戲上按住 R 開啟 Sphaira，然後再試一次。",

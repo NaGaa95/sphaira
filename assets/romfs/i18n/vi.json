@@ -241,6 +241,14 @@
   "Data (RomFS)": "Dữ liệu (RomFS)",
   "Programs (ExeFS)": "Chương trình (ExeFS)",
   "Failed to open the files of the game": "Không thể mở các tệp của trò chơi",
+  "Reset launch version": "Đặt lại phiên bản khởi chạy",
+  "launch_version_info": [
+    "Cho phép khởi chạy phiên bản cũ hơn của trò chơi khi máy yêu cầu cập nhật trước.",
+    "",
+    "Máy có thể yêu cầu lại sau khi kết nối mạng."
+  ],
+  "Failed to reset the launch version": "Không thể đặt lại phiên bản khởi chạy",
+  "Launch version reset": "Đã đặt lại phiên bản khởi chạy",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys của Switch 1 chỉ mở được trò chơi Switch 1.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Cần prod.keys của một máy Switch 1 trong thư mục switch, được trích xuất bằng Lockpick_RCM.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Một số trò chơi chỉ mở được từ bên trong. Hãy giữ R trên trò chơi này để mở Sphaira rồi thử lại.",

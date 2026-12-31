@@ -340,6 +340,20 @@ void BrowseFiles(const Entry& e) {
     });
 }
 
+void ResetLaunchVersion(const std::vector<Entry>& entries) {
+    const auto rc = [&entries]() -> Result {
+        R_TRY(ns::Initialize());
+        ON_SCOPE_EXIT(ns::Exit());
+        for (const auto& e : entries) {
+            R_TRY(ns::ResetLaunchVersion(e.app_id));
+        }
+        R_SUCCEED();
+    }();
+
+    if (R_SUCCEEDED(App::PushErrorBox(rc, "Failed to reset the launch version"_i18n))) {
+        App::Notify("Launch version reset"_i18n);
+    }
+}
 #endif // __SWITCH2__
 
 } // namespace
@@ -808,6 +822,12 @@ Menu::Menu(u32 flags) : grid::Menu{"Games"_i18n, flags} {
                         "Opens the data (RomFS) or the programs (ExeFS) of the game. No keys are needed.\n\n"
                         "The update is only included if Sphaira was opened by holding R on this game, "
                         "and some games only open that way."));
+
+                options->Add<SidebarEntryCallback>("Reset launch version"_i18n, [this](){
+                    ResetLaunchVersion(GetSelectedEntries());
+                },  i18n::get("launch_version_info",
+                        "Lets an older version of the game start when the console asks for an update first.\n\n"
+                        "The console can ask again after it goes online."));
 #endif
 
                 // completely deletes the application record and all data.

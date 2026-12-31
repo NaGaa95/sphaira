@@ -241,6 +241,14 @@
   "Data (RomFS)": "Dados (RomFS)",
   "Programs (ExeFS)": "Programas (ExeFS)",
   "Failed to open the files of the game": "Falha ao abrir os arquivos do jogo",
+  "Reset launch version": "Redefinir versão de inicialização",
+  "launch_version_info": [
+    "Permite iniciar uma versão mais antiga do jogo quando o console pede uma atualização antes.",
+    "",
+    "O console pode pedir de novo depois de se conectar à internet."
+  ],
+  "Failed to reset the launch version": "Falha ao redefinir a versão de inicialização",
+  "Launch version reset": "Versão de inicialização redefinida",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "As prod.keys de um Switch 1 só abrem jogos de Switch 1.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Requer as prod.keys de um Switch 1 na pasta switch, extraídas com o Lockpick_RCM.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Alguns jogos só abrem de dentro deles. Segure R neste jogo para abrir o Sphaira e tente novamente.",

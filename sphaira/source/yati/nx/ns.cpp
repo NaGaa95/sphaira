@@ -137,4 +137,19 @@ Result SetLowestLaunchVersion(u64 id, std::span<const ncm::ContentStorageRecord>
     return PushLaunchVersion(id, new_version);
 }
 
+Result ResetLaunchVersion(u64 id) {
+    R_TRY(PushLaunchVersion(id, 0));
+
+    // ns has to be told as well on Switch 2, as cainan-c's reset-launch-version
+    // does. the size is what that sends.
+    const struct {
+        u32 version;
+        u32 padding;
+        u64 id;
+        u64 padding2;
+    } in = { 0, 0, id, 0 };
+
+    return serviceDispatchIn(&g_nsAppSrv, 36, in);
+}
+
 } // namespace sphaira::ns

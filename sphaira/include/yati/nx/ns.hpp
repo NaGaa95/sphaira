@@ -42,6 +42,8 @@ Result PushLaunchVersion(u64 id, u32 version);
 Result SetLowestLaunchVersion(u64 id);
 // same as above, but uses the provided record list.
 Result SetLowestLaunchVersion(u64 id, std::span<const ncm::ContentStorageRecord> records);
+// lets any version of the title launch.
+Result ResetLaunchVersion(u64 id);
 
 static inline bool IsNsControlFetchSlow() {
     return hosversionAtLeast(20,0,0);
