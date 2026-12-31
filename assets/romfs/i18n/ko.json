@@ -235,8 +235,18 @@
   "RO was not reloaded. Restart the console.": "RO를 다시 불러오지 않았습니다. 콘솔을 재시작하세요.",
   "Do not turn off the console. The HOME button is locked.": "콘솔을 끄지 마세요. HOME 버튼이 잠겨 있습니다.",
   "Close to HOME Menu": "HOME 메뉴로 나가기",
+  "Browse files": "파일 찾아보기",
+  "game_files_info": [
+    "게임의 데이터(RomFS)나 프로그램(ExeFS)을 엽니다. 키가 필요 없습니다.",
+    "",
+    "이 게임에서 R을 누른 채 Sphaira를 연 경우에만 업데이트가 포함되며, 이 방법으로만 열리는 게임도 있습니다."
+  ],
+  "Data (RomFS)": "데이터 (RomFS)",
+  "Programs (ExeFS)": "프로그램 (ExeFS)",
+  "Failed to open the files of the game": "게임 파일을 열지 못했습니다",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1의 prod.keys로는 Switch 1 게임만 열 수 있습니다.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Lockpick_RCM으로 추출한 Switch 1의 prod.keys가 switch 폴더에 필요합니다.",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "게임 안에서만 열리는 게임도 있습니다. 이 게임에서 R을 누른 채 Sphaira를 연 다음 다시 시도하세요.",
   "Install Options": "설치 옵션",
   "System memory": "본체 저장 메모리",
   "microSD card": "SD 카드",

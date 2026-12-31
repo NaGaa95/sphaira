@@ -232,8 +232,18 @@
   "RO was not reloaded. Restart the console.": "RO is niet herladen. Start de console opnieuw op.",
   "Do not turn off the console. The HOME button is locked.": "Zet de console niet uit. De HOME-knop is vergrendeld.",
   "Close to HOME Menu": "Sluiten naar het HOME-menu",
+  "Browse files": "Bestanden bekijken",
+  "game_files_info": [
+    "Opent de gegevens (RomFS) of de programma's (ExeFS) van de game. Er zijn geen sleutels nodig.",
+    "",
+    "De update is alleen inbegrepen als Sphaira is geopend door R ingedrukt te houden op deze game, en sommige games openen alleen zo."
+  ],
+  "Data (RomFS)": "Gegevens (RomFS)",
+  "Programs (ExeFS)": "Programma's (ExeFS)",
+  "Failed to open the files of the game": "De bestanden van de game konden niet worden geopend",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "De prod.keys van een Switch 1 openen alleen Switch 1-games.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Vereist de prod.keys van een Switch 1 in de map switch, gedumpt met Lockpick_RCM.",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Sommige games openen alleen van binnenuit. Houd R ingedrukt op deze game om Sphaira te openen en probeer het opnieuw.",
   "Install Options": "Opties installeren",
   "System memory": "Systeemgeheugen",
   "microSD card": "microSD-kaart",

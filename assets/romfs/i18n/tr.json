@@ -231,8 +231,18 @@
   "RO was not reloaded. Restart the console.": "RO yeniden yüklenmedi. Konsolu yeniden başlatın.",
   "Do not turn off the console. The HOME button is locked.": "Konsolu kapatmayın. HOME düğmesi kilitli.",
   "Close to HOME Menu": "Kapat ve HOME Menüsüne dön",
+  "Browse files": "Dosyalara göz at",
+  "game_files_info": [
+    "Oyunun verilerini (RomFS) veya programlarını (ExeFS) açar. Anahtar gerekmez.",
+    "",
+    "Güncelleme yalnızca Sphaira bu oyunun üzerinde R basılı tutularak açıldıysa dahil edilir ve bazı oyunlar yalnızca bu şekilde açılır."
+  ],
+  "Data (RomFS)": "Veriler (RomFS)",
+  "Programs (ExeFS)": "Programlar (ExeFS)",
+  "Failed to open the files of the game": "Oyunun dosyaları açılamadı",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Bir Switch 1'in prod.keys dosyası yalnızca Switch 1 oyunlarını açar.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "switch klasöründe, Lockpick_RCM ile alınmış bir Switch 1 prod.keys dosyası gerekir.",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Bazı oyunlar yalnızca kendi içinden açılır. Sphaira'yı açmak için bu oyunun üzerinde R'yi basılı tutun ve yeniden deneyin.",
   "Install Options": "Kurulum Seçenekleri",
   "System memory": "Sistem belleği",
   "microSD card": "microSD kart",

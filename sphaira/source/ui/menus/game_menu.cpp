@@ -17,6 +17,10 @@
 #include "ui/menus/game_meta_menu.hpp"
 #include "ui/menus/save_menu.hpp"
 #include "ui/menus/gc_menu.hpp" // remove when gc event pr is merged.
+#ifdef __SWITCH2__
+#include "ui/menus/filebrowser.hpp"
+#include "game_files.hpp"
+#endif
 #include "ui/sidebar.hpp"
 #include "ui/error_box.hpp"
 #include "ui/option_box.hpp"
@@ -312,6 +316,31 @@ Result CreateSave(u64 app_id, AccountUid uid) {
 
     R_SUCCEED();
 }
+
+#ifdef __SWITCH2__
+void BrowseFiles(const Entry& e) {
+    ui::PopupList::Items items;
+    items.emplace_back("Data (RomFS)"_i18n);
+    items.emplace_back("Programs (ExeFS)"_i18n);
+
+    App::Push<ui::PopupList>("Browse files"_i18n, items, [app_id = e.app_id, name = std::string{e.GetName()}](auto op_index){
+        if (!op_index) {
+            return;
+        }
+
+        title::MetaEntries entries;
+        title::GetMetaEntries(app_id, entries, title::ContentFlag_Application | title::ContentFlag_Patch);
+
+        std::shared_ptr<fs::Fs> fs;
+        const auto type = *op_index == 0 ? game_files::Type::RomFs : game_files::Type::ExeFs;
+        const auto rc = game_files::Open(app_id, entries, type, fs);
+        if (R_SUCCEEDED(App::PushErrorBox(rc, "Failed to open the files of the game"_i18n))) {
+            filebrowser::MountFsHelper(fs, name);
+        }
+    });
+}
+
+#endif // __SWITCH2__
 
 } // namespace
 
@@ -771,6 +800,15 @@ Menu::Menu(u32 flags) : grid::Menu{"Games"_i18n, flags} {
                 options->Add<SidebarEntryCallback>("Export options"_i18n, [this](){
                     App::DisplayDumpOptions(false);
                 });
+
+#ifdef __SWITCH2__
+                options->Add<SidebarEntryCallback>("Browse files"_i18n, [this](){
+                    BrowseFiles(m_entries[m_index]);
+                },  i18n::get("game_files_info",
+                        "Opens the data (RomFS) or the programs (ExeFS) of the game. No keys are needed.\n\n"
+                        "The update is only included if Sphaira was opened by holding R on this game, "
+                        "and some games only open that way."));
+#endif
 
                 // completely deletes the application record and all data.
                 options->Add<SidebarEntryCallback>("Delete"_i18n, [this](){

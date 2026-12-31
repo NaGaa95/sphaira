@@ -235,8 +235,18 @@
   "RO was not reloaded. Restart the console.": "ROは再読み込みされませんでした。本体を再起動してください。",
   "Do not turn off the console. The HOME button is locked.": "本体の電源を切らないでください。HOMEボタンはロックされています。",
   "Close to HOME Menu": "HOMEメニューに戻る",
+  "Browse files": "ファイルを見る",
+  "game_files_info": [
+    "ゲームのデータ(RomFS)またはプログラム(ExeFS)を開きます。キーは不要です。",
+    "",
+    "このゲームをRを押しながら起動してSphairaを開いた場合のみ、更新データも含まれます。この方法でしか開けないゲームもあります。"
+  ],
+  "Data (RomFS)": "データ (RomFS)",
+  "Programs (ExeFS)": "プログラム (ExeFS)",
+  "Failed to open the files of the game": "ゲームのファイルを開けませんでした",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1のprod.keysで開けるのはSwitch 1のゲームだけです。",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Lockpick_RCMで取り出したSwitch 1のprod.keysがswitchフォルダに必要です。",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "ゲームの中からしか開けないものがあります。このゲームをRを押しながら起動してSphairaを開き、もう一度お試しください。",
   "Install Options": "インストール設定",
   "System memory": "本体保存メモリー",
   "microSD card": "SDカード",

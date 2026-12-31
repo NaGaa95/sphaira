@@ -739,6 +739,8 @@ enum class SphairaResult : Result {
     TransferSourceEndedEarly,
     // there is no prod.keys, or it has no header_key. only on Switch 2.
     KeyMissingHeaderKey,
+    // fs does not open the files of this game.
+    GameFilesNotReadable,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -924,6 +926,7 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(EsTicketNotFound),
     MAKE_SPHAIRA_RESULT_ENUM(TransferSourceEndedEarly),
     MAKE_SPHAIRA_RESULT_ENUM(KeyMissingHeaderKey),
+    MAKE_SPHAIRA_RESULT_ENUM(GameFilesNotReadable),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

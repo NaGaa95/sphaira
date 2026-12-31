@@ -232,8 +232,18 @@
   "RO was not reloaded. Restart the console.": "RO wurde nicht neu geladen. Starten Sie die Konsole neu.",
   "Do not turn off the console. The HOME button is locked.": "Schalten Sie die Konsole nicht aus. Die HOME-Taste ist gesperrt.",
   "Close to HOME Menu": "Zum HOME-Menü beenden",
+  "Browse files": "Dateien durchsuchen",
+  "game_files_info": [
+    "Öffnet die Daten (RomFS) oder die Programme (ExeFS) des Spiels. Es werden keine Schlüssel benötigt.",
+    "",
+    "Das Update ist nur enthalten, wenn Sphaira durch Halten von R auf diesem Spiel geöffnet wurde. Manche Spiele lassen sich nur so öffnen."
+  ],
+  "Data (RomFS)": "Daten (RomFS)",
+  "Programs (ExeFS)": "Programme (ExeFS)",
+  "Failed to open the files of the game": "Die Dateien des Spiels konnten nicht geöffnet werden",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Die prod.keys einer Switch 1 öffnen nur Spiele der Switch 1.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Benötigt die prod.keys einer Switch 1 im Ordner switch, mit Lockpick_RCM ausgelesen.",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Manche Spiele lassen sich nur aus ihnen heraus öffnen. Halten Sie R auf diesem Spiel, um Sphaira zu öffnen, und versuchen Sie es erneut.",
   "Install Options": "Installationsoptionen",
   "System memory": "NAND Systemspeicher",
   "microSD card": "SD-Karte",

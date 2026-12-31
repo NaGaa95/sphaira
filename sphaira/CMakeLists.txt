@@ -208,6 +208,7 @@ target_compile_definitions(sphaira PRIVATE
 if (SWITCH2)
     target_sources(sphaira PRIVATE
         source/owo_unsupported.cpp
+        source/game_files.cpp
         source/hen_reload.cpp
         source/ui/hen_reload_box.cpp
     )

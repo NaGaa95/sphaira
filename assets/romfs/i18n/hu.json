@@ -231,8 +231,18 @@
   "RO was not reloaded. Restart the console.": "Az RO nem lett újratöltve. Indítsd újra a konzolt.",
   "Do not turn off the console. The HOME button is locked.": "Ne kapcsold ki a konzolt. A HOME gomb le van tiltva.",
   "Close to HOME Menu": "Bezárás a HOME menübe",
+  "Browse files": "Fájlok böngészése",
+  "game_files_info": [
+    "Megnyitja a játék adatait (RomFS) vagy programjait (ExeFS). Nincs szükség kulcsokra.",
+    "",
+    "A frissítés csak akkor szerepel benne, ha a Sphaira úgy nyílt meg, hogy ezen a játékon nyomva tartottad az R gombot. Egyes játékok csak így nyithatók meg."
+  ],
+  "Data (RomFS)": "Adatok (RomFS)",
+  "Programs (ExeFS)": "Programok (ExeFS)",
+  "Failed to open the files of the game": "A játék fájljainak megnyitása sikertelen",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Egy Switch 1 prod.keys fájlja csak Switch 1 játékokat nyit meg.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Egy Switch 1 prod.keys fájlja szükséges a switch mappában, Lockpick_RCM-mel kimentve.",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Egyes játékok csak saját magukból nyithatók meg. Tartsd nyomva az R gombot ezen a játékon a Sphaira megnyitásához, majd próbáld újra.",
   "Install Options": "Telepítési beállítások",
   "System memory": "Rendszermemória",
   "microSD card": "microSD-kártya",

@@ -232,8 +232,18 @@
   "RO was not reloaded. Restart the console.": "RO не було перезавантажено. Перезапустіть консоль.",
   "Do not turn off the console. The HOME button is locked.": "Не вимикайте консоль. Кнопку HOME заблоковано.",
   "Close to HOME Menu": "Закрити та повернутися в меню HOME",
+  "Browse files": "Перегляд файлів",
+  "game_files_info": [
+    "Відкриває дані (RomFS) або програми (ExeFS) гри. Ключі не потрібні.",
+    "",
+    "Оновлення враховується, лише якщо Sphaira відкрито утриманням R на цій грі, а деякі ігри відкриваються тільки так."
+  ],
+  "Data (RomFS)": "Дані (RomFS)",
+  "Programs (ExeFS)": "Програми (ExeFS)",
+  "Failed to open the files of the game": "Не вдалося відкрити файли гри",
   "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys від Switch 1 відкривають лише ігри для Switch 1.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Потрібен prod.keys від Switch 1 у папці switch, отриманий за допомогою Lockpick_RCM.",
+  "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Деякі ігри відкриваються лише зсередини. Утримуйте R на цій грі, щоб відкрити Sphaira, і спробуйте ще раз.",
   "Install Options": "Опції встановлення",
   "System memory": "NAND",
   "microSD card": "microSD",

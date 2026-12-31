@@ -206,6 +206,7 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_EsTicketNotFound: return "SphairaError_EsTicketNotFound";
         case Result_TransferSourceEndedEarly: return "SphairaError_TransferSourceEndedEarly";
         case Result_KeyMissingHeaderKey: return "SphairaError_KeyMissingHeaderKey";
+        case Result_GameFilesNotReadable: return "SphairaError_GameFilesNotReadable";
     }
 
     return "";
@@ -236,6 +237,9 @@ auto GetCodeHint(Result rc) -> std::string {
 
         case Result_NcaBadMagic:
             return "The prod.keys of a Switch 1 only open Switch 1 games."_i18n;
+
+        case Result_GameFilesNotReadable:
+            return "Some games only open from inside them. Hold R on this game to open Sphaira, then try again."_i18n;
 #endif
 
         case Result_KeyMissingNcaKeyArea:
