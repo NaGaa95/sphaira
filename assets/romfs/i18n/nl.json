@@ -185,6 +185,10 @@
     "Schakelt de boostmodus in tijdens overdrachten, waardoor de overdrachtsnelheid kan worden verbeterd. ",
     "Hierdoor wordt de CPU ingesteld op 1785 MHz en wordt de GPU verlaagd naar 76 MHz"
   ],
+  "transfer_boost_info_switch2": [
+    "Schakelt de boostmodus in tijdens overdrachten, waardoor de overdrachtsnelheid kan worden verbeterd. ",
+    "Hierdoor wordt de CPU versneld en wordt de GPU tot het minimum verlaagd"
+  ],
   "Text scroll speed": "Scrollsnelheid van tekst",
   "Change how fast the scrolling text updates": "Wijzig hoe snel de scrollende tekst wordt bijgewerkt",
   "Set center menu": "Stel het middelste menu in",

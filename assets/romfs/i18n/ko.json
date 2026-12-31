@@ -191,6 +191,10 @@
     "클럭: CPU 1785 MHz  GPU 76 MHz\n",
     "파일 전송 시 위와 같이 클럭을 변경하여 파일 전송 속도를 향상시킵니다."
   ],
+  "transfer_boost_info_switch2": [
+    "부스트 모드를 활성화합니다.\n",
+    "파일 전송 시 CPU 속도를 높이고 GPU를 최저로 낮추어 파일 전송 속도를 향상시킵니다."
+  ],
   "Text scroll speed": "텍스트 표시 속도",
   "Change how fast the scrolling text updates": "번역된 문자열이 너무 긴 경우 텍스트가 횡스크롤되며 이 속도를 변경합니다.",
   "Set center menu": "중앙 메뉴 설정",

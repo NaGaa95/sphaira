@@ -184,6 +184,10 @@
     "Átvitel közben bekapcsolja a gyorsító módot, ami növelheti az átviteli sebességet. ",
     "A CPU órajelét 1785 MHz-re állítja, a GPU órajelét pedig 76 MHz-re csökkenti."
   ],
+  "transfer_boost_info_switch2": [
+    "Átvitel közben bekapcsolja a gyorsító módot, ami növelheti az átviteli sebességet. ",
+    "Felgyorsítja a CPU-t, a GPU-t pedig a minimumra csökkenti."
+  ],
   "Text scroll speed": "Szöveggörgetés sebessége",
   "Change how fast the scrolling text updates": "A görgetett szöveg frissítési sebességének módosítása",
   "Set center menu": "Középső menü beállítása",

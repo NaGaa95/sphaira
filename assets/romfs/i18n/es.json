@@ -184,6 +184,10 @@
     "Activa el modo turbo durante transferencias para mejorar la velocidad. ",
     "Esto ajusta la CPU a 1785 MHz y reduce la GPU a 76 MHz"
   ],
+  "transfer_boost_info_switch2": [
+    "Activa el modo turbo durante transferencias para mejorar la velocidad. ",
+    "Esto acelera la CPU y reduce la GPU al mínimo"
+  ],
   "Text scroll speed": "Velocidad de desplazamiento del texto",
   "Change how fast the scrolling text updates": "Cambia qué tan rápido se actualiza el texto desplazado",
   "Set center menu": "Establecer menú central",

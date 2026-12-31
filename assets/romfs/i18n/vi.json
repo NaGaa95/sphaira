@@ -185,6 +185,10 @@
     "Bật chế độ tăng tốc trong quá trình truyền để có thể cải thiện tốc độ truyền. ",
     "Điều này đặt CPU xuống 1785 MHz và giảm GPU 76 MHz"
   ],
+  "transfer_boost_info_switch2": [
+    "Bật chế độ tăng tốc trong quá trình truyền để có thể cải thiện tốc độ truyền. ",
+    "Điều này tăng tốc CPU và giảm GPU xuống mức thấp nhất"
+  ],
   "Text scroll speed": "Tốc độ cuộn văn bản",
   "Change how fast the scrolling text updates": "Thay đổi tốc độ cập nhật văn bản cuộn",
   "Set center menu": "Đặt menu trung tâm",

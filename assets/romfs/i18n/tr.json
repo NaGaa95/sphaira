@@ -184,6 +184,10 @@
     "Aktarımlar sırasında aktarım hızını artırabilen hızlandırma modunu etkinleştirir. ",
     "Bu, CPU'yu 1785mhz'e ayarlar ve GPU'yu 76mhz'e düşürür"
   ],
+  "transfer_boost_info_switch2": [
+    "Aktarımlar sırasında aktarım hızını artırabilen hızlandırma modunu etkinleştirir. ",
+    "Bu, CPU'yu hızlandırır ve GPU'yu en düşük düzeye indirir"
+  ],
   "Text scroll speed": "Metin kaydırma hızı",
   "Change how fast the scrolling text updates": "Kayan metnin ne kadar hızlı güncelleneceğini değiştirin",
   "Set center menu": "Orta menüyü ayarla",

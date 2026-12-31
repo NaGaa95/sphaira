@@ -181,6 +181,9 @@
   "transfer_boost_info": [
     "Może przyspieszyć przesyłanie danych. Na czas transferu podnosi taktowanie CPU do 1785 MHz i obniża taktowanie GPU do 76 MHz."
   ],
+  "transfer_boost_info_switch2": [
+    "Może przyspieszyć przesyłanie danych. Na czas transferu przyspiesza CPU i obniża taktowanie GPU do minimum."
+  ],
   "Text scroll speed": "Tempo przewijania tekstu",
   "Change how fast the scrolling text updates": "Ustaw prędkość przewijania długich napisów.",
   "Set center menu": "Środkowa karta",

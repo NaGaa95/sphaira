@@ -185,6 +185,10 @@
     "Aktiviert den Boost-Modus während Übertragungen, der die Übertragungsgeschwindigkeit verbessern kann. ",
     "Dadurch wird die CPU auf 1785 MHz eingestellt und die GPU um 76 MHz gesenkt"
   ],
+  "transfer_boost_info_switch2": [
+    "Aktiviert den Boost-Modus während Übertragungen, der die Übertragungsgeschwindigkeit verbessern kann. ",
+    "Dadurch wird die CPU beschleunigt und die GPU auf ihr Minimum gesenkt"
+  ],
   "Text scroll speed": "Laufschrift Tempo",
   "Change how fast the scrolling text updates": "Ändern Sie, wie schnell der Lauftext aktualisiert wird",
   "Set center menu": "Stellen Sie das mittlere Menü ein",

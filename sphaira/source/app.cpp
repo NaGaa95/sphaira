@@ -2868,8 +2868,12 @@ void App::DisplayAdvancedOptions(bool left_side) {
             "When enabled, it replaces /hbmenu.nro with Sphaira, creating a backup of hbmenu to /switch/hbmenu.nro\n\n"
             "Disabling will give you the option to restore hbmenu."));
 
+    // the clocks of the boost aren't the same on Switch 2.
     options->Add<ui::SidebarEntryBool>("Boost CPU during transfer"_i18n, App::GetApp()->m_progress_boost_mode,
-        i18n::get("transfer_boost_info",
+        platform::IsSwitch2 ? i18n::get("transfer_boost_info_switch2",
+            "Enables boost mode during transfers which can improve transfer speed. "
+            "This speeds up the CPU and lowers the GPU to its minimum")
+        : i18n::get("transfer_boost_info",
             "Enables boost mode during transfers which can improve transfer speed. "
             "This sets the CPU to 1785mhz and lowers the GPU 76mhz"));
 

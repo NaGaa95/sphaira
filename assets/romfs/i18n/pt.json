@@ -185,6 +185,10 @@
     "Ativa o modo boost durante as transferências, o que pode melhorar a velocidade de transferência. ",
     "Isso define a CPU para 1785 MHz e reduz a GPU para 76 MHz"
   ],
+  "transfer_boost_info_switch2": [
+    "Ativa o modo boost durante as transferências, o que pode melhorar a velocidade de transferência. ",
+    "Isso acelera a CPU e reduz a GPU ao mínimo"
+  ],
   "Text scroll speed": "Rolagem do texto",
   "Change how fast the scrolling text updates": "Alterar a rapidez com que o rolagem de texto é atualizado",
   "Set center menu": "Definir menu central",

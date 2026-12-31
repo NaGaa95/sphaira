@@ -187,6 +187,10 @@
     "Active le mode boost pendant les transferts, ce qui peut améliorer la vitesse de transfert. ",
     "Cela règle le CPU à 1785 MHz et abaisse le GPU à 76 MHz."
   ],
+  "transfer_boost_info_switch2": [
+    "Active le mode boost pendant les transferts, ce qui peut améliorer la vitesse de transfert. ",
+    "Cela accélère le CPU et abaisse le GPU à son minimum."
+  ],
   "Text scroll speed": "Vitesse de défilement du texte",
   "Change how fast the scrolling text updates": "Modifier la vitesse à laquelle le texte défilant est mis à jour",
   "Set center menu": "Définir le menu central",

@@ -185,6 +185,10 @@
     "Aktiverar boostläge under överföringar vilket kan förbättra överföringshastigheten. ",
     "Detta ställer in processorn på 1785mhz och sänker GPU:n 76mhz"
   ],
+  "transfer_boost_info_switch2": [
+    "Aktiverar boostläge under överföringar vilket kan förbättra överföringshastigheten. ",
+    "Detta snabbar upp processorn och sänker GPU:n till sitt minimum"
+  ],
   "Text scroll speed": "Textrullningshastighet",
   "Change how fast the scrolling text updates": "Ändra hur snabbt den rullande texten uppdateras",
   "Set center menu": "Ställ in mittmenyn",

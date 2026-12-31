@@ -191,6 +191,10 @@
     "CPU 1785 MHz  GPU 76 MHz\n",
     "ファイル転送時に上記のクロックへ変更し、速度を向上させます。"
   ],
+  "transfer_boost_info_switch2": [
+    "ブーストモードを有効にします。\n",
+    "ファイル転送時にCPUを高速化し、GPUを最低クロックに下げて、速度を向上させます。"
+  ],
   "Text scroll speed": "流れる文字の速さ",
   "Change how fast the scrolling text updates": "テキストの更新速度を変更します。",
   "Set center menu": "中央メニュー設定",

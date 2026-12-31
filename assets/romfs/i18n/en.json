@@ -184,6 +184,10 @@
     "Enables boost mode during transfers which can improve transfer speed. ",
     "This sets the CPU to 1785mhz and lowers the GPU 76mhz"
   ],
+  "transfer_boost_info_switch2": [
+    "Enables boost mode during transfers which can improve transfer speed. ",
+    "This speeds up the CPU and lowers the GPU to its minimum"
+  ],
   "Text scroll speed": "Text scroll speed",
   "Change how fast the scrolling text updates": "Change how fast the scrolling text updates",
   "Set center menu": "Set center menu",

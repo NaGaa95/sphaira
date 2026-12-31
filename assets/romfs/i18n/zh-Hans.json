@@ -189,6 +189,10 @@
     "在传输期间启用加速模式，可提高传输速度。 ",
     "这会将 CPU 设置为 1785MHz，并将 GPU 降至 76MHz"
   ],
+  "transfer_boost_info_switch2": [
+    "在传输期间启用加速模式，可提高传输速度。 ",
+    "这会提高 CPU 速度，并将 GPU 降至最低"
+  ],
   "Text scroll speed": "文本滚动速度",
   "Change how fast the scrolling text updates": "更改滚动文本的更新速度",
   "Set center menu": "设置中间菜单",
