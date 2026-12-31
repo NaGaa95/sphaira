@@ -232,6 +232,8 @@
   "RO was not reloaded. Restart the console.": "RO не було перезавантажено. Перезапустіть консоль.",
   "Do not turn off the console. The HOME button is locked.": "Не вимикайте консоль. Кнопку HOME заблоковано.",
   "Close to HOME Menu": "Закрити та повернутися в меню HOME",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys від Switch 1 відкривають лише ігри для Switch 1.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Потрібен prod.keys від Switch 1 у папці switch, отриманий за допомогою Lockpick_RCM.",
   "Install Options": "Опції встановлення",
   "System memory": "NAND",
   "microSD card": "microSD",

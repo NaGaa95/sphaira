@@ -64,7 +64,11 @@ struct Keys {
     }
 };
 
+constexpr const char* PROD_KEYS_PATH = "/switch/prod.keys";
+
 void parse_hex_key(void* key, const char* hex);
+// Switch 2 can't derive any of them, they are always read from the file there:
+// the prod.keys of a Switch 1, for the titles of a Switch 1.
 Result parse_keys(Keys& out, bool read_from_file);
 
 } // namespace sphaira::keys

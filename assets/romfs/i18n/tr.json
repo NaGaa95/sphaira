@@ -231,6 +231,8 @@
   "RO was not reloaded. Restart the console.": "RO yeniden yüklenmedi. Konsolu yeniden başlatın.",
   "Do not turn off the console. The HOME button is locked.": "Konsolu kapatmayın. HOME düğmesi kilitli.",
   "Close to HOME Menu": "Kapat ve HOME Menüsüne dön",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "Bir Switch 1'in prod.keys dosyası yalnızca Switch 1 oyunlarını açar.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "switch klasöründe, Lockpick_RCM ile alınmış bir Switch 1 prod.keys dosyası gerekir.",
   "Install Options": "Kurulum Seçenekleri",
   "System memory": "Sistem belleği",
   "microSD card": "microSD kart",

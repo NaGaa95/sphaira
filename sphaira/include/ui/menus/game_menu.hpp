@@ -203,6 +203,8 @@ void DeleteMetaEntries(u64 app_id, int image, const std::string& name, const tit
 // removes the content of each application but keeps its record, icon and
 // saves, same as the system's "Archive Software".
 void ArchiveEntries(std::vector<Entry> targets);
+// greys out the export to nsz when the keys for it can't be there, on Switch 2.
+void DependsKeys(SidebarEntryBase* entry, u64 app_id);
 // greys out the archive option when the entry has nothing installed.
 void DependsArchive(SidebarEntryBase* archive, const Entry& e);
 

@@ -232,6 +232,8 @@
   "RO was not reloaded. Restart the console.": "RO laddades inte om. Starta om konsolen.",
   "Do not turn off the console. The HOME button is locked.": "Stäng inte av konsolen. HOME-knappen är låst.",
   "Close to HOME Menu": "Stäng till HOME-menyn",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys från en Switch 1 öppnar bara Switch 1-spel.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Kräver prod.keys från en Switch 1 i mappen switch, dumpad med Lockpick_RCM.",
   "Install Options": "Installationsalternativ",
   "System memory": "Systemminne",
   "microSD card": "microSD-kort",

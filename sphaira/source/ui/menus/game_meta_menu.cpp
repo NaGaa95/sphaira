@@ -100,9 +100,10 @@ Menu::Menu(Entry& entry) : MenuBase{entry.GetName(), MenuFlag_None}, m_entry{ent
                 });
 
 #ifdef ENABLE_NSZ
-                options->Add<SidebarEntryCallback>("Export NSZ"_i18n, [this](){
+                auto export_nsz = options->Add<SidebarEntryCallback>("Export NSZ"_i18n, [this](){
                     DumpGames(true);
                 });
+                DependsKeys(export_nsz, m_entry.app_id);
 #endif // ENABLE_NSZ
 
                 options->Add<SidebarEntryCallback>("Export options"_i18n, [this](){

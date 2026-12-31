@@ -241,9 +241,7 @@ Menu::Menu(Entry& entry, const meta::MetaEntry& meta_entry)
     );
 
     keys::Keys keys;
-    if (platform::SupportsKeyDerivation) {
-        parse_keys(keys, false);
-    }
+    parse_keys(keys, false);
 
     if (R_FAILED(GetNcmMetaFromMetaStatus(m_meta_entry.status, m_meta))) {
         log_write("[NCA-MENU] failed to GetNcmMetaFromMetaStatus()\n");

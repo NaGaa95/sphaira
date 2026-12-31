@@ -231,6 +231,8 @@
   "RO was not reloaded. Restart the console.": "Az RO nem lett újratöltve. Indítsd újra a konzolt.",
   "Do not turn off the console. The HOME button is locked.": "Ne kapcsold ki a konzolt. A HOME gomb le van tiltva.",
   "Close to HOME Menu": "Bezárás a HOME menübe",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "Egy Switch 1 prod.keys fájlja csak Switch 1 játékokat nyit meg.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Egy Switch 1 prod.keys fájlja szükséges a switch mappában, Lockpick_RCM-mel kimentve.",
   "Install Options": "Telepítési beállítások",
   "System memory": "Rendszermemória",
   "microSD card": "microSD-kártya",

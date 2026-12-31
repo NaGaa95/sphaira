@@ -235,6 +235,8 @@
   "RO was not reloaded. Restart the console.": "RO를 다시 불러오지 않았습니다. 콘솔을 재시작하세요.",
   "Do not turn off the console. The HOME button is locked.": "콘솔을 끄지 마세요. HOME 버튼이 잠겨 있습니다.",
   "Close to HOME Menu": "HOME 메뉴로 나가기",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1의 prod.keys로는 Switch 1 게임만 열 수 있습니다.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Lockpick_RCM으로 추출한 Switch 1의 prod.keys가 switch 폴더에 필요합니다.",
   "Install Options": "설치 옵션",
   "System memory": "본체 저장 메모리",
   "microSD card": "SD 카드",

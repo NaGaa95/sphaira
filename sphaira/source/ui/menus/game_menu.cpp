@@ -28,6 +28,7 @@
 #include "yati/nx/nca.hpp"
 #include "yati/nx/ns.hpp"
 #include "yati/nx/es.hpp"
+#include "yati/nx/keys.hpp"
 #include "yati/container/base.hpp"
 #include "yati/container/nsp.hpp"
 
@@ -764,6 +765,7 @@ Menu::Menu(u32 flags) : grid::Menu{"Games"_i18n, flags} {
                     ExportOptions(true);
                 },  "Exports to NSZ (compressed NSP)"_i18n);
                 export_nsz->Depends(App::IsApplication, "Not supported in Applet Mode"_i18n);
+                DependsKeys(export_nsz, m_entries[m_index].app_id);
 #endif // ENABLE_NSZ
 
                 options->Add<SidebarEntryCallback>("Export options"_i18n, [this](){
@@ -1720,6 +1722,16 @@ void Menu::RefreshGameCard() {
         LoadGameCardState(e, m_gc_app_ids);
     }
     SortAndFindLastFile(false);
+}
+
+void DependsKeys(SidebarEntryBase* entry, u64 app_id) {
+    if constexpr (platform::IsSwitch2) {
+        const auto is_switch2_game = (app_id >> 56) == 0x04;
+        const auto enabled = !is_switch2_game && fs::FsNativeSd().FileExists(keys::PROD_KEYS_PATH);
+        entry->Depends([enabled](){ return enabled; }, is_switch2_game
+            ? "The prod.keys of a Switch 1 only open Switch 1 games."_i18n
+            : "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM."_i18n);
+    }
 }
 
 void DependsArchive(SidebarEntryBase* archive, const Entry& e) {

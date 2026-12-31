@@ -205,6 +205,7 @@ auto GetCodeMessage(Result rc) -> const char* {
         case Result_TextFileTooLarge: return "SphairaError_TextFileTooLarge";
         case Result_EsTicketNotFound: return "SphairaError_EsTicketNotFound";
         case Result_TransferSourceEndedEarly: return "SphairaError_TransferSourceEndedEarly";
+        case Result_KeyMissingHeaderKey: return "SphairaError_KeyMissingHeaderKey";
     }
 
     return "";
@@ -228,6 +229,14 @@ auto GetCodeHint(Result rc) -> std::string {
         case NcmError_SdCardContentStorageNotActive:
         case NcmError_SdCardContentMetaDatabaseNotActive:
             return "The console can't use the microSD card for games right now. Restart the console, or set Install location to System memory."_i18n;
+
+#ifdef __SWITCH2__
+        case Result_KeyMissingHeaderKey:
+            return "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM."_i18n;
+
+        case Result_NcaBadMagic:
+            return "The prod.keys of a Switch 1 only open Switch 1 games."_i18n;
+#endif
 
         case Result_KeyMissingNcaKeyArea:
         case Result_KeyMissingTitleKek:

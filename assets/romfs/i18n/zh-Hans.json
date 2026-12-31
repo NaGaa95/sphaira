@@ -236,6 +236,8 @@
   "RO was not reloaded. Restart the console.": "RO 未重新加载。请重启主机。",
   "Do not turn off the console. The HOME button is locked.": "请勿关闭主机电源。HOME 按钮已锁定。",
   "Close to HOME Menu": "关闭并返回HOME菜单",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1 的 prod.keys 只能打开 Switch 1 游戏。",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "需要将用 Lockpick_RCM 提取的 Switch 1 prod.keys 放在 switch 文件夹中。",
   "Install Options": "安装选项",
   "System memory": "主机内存",
   "microSD card": "SD卡",

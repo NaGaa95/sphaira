@@ -231,6 +231,8 @@
   "RO was not reloaded. Restart the console.": "RO was not reloaded. Restart the console.",
   "Do not turn off the console. The HOME button is locked.": "Do not turn off the console. The HOME button is locked.",
   "Close to HOME Menu": "Close to HOME Menu",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "The prod.keys of a Switch 1 only open Switch 1 games.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.",
   "Install Options": "Install Options",
   "System memory": "System memory",
   "microSD card": "microSD card",

@@ -232,6 +232,8 @@
   "RO was not reloaded. Restart the console.": "RO is niet herladen. Start de console opnieuw op.",
   "Do not turn off the console. The HOME button is locked.": "Zet de console niet uit. De HOME-knop is vergrendeld.",
   "Close to HOME Menu": "Sluiten naar het HOME-menu",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "De prod.keys van een Switch 1 openen alleen Switch 1-games.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Vereist de prod.keys van een Switch 1 in de map switch, gedumpt met Lockpick_RCM.",
   "Install Options": "Opties installeren",
   "System memory": "Systeemgeheugen",
   "microSD card": "microSD-kaart",

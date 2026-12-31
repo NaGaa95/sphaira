@@ -38,10 +38,9 @@ option(ENABLE_DEVOPTAB_SFTP "" OFF)
 
 # not available on Switch 2: usb dvd uses libnx's usb:hs, which Switch 2 doesn't
 # understand (usb hdd has its own in switch2/usbhsfs), nvjpg is written for the
-# Switch 1 gpu, nsz is only used by the game and game card exports and ownfoil
-# installs titles (see include/platform.hpp).
+# Switch 1 gpu and ownfoil installs titles (see include/platform.hpp).
 if (SWITCH2)
-    foreach (feature IN ITEMS ENABLE_EXT4 ENABLE_LIBUSBDVD ENABLE_NVJPG ENABLE_NSZ ENABLE_OWNFOIL)
+    foreach (feature IN ITEMS ENABLE_EXT4 ENABLE_LIBUSBDVD ENABLE_NVJPG ENABLE_OWNFOIL)
         set(${feature} OFF CACHE BOOL "not available on Switch 2" FORCE)
     endforeach()
 endif()

@@ -3,9 +3,11 @@
 #include "yati/nx/es.hpp"
 #include "yati/nx/crypto.hpp"
 #include "defines.hpp"
+#include "platform.hpp"
 #include "log.hpp"
 #include <minIni.h>
 #include <memory>
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -69,6 +71,12 @@ Result parse_keys(Keys& out, bool read_from_file) {
         auto key_text_master_key = "master_key_";
         auto key_text_eticket_rsa_kek = keys->eticket_device_key.generation ? "eticket_rsa_kek_personalized" : "eticket_rsa_kek";
 
+        if (platform::IsSwitch2 && !std::strcmp(Key, "header_key") && std::strlen(Value) == sizeof(keys->header_key) * 2) {
+            parse_hex_key(keys->header_key, Value);
+            parse_hex_key(keys->header_key + 0x10, Value + 0x20);
+            return 1;
+        }
+
         if (find_key(Key, Value, key_text_key_area_key_app, keys->key_area_key[nca::KeyAreaEncryptionKeyIndex_Application])) {
             return 1;
         } else if (find_key(Key, Value, key_text_key_area_key_oce, keys->key_area_key[nca::KeyAreaEncryptionKeyIndex_Ocean])) {
@@ -86,6 +94,12 @@ Result parse_keys(Keys& out, bool read_from_file) {
 
         return 1;
     };
+
+    if constexpr (platform::IsSwitch2) {
+        ini_browse(cb, std::addressof(out), PROD_KEYS_PATH);
+        R_UNLESS(std::ranges::any_of(out.header_key, [](u8 e){ return e != 0; }), Result_KeyMissingHeaderKey);
+        R_SUCCEED();
+    }
 
     R_TRY(splCryptoInitialize());
     ON_SCOPE_EXIT(splCryptoExit());
@@ -107,7 +121,7 @@ Result parse_keys(Keys& out, bool read_from_file) {
         }
 
         // it doesn't matter if this fails, its just that title decryption will also fail.
-        if (ini_browse(cb, std::addressof(out), "/switch/prod.keys")) {
+        if (ini_browse(cb, std::addressof(out), PROD_KEYS_PATH)) {
             // decrypt eticket device key.
             if (out.eticket_rsa_kek.IsValid()) {
                 auto rsa_key = (es::EticketRsaDeviceKey*)out.eticket_device_key.key;

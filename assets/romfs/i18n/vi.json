@@ -232,6 +232,8 @@
   "RO was not reloaded. Restart the console.": "RO chưa được tải lại. Hãy khởi động lại máy.",
   "Do not turn off the console. The HOME button is locked.": "Không tắt máy. Nút HOME đang bị khóa.",
   "Close to HOME Menu": "Đóng và về Menu HOME",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys của Switch 1 chỉ mở được trò chơi Switch 1.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Cần prod.keys của một máy Switch 1 trong thư mục switch, được trích xuất bằng Lockpick_RCM.",
   "Install Options": "Tùy chọn cài đặt",
   "System memory": "Bộ nhớ máy",
   "microSD card": "Thẻ nhớ",

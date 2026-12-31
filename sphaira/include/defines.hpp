@@ -737,6 +737,8 @@ enum class SphairaResult : Result {
     // the file being read ended before the size it was said to have, such as when
     // the connection to a network drive drops.
     TransferSourceEndedEarly,
+    // there is no prod.keys, or it has no header_key. only on Switch 2.
+    KeyMissingHeaderKey,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -921,6 +923,7 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(TextFileTooLarge),
     MAKE_SPHAIRA_RESULT_ENUM(EsTicketNotFound),
     MAKE_SPHAIRA_RESULT_ENUM(TransferSourceEndedEarly),
+    MAKE_SPHAIRA_RESULT_ENUM(KeyMissingHeaderKey),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

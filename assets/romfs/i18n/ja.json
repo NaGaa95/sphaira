@@ -235,6 +235,8 @@
   "RO was not reloaded. Restart the console.": "ROは再読み込みされませんでした。本体を再起動してください。",
   "Do not turn off the console. The HOME button is locked.": "本体の電源を切らないでください。HOMEボタンはロックされています。",
   "Close to HOME Menu": "HOMEメニューに戻る",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1のprod.keysで開けるのはSwitch 1のゲームだけです。",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Lockpick_RCMで取り出したSwitch 1のprod.keysがswitchフォルダに必要です。",
   "Install Options": "インストール設定",
   "System memory": "本体保存メモリー",
   "microSD card": "SDカード",

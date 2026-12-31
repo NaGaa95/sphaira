@@ -232,6 +232,8 @@
   "RO was not reloaded. Restart the console.": "O RO não foi recarregado. Reinicie o console.",
   "Do not turn off the console. The HOME button is locked.": "Não desligue o console. O botão HOME está bloqueado.",
   "Close to HOME Menu": "Fechar e voltar ao menu HOME",
+  "The prod.keys of a Switch 1 only open Switch 1 games.": "As prod.keys de um Switch 1 só abrem jogos de Switch 1.",
+  "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Requer as prod.keys de um Switch 1 na pasta switch, extraídas com o Lockpick_RCM.",
   "Install Options": "Opções de instalação",
   "System memory": "Memória do console",
   "microSD card": "Cartão microSD",
