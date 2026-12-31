@@ -750,11 +750,11 @@ MainMenu::MainMenu() {
                 options->Add<SidebarEntryCallback>("Update available: "_i18n + m_update_version, [this](){
                     ShowUpdateInfo();
                 }, true, "View the changelog and install the available update."_i18n);
+            } else {
+                options->Add<SidebarEntryCallback>("Check for Updates"_i18n, [this](){
+                    CheckForUpdates(true);
+                }, true, "Check for Sphaira updates and view the changelog."_i18n);
             }
-
-            options->Add<SidebarEntryCallback>("Check for Updates"_i18n, [this](){
-                CheckForUpdates(true);
-            }, true, "Check for Sphaira updates and view the changelog."_i18n);
         }}
     ));
 
