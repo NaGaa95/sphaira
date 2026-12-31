@@ -272,6 +272,7 @@
     "Nhấn  để khởi động, dừng hoặc khởi động lại chỉ trong lúc này."
   ],
   "There are no plugins in /kaihen/plugins": "Không có plugin nào trong /kaihen/plugins",
+  "The downloaded file is not valid. Nothing was changed.": "Tệp đã tải không hợp lệ. Không có gì bị thay đổi.",
   "Browse files": "Duyệt tệp",
   "game_files_info": [
     "Mở dữ liệu (RomFS) hoặc chương trình (ExeFS) của trò chơi. Không cần khóa.",
@@ -292,6 +293,15 @@
   "The prod.keys of a Switch 1 only open Switch 1 games.": "prod.keys của Switch 1 chỉ mở được trò chơi Switch 1.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Cần prod.keys của một máy Switch 1 trong thư mục switch, được trích xuất bằng Lockpick_RCM.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Một số trò chơi chỉ mở được từ bên trong. Hãy giữ R trên trò chơi này để mở Sphaira rồi thử lại.",
+  "Update kaiHEN": "Cập nhật kaiHEN",
+  "kaihen_update_info": [
+    "Tải kaiHEN chính thức mới nhất và tải lại. Plugin, mod và cài đặt của bạn được giữ nguyên.",
+    "",
+    "Những gì bị thay thế được giữ trong /config/sphaira/kaihen-backup"
+  ],
+  "Failed to update kaiHEN": "Không thể cập nhật kaiHEN",
+  "kaiHEN was updated": "kaiHEN đã được cập nhật",
+  "Restart the console to finish the update.": "Khởi động lại máy để hoàn tất cập nhật.",
   "Install Options": "Tùy chọn cài đặt",
   "System memory": "Bộ nhớ máy",
   "microSD card": "Thẻ nhớ",

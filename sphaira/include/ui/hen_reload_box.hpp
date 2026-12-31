@@ -8,7 +8,8 @@ namespace sphaira::ui {
 
 class HenReloadBox final : public Widget {
 public:
-    HenReloadBox();
+    // updated is for when kaihen's files were just replaced, it then doesn't ask first.
+    explicit HenReloadBox(bool updated = false);
 
     // what it does, also shown with the option.
     static auto GetInfo() -> std::string;
@@ -27,6 +28,7 @@ private:
     void SetupResult(bool exit_home);
     void SetIndex(s64 index);
     void HandleConfirm();
+    void Start(bool updated);
     void HandleResultConfirm();
 
     Stage m_stage{Stage::Confirm};

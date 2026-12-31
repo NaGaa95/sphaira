@@ -209,7 +209,9 @@ if (SWITCH2)
     target_sources(sphaira PRIVATE
         source/owo_unsupported.cpp
         source/kaihen.cpp
+        source/kaihen_update.cpp
         source/game_files.cpp
+        source/github_release.cpp
         source/hen_reload.cpp
         source/ui/hen_reload_box.cpp
         source/ui/plugin_sidebar.cpp

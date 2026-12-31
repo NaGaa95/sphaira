@@ -741,6 +741,9 @@ enum class SphairaResult : Result {
     KeyMissingHeaderKey,
     // fs does not open the files of this game.
     GameFilesNotReadable,
+    GithubFailedToDownload,
+    // it is not the file that was released, or not what it should be.
+    GithubInvalidFile,
 };
 
 #define MAKE_SPHAIRA_RESULT_ENUM(x) Result_##x =  MAKERESULT(Module_Sphaira, (Result)SphairaResult::x)
@@ -927,6 +930,8 @@ enum : Result {
     MAKE_SPHAIRA_RESULT_ENUM(TransferSourceEndedEarly),
     MAKE_SPHAIRA_RESULT_ENUM(KeyMissingHeaderKey),
     MAKE_SPHAIRA_RESULT_ENUM(GameFilesNotReadable),
+    MAKE_SPHAIRA_RESULT_ENUM(GithubFailedToDownload),
+    MAKE_SPHAIRA_RESULT_ENUM(GithubInvalidFile),
 };
 
 #undef MAKE_SPHAIRA_RESULT_ENUM

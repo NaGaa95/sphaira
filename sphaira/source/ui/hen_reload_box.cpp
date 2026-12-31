@@ -24,12 +24,16 @@ auto HenReloadBox::GetInfo() -> std::string {
     );
 }
 
-HenReloadBox::HenReloadBox() {
+HenReloadBox::HenReloadBox(bool updated) {
     m_pos.w = BOX_WIDTH;
     m_pos.h = BOX_HEIGHT;
     m_pos.x = (SCREEN_WIDTH / 2.f) - (m_pos.w / 2.f);
     m_pos.y = (SCREEN_HEIGHT / 2.f) - (m_pos.h / 2.f);
-    SetupConfirm();
+    if (updated) {
+        Start(updated);
+    } else {
+        SetupConfirm();
+    }
 }
 
 void HenReloadBox::SetupConfirm() {
@@ -84,10 +88,14 @@ void HenReloadBox::HandleConfirm() {
         SetPop();
         return;
     }
+    Start(false);
+}
+
+void HenReloadBox::Start(bool updated) {
     m_stage = Stage::Busy;
     m_entries.clear();
     RemoveActions();
-    hen_reload::Start();
+    hen_reload::Start(updated);
     if (const auto view = hen_reload::GetView(); view.phase == hen_reload::Phase::Result) {
         SetupResult(view.exit_home);
     }

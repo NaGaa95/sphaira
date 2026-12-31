@@ -276,6 +276,7 @@
     "按  可仅在本次启动、停止或重启它。"
   ],
   "There are no plugins in /kaihen/plugins": "/kaihen/plugins 中没有插件",
+  "The downloaded file is not valid. Nothing was changed.": "下载的文件无效，未做任何更改。",
   "Browse files": "浏览文件",
   "game_files_info": [
     "打开游戏的数据 (RomFS) 或程序 (ExeFS)，无需密钥。",
@@ -296,6 +297,15 @@
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Switch 1 的 prod.keys 只能打开 Switch 1 游戏。",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "需要将用 Lockpick_RCM 提取的 Switch 1 prod.keys 放在 switch 文件夹中。",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "部分游戏只能从其内部打开。请在此游戏上按住 R 打开 Sphaira，然后重试。",
+  "Update kaiHEN": "更新 kaiHEN",
+  "kaihen_update_info": [
+    "下载最新的官方 kaiHEN 并重新加载。插件、MOD 和设置会保留。",
+    "",
+    "被替换的文件保存在 /config/sphaira/kaihen-backup"
+  ],
+  "Failed to update kaiHEN": "无法更新 kaiHEN",
+  "kaiHEN was updated": "kaiHEN 已更新",
+  "Restart the console to finish the update.": "重启主机以完成更新。",
   "Install Options": "安装选项",
   "System memory": "主机内存",
   "microSD card": "SD卡",

@@ -271,6 +271,7 @@
     "Press  to start, stop or restart it only for now."
   ],
   "There are no plugins in /kaihen/plugins": "There are no plugins in /kaihen/plugins",
+  "The downloaded file is not valid. Nothing was changed.": "The downloaded file is not valid. Nothing was changed.",
   "Browse files": "Browse files",
   "game_files_info": [
     "Opens the data (RomFS) or the programs (ExeFS) of the game. No keys are needed.",
@@ -291,6 +292,15 @@
   "The prod.keys of a Switch 1 only open Switch 1 games.": "The prod.keys of a Switch 1 only open Switch 1 games.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.",
+  "Update kaiHEN": "Update kaiHEN",
+  "kaihen_update_info": [
+    "Downloads the latest official kaiHEN and reloads it. Your plugins, mods and settings are kept.",
+    "",
+    "What it replaces is kept in /config/sphaira/kaihen-backup"
+  ],
+  "Failed to update kaiHEN": "Failed to update kaiHEN",
+  "kaiHEN was updated": "kaiHEN was updated",
+  "Restart the console to finish the update.": "Restart the console to finish the update.",
   "Install Options": "Install Options",
   "System memory": "System memory",
   "microSD card": "microSD card",

@@ -19,6 +19,7 @@
 #include "app.hpp"
 #if defined(__SWITCH2__)
 #include "kaihen.hpp"
+#include "kaihen_update.hpp"
 #include "hen_reload.hpp"
 #include "ui/hen_reload_box.hpp"
 #include "ui/plugin_sidebar.hpp"
@@ -2927,6 +2928,12 @@ void App::DisplayKaihenOptions(bool left_side) {
         ui::PluginSidebar::Show();
     },  "Enable and disable the plugins in /kaihen/plugins, which run in the background."_i18n
     )->Depends(kaihen::IsSupported, needs_update);
+
+    options->Add<ui::SidebarEntryCallback>("Update kaiHEN"_i18n, [](){
+        kaihen_update::Check();
+    }, true, i18n::get("kaihen_update_info",
+        "Downloads the latest official kaiHEN and reloads it. Your plugins, mods and settings are kept.\n\n"
+        "What it replaces is kept in /config/sphaira/kaihen-backup"));
 
     options->Add<ui::SidebarEntryCallback>("Reload kaiHEN"_i18n, [](){
         App::Push<ui::HenReloadBox>();

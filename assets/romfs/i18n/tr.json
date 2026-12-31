@@ -271,6 +271,7 @@
     "Yalnızca şimdilik başlatmak, durdurmak veya yeniden başlatmak için  düğmesine basın."
   ],
   "There are no plugins in /kaihen/plugins": "/kaihen/plugins içinde eklenti yok",
+  "The downloaded file is not valid. Nothing was changed.": "İndirilen dosya geçerli değil. Hiçbir şey değiştirilmedi.",
   "Browse files": "Dosyalara göz at",
   "game_files_info": [
     "Oyunun verilerini (RomFS) veya programlarını (ExeFS) açar. Anahtar gerekmez.",
@@ -291,6 +292,15 @@
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Bir Switch 1'in prod.keys dosyası yalnızca Switch 1 oyunlarını açar.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "switch klasöründe, Lockpick_RCM ile alınmış bir Switch 1 prod.keys dosyası gerekir.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Bazı oyunlar yalnızca kendi içinden açılır. Sphaira'yı açmak için bu oyunun üzerinde R'yi basılı tutun ve yeniden deneyin.",
+  "Update kaiHEN": "kaiHEN'i güncelle",
+  "kaihen_update_info": [
+    "En son resmi kaiHEN'i indirir ve yeniden yükler. Eklentileriniz, modlarınız ve ayarlarınız korunur.",
+    "",
+    "Değiştirilen dosyalar burada saklanır: /config/sphaira/kaihen-backup"
+  ],
+  "Failed to update kaiHEN": "kaiHEN güncellenemedi",
+  "kaiHEN was updated": "kaiHEN güncellendi",
+  "Restart the console to finish the update.": "Güncellemeyi tamamlamak için konsolu yeniden başlatın.",
   "Install Options": "Kurulum Seçenekleri",
   "System memory": "Sistem belleği",
   "microSD card": "microSD kart",

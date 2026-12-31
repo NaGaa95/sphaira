@@ -272,6 +272,7 @@
     "Druk op  om het alleen voor nu te starten, te stoppen of opnieuw te starten."
   ],
   "There are no plugins in /kaihen/plugins": "Er zijn geen plug-ins in /kaihen/plugins",
+  "The downloaded file is not valid. Nothing was changed.": "Het gedownloade bestand is niet geldig. Er is niets gewijzigd.",
   "Browse files": "Bestanden bekijken",
   "game_files_info": [
     "Opent de gegevens (RomFS) of de programma's (ExeFS) van de game. Er zijn geen sleutels nodig.",
@@ -292,6 +293,15 @@
   "The prod.keys of a Switch 1 only open Switch 1 games.": "De prod.keys van een Switch 1 openen alleen Switch 1-games.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Vereist de prod.keys van een Switch 1 in de map switch, gedumpt met Lockpick_RCM.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Sommige games openen alleen van binnenuit. Houd R ingedrukt op deze game om Sphaira te openen en probeer het opnieuw.",
+  "Update kaiHEN": "kaiHEN bijwerken",
+  "kaihen_update_info": [
+    "Downloadt de nieuwste officiële kaiHEN en herlaadt het. Je plug-ins, mods en instellingen blijven behouden.",
+    "",
+    "Wat wordt vervangen, blijft bewaard in /config/sphaira/kaihen-backup"
+  ],
+  "Failed to update kaiHEN": "kaiHEN kon niet worden bijgewerkt",
+  "kaiHEN was updated": "kaiHEN is bijgewerkt",
+  "Restart the console to finish the update.": "Start de console opnieuw op om de update te voltooien.",
   "Install Options": "Opties installeren",
   "System memory": "Systeemgeheugen",
   "microSD card": "microSD-kaart",

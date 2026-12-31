@@ -271,6 +271,7 @@
     "Nyomd meg a(z)  gombot, hogy csak most indítsd el, állítsd le vagy indítsd újra."
   ],
   "There are no plugins in /kaihen/plugins": "Nincsenek bővítmények itt: /kaihen/plugins",
+  "The downloaded file is not valid. Nothing was changed.": "A letöltött fájl érvénytelen. Semmi sem változott.",
   "Browse files": "Fájlok böngészése",
   "game_files_info": [
     "Megnyitja a játék adatait (RomFS) vagy programjait (ExeFS). Nincs szükség kulcsokra.",
@@ -291,6 +292,15 @@
   "The prod.keys of a Switch 1 only open Switch 1 games.": "Egy Switch 1 prod.keys fájlja csak Switch 1 játékokat nyit meg.",
   "Needs the prod.keys of a Switch 1 in the switch folder, dumped with Lockpick_RCM.": "Egy Switch 1 prod.keys fájlja szükséges a switch mappában, Lockpick_RCM-mel kimentve.",
   "Some games only open from inside them. Hold R on this game to open Sphaira, then try again.": "Egyes játékok csak saját magukból nyithatók meg. Tartsd nyomva az R gombot ezen a játékon a Sphaira megnyitásához, majd próbáld újra.",
+  "Update kaiHEN": "kaiHEN frissítése",
+  "kaihen_update_info": [
+    "Letölti a legújabb hivatalos kaiHEN-t és újratölti. A bővítmények, modok és beállítások megmaradnak.",
+    "",
+    "A lecserélt fájlok itt maradnak meg: /config/sphaira/kaihen-backup"
+  ],
+  "Failed to update kaiHEN": "A kaiHEN frissítése sikertelen",
+  "kaiHEN was updated": "A kaiHEN frissítve lett",
+  "Restart the console to finish the update.": "A frissítés befejezéséhez indítsd újra a konzolt.",
   "Install Options": "Telepítési beállítások",
   "System memory": "Rendszermemória",
   "microSD card": "microSD-kártya",

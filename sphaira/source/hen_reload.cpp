@@ -108,6 +108,7 @@ struct WorkerState {
     bool finished{};
     bool good{};
     bool exit_home{};
+    bool updated{};
 };
 
 Mutex s_lock{};
@@ -231,6 +232,10 @@ void workerMain(void* arg) {
     Service next{};
     blockPlugins(true);
     Result rc = henReloadFromApplication(kaihen::GetSession(), &next);
+    if (rc == KAIHEN_RESULT_UNKNOWN_COMMAND && s_worker.updated) {
+        finishWorker(true, false, "kaiHEN was updated"_i18n, "Restart the console to finish the update."_i18n);
+        return;
+    }
     if (rc == KAIHEN_RESULT_UNKNOWN_COMMAND) {
         finishWorker(false, false, "The reload failed"_i18n, "The running kaiHEN is too old to reload itself. Update it and restart the console."_i18n);
         return;
@@ -301,13 +306,14 @@ void Exit() {
     setHomeBlocked(false);
 }
 
-void Start() {
+void Start(bool updated) {
     if (s_phase == Phase::Busy) {
         return;
     }
     ensureLock();
     s_worker = WorkerState{};
     s_worker.fraction = -1.f;
+    s_worker.updated = updated;
     s_worker.title = "Reloading kaiHEN"_i18n;
     s_worker.text = "Preparing"_i18n;
 
