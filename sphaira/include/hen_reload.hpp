@@ -21,10 +21,7 @@ struct View {
     bool exit_home{};
 };
 
-/// Opens RO + HEN homebrew session at startup so it stays valid during reload.
-void Init();
-
-/// Unblocks HOME if needed and closes the HEN session handle on exit.
+/// Unblocks HOME if needed.
 void Exit();
 
 /// Starts the background reload worker thread.

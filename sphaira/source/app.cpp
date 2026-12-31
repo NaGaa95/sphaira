@@ -18,8 +18,10 @@
 
 #include "app.hpp"
 #if defined(__SWITCH2__)
+#include "kaihen.hpp"
 #include "hen_reload.hpp"
 #include "ui/hen_reload_box.hpp"
+#include "ui/plugin_sidebar.hpp"
 #endif
 #include "log.hpp"
 #include "ui/nvg_util.hpp"
@@ -2159,9 +2161,7 @@ App::App(const char* argv0) {
     }
 
 #if defined(__SWITCH2__)
-    if constexpr (platform::SupportsHenReload) {
-        hen_reload::Init();
-    }
+    kaihen::Init();
 #endif
 
     // init fs for app use.
@@ -2898,15 +2898,63 @@ void App::DisplayAdvancedOptions(bool left_side) {
     options->Add<ui::SidebarEntryCallback>("Export options"_i18n, [left_side](){
         App::DisplayDumpOptions(left_side);
     },  "Change the export options."_i18n);
+}
 
 #if defined(__SWITCH2__)
-    if constexpr (platform::SupportsHenReload) {
-        options->Add<ui::SidebarEntryCallback>("Reload kaiHEN"_i18n, [](){
-            App::Push<ui::HenReloadBox>();
-        },  ui::HenReloadBox::GetInfo());
+void App::DisplayKaihenOptions(bool left_side) {
+    auto options = std::make_unique<ui::Sidebar>("kaiHEN", kaihen::GetVersion(), left_side ? ui::Sidebar::Side::LEFT : ui::Sidebar::Side::RIGHT);
+    ON_SCOPE_EXIT(App::Push(std::move(options)));
+
+    const auto needs_update = "Needs kaiHEN 1.0.0 or newer."_i18n;
+    const auto has_layeredfs = std::make_shared<bool>(kaihen::GetSetting(kaihen::Setting::LayeredFs));
+    const auto add_setting = [&](const std::string& title, kaihen::Setting setting, const std::string& info) {
+        auto entry = options->Add<ui::SidebarEntryBool>(title, kaihen::GetSetting(setting), [setting, has_layeredfs](bool& enable){
+            kaihen::SetSetting(setting, enable);
+            if (setting == kaihen::Setting::LayeredFs) {
+                *has_layeredfs = enable;
+            }
+        },  info + "\n\n" + "Reload kaiHEN to apply it."_i18n);
+
+        // LayeredFS is what adds these to games and to the system.
+        if (kaihen::IsSupported() && (setting == kaihen::Setting::PluginAccess || setting == kaihen::Setting::CrashReports)) {
+            entry->Depends([has_layeredfs](){ return *has_layeredfs; }, "Game mods have to be on."_i18n);
+        } else {
+            entry->Depends(kaihen::IsSupported, needs_update);
+        }
+    };
+
+    options->Add<ui::SidebarEntryCallback>("Plugins"_i18n, [](){
+        ui::PluginSidebar::Show();
+    },  "Enable and disable the plugins in /kaihen/plugins, which run in the background."_i18n
+    )->Depends(kaihen::IsSupported, needs_update);
+
+    options->Add<ui::SidebarEntryCallback>("Reload kaiHEN"_i18n, [](){
+        App::Push<ui::HenReloadBox>();
+    },  ui::HenReloadBox::GetInfo());
+
+    add_setting("Game mods"_i18n, kaihen::Setting::LayeredFs,
+        "Loads the mods in /kaihen/contents with LayeredFS."_i18n);
+
+    add_setting("Plugins in games"_i18n, kaihen::Setting::PluginAccess,
+        "Lets plugins reach the running game, which cheats need. Turn it off if a game crashes with it."_i18n);
+
+    add_setting("Crash reports"_i18n, kaihen::Setting::CrashReports,
+        "Adds a full report to the console's error log when a program crashes."_i18n);
+
+    ui::SidebarEntryArray::Items buttons;
+    for (const auto button : kaihen::GetMenuButtons()) {
+        buttons.emplace_back(ui::gfx::getButton(button));
     }
-#endif
+    options->Add<ui::SidebarEntryArray>("Homebrew menu button"_i18n, buttons, [](s64& index_out){
+        kaihen::SetMenuButton(index_out);
+    }, kaihen::GetMenuButton(),
+        "The button to hold while a game starts to open the homebrew menu instead."_i18n + "\n\n" + "Reload kaiHEN to apply it."_i18n
+    )->Depends(kaihen::IsSupported, needs_update);
+
+    add_setting("kaiHEN log"_i18n, kaihen::Setting::Log,
+        "Logs to /kaihen/hen-log.txt"_i18n);
 }
+#endif
 
 void App::DisplayInstallOptions(bool left_side) {
     auto options = std::make_unique<ui::Sidebar>("Install Options"_i18n, left_side ? ui::Sidebar::Side::LEFT : ui::Sidebar::Side::RIGHT);
@@ -3542,9 +3590,10 @@ App::~App() {
 #endif // ENABLE_LIBHAZE
 
 #if defined(__SWITCH2__)
-            if constexpr (platform::SupportsHenReload) {
-                SCOPED_TIMESTAMP("hen reload exit");
+            {
+                SCOPED_TIMESTAMP("kaihen exit");
                 hen_reload::Exit();
+                kaihen::Exit();
             }
             // the next homebrew runs in this process, and hid would keep writing
             // to the joy-con mouse memory.

@@ -679,6 +679,12 @@ MainMenu::MainMenu() {
             }
             menus_info += "\nYou can change the left/right menu in the Theme Options."_i18n;
 
+#if defined(__SWITCH2__)
+            options->Add<SidebarEntryCallback>("kaiHEN", [](){
+                App::DisplayKaihenOptions();
+            },  "Manage kaiHEN's plugins, change its settings and reload it."_i18n);
+#endif
+
             options->Add<SidebarEntryCallback>("Menus"_i18n, [](){
                 App::DisplayMenuOptions();
             },  menus_info);

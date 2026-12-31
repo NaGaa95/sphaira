@@ -47,7 +47,5 @@ inline constexpr bool SupportsWebApplet = !IsSwitch2;
 inline constexpr bool ShowsAbiWarning = !IsSwitch2;
 // render at the output resolution: 1080p handheld, the tv's (up to 4K) docked.
 inline constexpr bool FollowsDisplayResolution = IsSwitch2;
-// hot-reload kaiHEN from inside Sphaira without restarting the console.
-inline constexpr bool SupportsHenReload = IsSwitch2;
 
 } // namespace sphaira::platform

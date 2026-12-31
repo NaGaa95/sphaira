@@ -2,6 +2,7 @@
 
 #include "app.hpp"
 #include "i18n.hpp"
+#include "kaihen.hpp"
 #include "plugin.hpp"
 
 #include <switch.h>
@@ -17,7 +18,6 @@ constexpr u64 BEGIN_SECONDS = 15;
 constexpr u64 RELOAD_SECONDS = 120;
 
 // Self-contained kaiHEN IPC definitions so Switch 2 builds do not require libkaihen.
-constexpr u32 KaihenRoCommand_GetHomebrewSession = 65004;
 constexpr u32 HenHomebrewCommand_GetLayeredFsStatus = 24;
 constexpr u32 HenHomebrewCommand_GetReloadStatus = 105;
 constexpr u32 HenHomebrewCommand_CancelReload = 106;
@@ -70,33 +70,6 @@ struct HenReloadStatus {
 };
 static_assert(sizeof(HenReloadStatus) == 24);
 
-Result kaihenGetRoSession(Service* out) {
-    const Handle session = smGetServiceOverride(smEncodeName("ldr:ro"));
-    if (session == INVALID_HANDLE) {
-        return MAKERESULT(Module_Libnx, LibnxError_NotFound);
-    }
-    serviceCreate(out, session);
-    out->own_handle = 0;
-    return 0;
-}
-
-Result kaihenOpenHomebrewSession(Service* ro, Service* out) {
-    Handle session = INVALID_HANDLE;
-    const u64 pid_placeholder = 0;
-    const Result rc = serviceDispatchIn(
-        ro,
-        KaihenRoCommand_GetHomebrewSession,
-        pid_placeholder,
-        .in_send_pid = true,
-        .out_handle_attrs = { SfOutHandleAttr_HipcCopy },
-        .out_handles = &session
-    );
-    if (R_SUCCEEDED(rc)) {
-        serviceCreate(out, session);
-    }
-    return rc;
-}
-
 Result henGetLayeredFsStatus(Service* s, HenLayeredFsStatus* out) {
     return serviceDispatchOut(s, HenHomebrewCommand_GetLayeredFsStatus, *out);
 }
@@ -137,8 +110,6 @@ struct WorkerState {
     bool exit_home{};
 };
 
-Service s_hen{};
-Result s_hen_result = MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
 Mutex s_lock{};
 bool s_lock_init{};
 WorkerState s_worker{};
@@ -230,10 +201,11 @@ std::string stageText(u32 stage) {
 
 bool followOldHen() {
     const u64 deadline = armGetSystemTick() + armNsToTicks(BEGIN_SECONDS * 1000000000ull);
+    const auto hen = kaihen::GetSession();
     HenReloadStatus status{};
-    while (R_SUCCEEDED(henGetReloadStatus(&s_hen, &status))) {
+    while (R_SUCCEEDED(henGetReloadStatus(hen, &status))) {
         const bool busy = status.phase == HenReloadPhase_Waiting &&
-            armGetSystemTick() > deadline && R_SUCCEEDED(henCancelReload(&s_hen));
+            armGetSystemTick() > deadline && R_SUCCEEDED(henCancelReload(hen));
         if (busy || status.phase == HenReloadPhase_Failed) {
             finishWorker(false, false, "The reload failed"_i18n, busy
                 ? "kaiHEN is busy. Nothing was reloaded. Try again."_i18n
@@ -249,8 +221,8 @@ bool followOldHen() {
 void workerMain(void* arg) {
     (void)arg;
 
-    if (R_FAILED(s_hen_result) || !s_hen.session) {
-        finishWorker(false, false, "The reload failed"_i18n, withCode("kaiHEN does not answer. Restart the console."_i18n, s_hen_result));
+    if (const auto rc = kaihen::GetSessionResult(); R_FAILED(rc)) {
+        finishWorker(false, false, "The reload failed"_i18n, withCode("kaiHEN does not answer. Restart the console."_i18n, rc));
         return;
     }
 
@@ -258,7 +230,7 @@ void workerMain(void* arg) {
     showProgress("Preparing"_i18n, 0.0f);
     Service next{};
     blockPlugins(true);
-    Result rc = henReloadFromApplication(&s_hen, &next);
+    Result rc = henReloadFromApplication(kaihen::GetSession(), &next);
     if (rc == KAIHEN_RESULT_UNKNOWN_COMMAND) {
         finishWorker(false, false, "The reload failed"_i18n, "The running kaiHEN is too old to reload itself. Update it and restart the console."_i18n);
         return;
@@ -325,21 +297,8 @@ void workerMain(void* arg) {
 
 } // namespace
 
-void Init() {
-    ensureLock();
-    Service ro{};
-    s_hen_result = kaihenGetRoSession(&ro);
-    if (R_SUCCEEDED(s_hen_result)) {
-        s_hen_result = kaihenOpenHomebrewSession(&ro, &s_hen);
-    }
-}
-
 void Exit() {
     setHomeBlocked(false);
-    if (s_hen.session) {
-        svcCloseHandle(s_hen.session);
-        s_hen = Service{};
-    }
 }
 
 void Start() {

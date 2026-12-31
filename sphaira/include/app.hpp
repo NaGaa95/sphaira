@@ -159,6 +159,9 @@ public:
     static void DisplayNetworkOptions(bool left_side = true);
     static void DisplayMenuOptions(bool left_side = true);
     static void DisplayAdvancedOptions(bool left_side = true);
+#if defined(__SWITCH2__)
+    static void DisplayKaihenOptions(bool left_side = true);
+#endif
     static void DisplayInstallOptions(bool left_side = true);
     static void DisplayDumpOptions(bool left_side = true);
     static void DisplayFtpOptions(bool left_side = true);
